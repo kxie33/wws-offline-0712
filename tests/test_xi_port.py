@@ -90,6 +90,35 @@ class XiPortTests(unittest.TestCase):
             self.assertEqual(saved[sid], self.mods(sid))
             self.assertEqual(port_arena.native_ship(self.s, sid)['camo'], PAINT)
 
+    def test_native_xi_research_uses_only_the_original_tier_ten_ship(self):
+        from arena_balance import NATIVE_XI_LINKS
+        import port_tech_tree
+        self.assertEqual(len(NATIVE_XI_LINKS), 4)
+        for parent, hull, child in NATIVE_XI_LINKS:
+            state = native_bootstrap.starter(qa=True)
+            state.update(ships=[], storage={}, slots=1)
+            price = SHIPS[child]['costCR']
+            state['wallet'].update(credits=price, freeXP=0)
+            links = [(sid, int(mid)) for sid, ship in SHIPS.items()
+                     for mid, row in ship['modules'].items() if child in row['nextShips']]
+            self.assertEqual(links, [(parent, hull)])
+            self.assertEqual(SHIPS[parent]['modules'][str(hull)]['nextShips'].count(child), 1)
+            args = dict(shipID=child, prevShipID=parent)
+            self.assertRaises(ValueError, port_ships.apply, state, 'ExploreShip', args)
+            port_ships.unlock_branch(state, parent)
+            wrong = dict(args, prevShipID=next(sid for sid, _ in state['ships'] if sid != parent))
+            self.assertRaises(ValueError, port_ships.apply, state, 'ExploreShip', wrong)
+            self.assertTrue(port_ships.apply(state, 'ExploreShipWOFreeXP', args))
+            self.assertFalse(dict(state['ships'])[child][0])
+            self.assertRaises(ValueError, port_ships.apply, state, 'ExploreShip', args)
+            self.assertTrue(port_ships.apply(state, 'BuyShip', dict(shipID=child)))
+            self.assertTrue(dict(state['ships'])[child][0])
+            self.assertEqual((state['wallet']['credits'], state['slots']), (0, 0))
+            self.assertRaises(ValueError, port_ships.apply, state, 'BuyShip', dict(shipID=child))
+            # F9 and native use the same dock entry. Neither route may grant a duplicate.
+            params = dict(ship=[SHIPS[child]['index']], operation=['unlock-super'])
+            self.assertRaises(ValueError, port_tech_tree.apply, state, params)
+
     def test_stock_ships_have_no_extra_slots(self):
         for key, ship in SHIPS.items():
             if ship['index']=='PJSA711':

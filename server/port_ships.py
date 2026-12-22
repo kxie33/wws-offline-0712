@@ -96,6 +96,23 @@ for _sid in MYOKO:
     SHIPS[_sid].update(level=8,costGold=35000,abilities=copy.deepcopy(SHIPS[3552491216]['abilities']))
 AZUR_CREWS = {int(sid): row for sid, row in PACKAGE.get('azurCrews', {}).items()}
 
+
+def _connect_native_superships():
+    # Register after ARP variants have inherited the original stock modules.
+    from arena_balance import NATIVE_XI_LINKS
+    for parent, hull, child in NATIVE_XI_LINKS:
+        spec = SUPERSHIPS.get(child)
+        if not spec:
+            continue
+        if spec['predecessor'] != parent or spec.get('prerequisiteModules') != [hull]:
+            raise ValueError('Unexpected XI research path for %s' % child)
+        targets = SHIPS[parent]['modules'][str(hull)]['nextShips']
+        if child not in targets:
+            targets.append(child)
+
+
+_connect_native_superships()
+
 ROOT_GROUPS = ('start', 'upgradeableExclusive')
 TREE_GROUPS = ROOT_GROUPS + ('upgradeable',)
 RESEARCH = ('ExploreRootShip', 'ExploreShip', 'ExploreShipWOFreeXP')

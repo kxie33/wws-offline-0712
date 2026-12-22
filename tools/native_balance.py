@@ -520,6 +520,22 @@ def _balance_load(*args, **kwargs):
     key = 'PJPA915_ARP_Torpedo_FX'
     publish(key,replace_fields(GameParams.dataByID[4276077264],name=key,index='PJPA915',
                                id=ARP_TORPEDO_FX,water=effect,ground=effect,projDestroyedEffect=effect))
+    # The client follows module names, while the server uses numeric IDs.
+    # Detach each ancestor to keep variants sharing the original tree intact.
+    for parent_id, hull_id, child_id in NATIVE_XI_LINKS:
+        child = GameParams.dataByID.get(child_id)
+        if child is None:
+            continue
+        parent = GameParams.dataByID[parent_id]
+        hull_name = fields(GameParams.dataByID[hull_id])['name']
+        tree = fields(parent)['ShipUpgradeInfo']
+        hull = fields(tree)[hull_name]
+        targets = list(fields(hull)['nextShips'])
+        child_name = fields(child)['name']
+        if child_name not in targets:
+            targets.append(child_name)
+            updated = replace_fields(tree, **{hull_name: replace_fields(hull, nextShips=targets)})
+            publish(fields(parent)['name'], replace_fields(parent, ShipUpgradeInfo=updated))
     return result
 
 load = _balance_load

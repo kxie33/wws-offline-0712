@@ -1,5 +1,15 @@
 """Offline 1219756 fitting balance. Shared by the server and the client overlay."""
 
+# Native ship tree edges: tier X ship, required hull, tier XI ship.
+# Both ends use IDs. Only GameParams uses names for nextShips.
+NATIVE_XI_LINKS = (
+    (4276041424, 3339464400, 4178523856),  # Yamato -> Satsuma
+    (4277090288, 3318493168, 4178524144),  # Montana -> Maine
+    (4179539760, 3349950256, 4178491184),  # Hindenburg -> Clausewitz
+    (4179572560, 3339464528, 4178523984),  # Republique -> Patrie
+)
+
+
 def dive_axes(normal, outer, manual):
     # The narrowest standard HE template (Hakuryu) is the minimum
     # footprint. Native AP point drops otherwise fit inside a BB beam.
