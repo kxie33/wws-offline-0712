@@ -403,6 +403,15 @@ MUSASHI, MUSASHI_CAPTAIN, RED_TAKAO = 3559864016, 3856836304, 3793153744
 MUSASHI_NAME = 'PJSB701_ARP_Musashi'
 RED_NAME = 'PJES478_RED_TAKAO'
 KONGO = {3555669712:'PJSB705_Kongou',3554621136:'PJSB706_Kirishima',3553572560:'PJSB707_Haruna'}
+def kongo_ap(sid,shell):
+    # Snapshot per volley: all four ships share the Hiei projectile IDs.
+    if sid not in KONGO and sid!=3552523984:
+        return shell
+    factor=1.58 if sid==3555669712 else 1.38
+    return dict(shell,bulletKrupp=shell['bulletKrupp']*factor,
+                bulletDetonator=.006,citadelDelayMetres=2.5,kongoDive=True)
+
+
 KONGO_CREWS = (4288849616,4287801040,4286752464)
 MYOKO = {3555636944:'PJSC705_Myoko',3553539792:'PJSC707_Ashigara',
          3551442640:'PJSC709_Haguro',3522082512:'PJSC737_Nachi'}

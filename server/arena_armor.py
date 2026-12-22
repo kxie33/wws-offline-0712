@@ -480,10 +480,11 @@ class HullArmor(object):
                 if interior:
                     # Experimental diving AP. Do not change the real entry,
                     # first impact angle, or collision with terrain and water.
-                    if (interior=='hiei' and 0. <= entry[1] <= .16 and -.18 < unit[1] <= 0.
-                            and hits[0]['entering'] and angle < 60.):
-                        scale = math.sqrt((1.-.18**2)/(unit[0]**2+unit[2]**2))
-                        unit = (unit[0]*scale,-.18,unit[2]*scale)
+                    dive,ceiling=(.55,.24) if interior=='kongo' else (.18,.16)
+                    if (interior in ('hiei','kongo') and 0. <= entry[1] <= ceiling
+                            and -dive < unit[1] <= 0. and hits[0]['entering'] and angle < 60.):
+                        scale = math.sqrt((1.-dive**2)/(unit[0]**2+unit[2]**2))
+                        unit = (unit[0]*scale,-dive,unit[2]*scale)
                         hits[0]['axis'] = unit
                     exit = tuple(p+v*self.diameter for p,v in zip(entry,unit))
                     # Keep distinct, co-located surfaces at the point of

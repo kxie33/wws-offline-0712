@@ -14,7 +14,7 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'aren
     CATALOG = json.load(f)
 extend(CATALOG, 'battle')
 from arena_balance import HIEI_SHELLS, hiei_shell, hiei_plates
-from arena_balance import KONGO
+from arena_balance import KONGO,kongo_ap
 for _hull in (h for sid in tuple(KONGO)+(3552523984,) for h in CATALOG['armor'][str(sid)].values()):
     _hull['plates'] = hiei_plates(_hull['plates'])
 for _src, (_dst, _) in HIEI_SHELLS.items():
@@ -400,6 +400,10 @@ class Effects(object):
                 ammunition['alphaPiercingHE'] *= modifiers.get('GMPenetrationCoeffHE',1.)
             ammunition['alphaDamage'] *= value
             power = int(round(power*value))
+        if secondary is None and ammunition and ammunition['ammoType']=='AP' and item in HIEI_AP:
+            sid=getattr(getattr(owner,'collider',None),'ship_id',None)
+            if sid in KONGO or sid==3552523984:
+                boosted = ammunition = kongo_ap(sid,ammunition)
         resistance = shell_air_resistance(ammunition) if ammunition else 0.
         mods = modifiers or {}
         spread = guns.get('radiusFactor',1.)*target_shift
@@ -629,7 +633,7 @@ class Effects(object):
             return None
         interior = self.armored and ammo['ammoType']=='AP'
         if interior and event.get('item') in HIEI_AP:
-            interior = 'hiei'
+            interior = 'kongo' if ammo.get('kongoDive') and armor.species=='Battleship' else 'hiei'
         if getattr(self,'trace_match',None) and event['owner']==PLAYER and event['kind']==MAIN:
             along=min(hi,max(lo,x*flight.dx+z*flight.dz))
             pt=flight.at(along)

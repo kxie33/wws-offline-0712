@@ -14,6 +14,40 @@ class ArpTuning(unittest.TestCase):
         captain = (1,cap,'',0,20,skills,sid,0,0,0,0,[0,0,0])
         return native_ship(dict(ships=[(sid,row)],crews=(0,[captain],({1:sid},{}))),sid)
 
+    def test_kongo_ap_uses_firing_hull_and_real_belt_crossings(self):
+        from arena_balance import KONGO
+        from arena_effects import Effects,PLAYER,CATALOG
+        from arena_codec import ArenaCodec
+        from arena_collision import HullCollider
+        from arena_duel import Driver
+        from arena_armor import HullArmor,shell_result
+        from arena_ballistics import ShellPath,solve_shell
+        base=CATALOG['shells']['3349136080']
+        original=dict(base)
+        for sid in list(KONGO)+[HIEI]:
+            ship=self.cruiser(sid,0,[])
+            driver=Driver(ship['motion'],(-500.,0.,0.),0.,PLAYER)
+            driver.collider=HullCollider(driver,ship,0)
+            effects=Effects(ArenaCodec())
+            effects.shells(0.,driver,(0.,0.,0.),ship['guns'],1,[0],10200)
+            ap=effects.pending[0]['boosted']
+            flagship=sid==3555669712
+            self.assertAlmostEqual(ap['bulletKrupp']/base['bulletKrupp'],1.58 if flagship else 1.38)
+            self.assertEqual(base,original)
+            self.assertEqual(ap['alphaDamage'],base['alphaDamage'])
+            target=self.cruiser(4181669680 if flagship else 4182718256,0,[])
+            hull=HullArmor(target['armor'])
+            for km in (5,10,15):
+                dist=km/.03
+                traj=solve_shell(ap,dist,1.3,.08)
+                path=ShellPath((-dist,1.3,0.),(0.,.08,0.),dist,traj.pitch,traj,traj.seconds,0.)
+                pose=lambda t:((0.,0.,0.),0.)
+                along,hits=hull.flight_contact(path,dist-3,dist,pose,'kongo')
+                self.assertGreaterEqual(hits[0]['plate'],300.)
+                result=shell_result(ap,hits,traj.at_distance(along).speed,sections=hull.sections)
+                self.assertEqual(result['kind'],'citadel')
+                self.assertIsNone(hull.flight_contact(path,dist-3,dist,lambda t:((0.,0.,50.),0.),'kongo'))
+
     def test_maya_batteries(self):
         from arena_balance import MAYA,MAYA_CAPTAIN,MAYA_CONTROL
         from arena_consumables import DEFENSE
