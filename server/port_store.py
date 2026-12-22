@@ -67,6 +67,48 @@ def load_profile(path=DB, prefs=PREFS, qa=TEST_PROFILE):
                     port_items.seed(state)
                 state['portSetup']=1
             port_crew.expire(state)
+            # Explicitly fitted old items must use the new native IDs too.
+            hiei = dict(state['ships']).get(port_ships.HIEI)
+            if hiei and hiei[0]:
+                fitted = hiei[3][2][0]
+                if fitted:
+                    fitted[0] = {4293042096:port_ships.NANO,4284653488:port_ships.NANO_PREMIUM}.get(fitted[0],fitted[0])
+                if len(fitted)>1:
+                    fitted[1] = {4291993520:port_ships.REBUILD,4283604912:port_ships.REBUILD_PREMIUM}.get(fitted[1],fitted[1])
+                if len(fitted)>2 and fitted[2] in (4288847792,4280459184):
+                    port_items.give(state,fitted[2])
+                    fitted[2] = port_ships.HIEI_RADAR
+            yamato = dict(state['ships']).get(port_ships.ARP_YAMATO)
+            if yamato and yamato[0]:
+                fitted = yamato[3][2][0]
+                updated = port_ships.yamato_abilities(fitted)
+                for old_id,new_id in zip(fitted,updated):
+                    if old_id!=new_id:
+                        port_items.give(state,old_id)
+                fitted[:] = updated
+            for sid, fighters in port_ships.ARP_FIGHTERS.items():
+                cruiser = dict(state['ships']).get(sid)
+                if cruiser and cruiser[0]:
+                    fitted = cruiser[3][2][0]
+                    if sid==port_ships.MAYA and len(fitted)>1 and fitted[1]==4290944944:
+                        fitted[1] = port_ships.MAYA_DEFENSE
+                    if len(fitted)>2 and fitted[2] in fighters:
+                        port_items.give(state,fitted[2])
+                        fitted[2] = port_ships.HIEI_RADAR
+            for sid in port_ships.KONGO:
+                vessel = dict(state['ships']).get(sid)
+                if vessel and vessel[0]:
+                    fitted = vessel[3][2][0]
+                    for slot,key in enumerate(fitted[:3]):
+                        options = port_ships.SHIPS[sid]['abilities'][slot]
+                        if key and key not in options:
+                            port_items.give(state,key)
+                            fitted[slot] = 0
+            takao = dict(state['ships']).get(port_ships.ARP_TAKAO)
+            if takao and takao[0]:
+                state['hold'].setdefault(port_ships.ARP_TAKAO,{})[port_ships.RED_TAKAO] = 1
+            for sid in sorted(port_ships.ARP_CREWS):
+                port_crew.deliver_arp(state, sid)
             for sid in sorted(port_ships.AZUR_CREWS):
                 port_crew.deliver_azur(state, sid)
             select_ship(state,prefs)

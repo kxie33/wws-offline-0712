@@ -160,11 +160,15 @@ def _score(state, result, index, row):
     points = {'win': 400, 'draw': 225, 'loss': 150}[result['outcome']]
     # PCQT019 needs 500 free XP in one sortie. Keep 10,000 base XP
     # attainable without a premium account or any clan facilities.
-    points = min(10000, points + result['damage'] // 40 + 150 * min(12, result['kills']))
+    points += result['damage'] // 40 + 150 * result['kills']
     premium = wallet.get('premiumLeft', 0) > 0
     naval = wallet.get('wowsPremiumLeft', 0) > 0
     credits = (5000 + 50 * points) * (150 if naval or premium else 100) // 100
     base = points * (165 if naval else 150 if premium else 100) // 100
+    # Apply once before clan/commander bonuses. Quest and mod grants are separate.
+    rate = {'random':120,'challenge':120,'newport':100,'asymmetric':110,'asymmetric1':110,'asymmetric2':110,'coop':100}.get(result.get('battleMode'),100)
+    credits = credits * rate // 100
+    base = base * rate // 100
     xp = base * (100 + port_clan.modifier(state, 'university', level)) // 100
     free = xp * (100 + port_clan.modifier(state, 'design_department', level)) // 2000
     crew = base * (100 + port_clan.modifier(state, 'academy')) // 100
@@ -204,6 +208,8 @@ def settle(state, result):
                    damage=int(result['damage']), kills=result['kills'], seconds=result['seconds'],
                    xp=0, credits=0, freeXP=0, crewXP=0, eliteXP=0, completed=[],
                    duplicate=bool(history and result['id'] <= history[0]['id']))
+    if 'battleMode' in result:
+        summary['battleMode'] = result['battleMode']
     for field, _ in DETAILS:
         if field in result:
             value = result[field]
@@ -251,6 +257,12 @@ def render(state):
                    for key,label in DETAILS if key in r and
                    (r[key] or key=='received' or carrier and key not in ('mainHits','restored') or
                     not carrier and key=='mainHits')]
+        if 'battleMode' in r:
+            labels = {'coop':u'联合作战 100%', 'random':u'随机战 120%', 'asymmetric':u'不对称战斗 110%',
+                      'whale':u'杀人鲸 100%', 'raptor':u'营救猛禽 100%', 'frontier':u'终极前沿 100%',
+                      'newport':u'防守纽波特 100%', 'challenge':u'极限挑战 120%', 'asymmetric1':u'不对称作战 I 110%', 'asymmetric2':u'不对称作战 II 110%'}
+            if r['battleMode'] in labels:
+                details.insert(0,u'<span><b>'+labels[r['battleMode']]+u'</b></span>')
         if details:
             html.append(u'<tr class="arena-detail"><td colspan="9">' + u''.join(details) + u'</td></tr>')
         html.append(u'</tbody>')

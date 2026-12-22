@@ -1,11 +1,19 @@
 """Resolve the assigned 1219756 commander once per battle. Python 2.7."""
 import json
+import arena_balance
 import os
 
 from port_ships import SHIPS
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'arena_skills.json'), 'rb') as f:
     DATA = json.load(f)
+from copy import deepcopy
+for _key, _row in list(DATA['hulls'].items()):
+    if _key.startswith('3762206512/'):
+        DATA['hulls']['3247355696/' + _key.split('/',1)[1]] = deepcopy(_row)
+    if _key.startswith('4276041424/'):
+        DATA['hulls']['3559864016/' + _key.split('/',1)[1]] = deepcopy(_row)
+        DATA['hulls']['3560912592/' + _key.split('/',1)[1]] = deepcopy(_row)
 
 _VISIBILITY = dict(AirCarrier='aircraftCarrierCoefficient', Battleship='battleshipCoefficient',
                    Cruiser='cruiserCoefficient', Destroyer='destroyerCoefficient',
@@ -45,9 +53,21 @@ def resolve(profile):
             # Coefficients scale the departure from one. Flat bonuses scale
             # the departure from zero. Do not round fractional tier bonuses.
             neutral = 1. if 'Coefficient' in field or field.endswith('Coef') else 0.
+            if field in ('atbaIdealRadiusHi','atbaIdealRadiusLo','burnTimePenalty'):
+                neutral = 1.
             if field == 'fightersEfficiencyCoefficient':
                 neutral = 0.
+            value = arena_balance.skill(field,value)
             active[field] = value if factor == 1. else neutral+(value-neutral)*factor
+        if profile['paramsId'] in arena_balance.KONGO_CREWS+(4283606736,):
+            if skill == 5:
+                active.update(reloadCoefficient=1.-.4*factor, controlDuration=1.+.35*factor)
+            elif skill == 17:
+                active.update(additionalConsumables=3*factor, hieiCooldown=1.-.3*factor)
+        special = arena_balance.CAPTAIN_BONUSES.get(profile['paramsId'],{}).get(skill,{})
+        for field,value in special.items():
+            neutral = 0. if field in ('timeStep','additionalConsumables','torpedoSpeedBonus','bigGunBonus','smallGunBonus') else 1.
+            active[field] = neutral+(value-neutral)*factor if factor!=1. else value
         skills[skill] = active
     return skills
 
@@ -101,6 +121,19 @@ def configure(ship, modules, skills):
     ship['systems'] = dict(engine=hull['engine'].get(str(modules.get('_Engine')), {}),
                            rudder=hull['rudder'], guns=primary.get('locations',()),
                            tubes=tubes.get('locations',()))
+    if sid == 3552523984 or sid in arena_balance.KONGO:
+        import copy
+        parts = ship['systems'] = copy.deepcopy(ship['systems'])
+        for part in list(parts['guns'])+[parts['rudder'],parts['engine'].get('location')]:
+            if part:
+                part['hp'] *= 1.5
+    if sid in arena_balance.MYOKO:
+        ship['systems']['guns'] = [dict(g,armorMM=275.) for g in ship['systems']['guns']]
+    if sid in (arena_balance.YAMATO,arena_balance.MUSASHI):
+        # The battle module uses one threshold per turret. Use its weakest reinforced face.
+        ship['systems']['guns'] = [dict(g,armorMM=285.) for g in ship['systems']['guns']]
+    if sid in arena_balance.ARP_CRUISERS:
+        ship['systems']['guns'] = [dict(g,armorMM=320.) for g in ship['systems']['guns']]
     if not skills:
         return ship
     ship['hp'] += int(skills.get(25,{}).get('healthPerLevel',0)*tier)
@@ -118,8 +151,19 @@ def configure(ship, modules, skills):
             bonus = skills[24]
             bank['ammo'] = [[item,speed+bonus['torpedoSpeedBonus'],limit*bonus['torpedoRangeCoefficient'],arming]
                             for item,speed,limit,arming in bank['ammo']]
+        expert = skills.get(4,{})
+        if 'torpDamage' in expert:
+            if sid==arena_balance.TAKAO and expert['torpVisibility']==.8:
+                bank['ammo'] = [[arena_balance.STEALTH_TORP]+list(row[1:]) for row in bank['ammo']]
+            bank['launchers'] = [dict(g,yawSpeed=g['yawSpeed']*expert['torpTraverse'],
+                ammo=dict(g['ammo'],id=bank['ammo'][0][0],speed=bank['ammo'][0][1],
+                          range=bank['ammo'][0][2],damage=int(round(g['ammo']['damage']*expert['torpDamage']))))
+                for g in bank['launchers']]
     for i,gun in enumerate(ship['secondaries']):
         _battery(gun,skills,hull['secondary'][i])
+        if 'secondarySpread' in skills.get(9,{}):
+            gun['radiusFactor'] *= skills[9]['secondarySpread']
+            gun['sigmaFactor'] = gun.get('sigmaFactor',1.)*skills[9]['secondarySigma']
         if 26 in skills:
             gun['radiusFactor'] *= skills[26]['atbaIdealRadiusHi' if tier>=7 else 'atbaIdealRadiusLo']
     strength = skills.get(1,{}).get('airDefenceEfficiencyCoefficient',1.)
@@ -144,8 +188,10 @@ def configure(ship, modules, skills):
         if spec['numConsumables']>0:
             item['numConsumables'] += int(skills.get(17,{}).get('additionalConsumables',0))
         item['reloadTime'] *= skills.get(13,{}).get('reloadCoefficient',1.)
+        item['reloadTime'] *= skills.get(17,{}).get('hieiCooldown',1.)
         if spec['consumableType']=='crashCrew':
             item['reloadTime'] *= skills.get(5,{}).get('reloadCoefficient',1.)
+            item['workTime'] *= skills.get(5,{}).get('controlDuration',1.)
         elif spec['consumableType']=='smokeGenerator':
             item['radius'] *= skills.get(30,{}).get('radiusCoefficient',1.)
         elif spec['consumableType']=='sonar':

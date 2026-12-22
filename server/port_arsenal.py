@@ -11,7 +11,7 @@ import port_ships
 ALASKA_OFFER = 220
 ALASKA_SHIP = 3760109552
 ALASKA_FINISH = 4180176816
-ALASKA_FREE_XP = 1000000
+ALASKA_FREE_XP = 500000
 
 # Test prices, configurable by PCOB number. The 1219756 client provides
 # descriptions and item definitions, but no live metashop price feed.
@@ -118,6 +118,17 @@ def _catalog():
 
 
 _CATALOG, _FINISHES = _catalog()
+del _CATALOG[207]  # Musashi moved to the gold shop.
+ARP_OFFERS = {
+    224: (port_ships.MUSASHI, u'ARP 武藏', 'freeXP', 750000),
+    221: (port_ships.ARP_YAMATO, u'ARP 大和', 'freeXP', 750000),
+    222: (port_ships.ARP_TAKAO, u'ARP 高雄', 'coal', 125000),
+    223: (port_ships.MAYA_SHIP, u'ARP 摩耶', 'steel', 12500),
+}
+for number,(sid,name,currency,price) in ARP_OFFERS.items():
+    PRICES[number] = currency,price
+    _CATALOG[number] = dict(id=number,name=name,description=u'含专属舰长与船位',
+                            kind='Ship',item=sid,ship=0,count=1)
 
 
 def offers(state):
@@ -140,6 +151,13 @@ def offers(state):
 def _deliver_ship(state, sid):
     # Each ship bundle includes a berth occupied by this ship, leaving the
     # number of vacant slots unchanged, and a commander with three free points.
+    if sid in port_ships.ARP_CREWS:
+        finishes = port_ships.SHIPS[sid]['permoflages']
+        port_ships.grant_bundle_ship(state,sid,finishes[0] if finishes and sid!=port_ships.ARP_TAKAO else None)
+        if sid==port_ships.ARP_TAKAO:
+            state['hold'].setdefault(sid,{})[port_ships.RED_TAKAO] = 1
+        port_crew.deliver_arp(state,sid)
+        return
     port_ships.grant_bundle_ship(state, sid, _FINISHES[sid])
     port_crew.apply(state, 'HireDefaultCrew', {'shipID': sid})
     rows = state['crews'][1]
@@ -162,6 +180,8 @@ def redeem(state, offer_id):
         # If crew validation fails, neither the ship nor its finish is committed.
         staged = copy.deepcopy(state)
         _deliver_ship(staged, item)
+        if offer_id in ARP_OFFERS:
+            state['arpDelivered'] = staged['arpDelivered']
         for key in ('ships', 'storage', 'hold', 'crews', 'lastCrewID'):
             state[key] = staged[key]
     elif row['kind'] == 'Skin':

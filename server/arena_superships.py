@@ -38,6 +38,10 @@ class SupershipActions(object):
         self.keys = ('F' if self.burst or self.instructions else '')+('G' if self.alternate else '')
         # Some clients deliver both the mapped and raw key to ShipInput in
         # one update. Do not toggle twice or restart the same reload twice.
+        from arena_balance import ARP_VISUAL_SHIPS
+        self.auto_he = sid in ARP_VISUAL_SHIPS
+        if self.auto_he:
+            self.burst = dict(shotsCount=3, burstReloadTime=1.5, fullReloadTime=duel.guns['delay'], modifiers={})
         self.previous = None
         self.cycle = 0.
         self.last_input = {}
@@ -89,6 +93,8 @@ class SupershipActions(object):
         return [select(),self.d.w.method('Avatar','onChatMessage',[0,'offline_xi',text,current])]
 
     def tick(self):
+        if self.auto_he:
+            return self._advance()
         if not self.keys:
             return []
         out = self._advance()
@@ -97,6 +103,8 @@ class SupershipActions(object):
         return out
 
     def initial(self):
+        if self.auto_he:
+            return []
         parts = []
         if self.burst:
             parts.append(u'F 切换连发（%d 轮）'%self.burst['shotsCount'])
@@ -135,7 +143,7 @@ class SupershipActions(object):
             ammo = d.tubes['ammo'][self.tube_index]
             return out+self.status(u'鱼雷类型 %d · %.1f 公里 · 重新装填'%
                                    (self.tube_index+1,ammo[2]*.03))
-        if command!=SPECIAL:
+        if self.auto_he or command!=SPECIAL:
             return []
         if self.burst:
             if self.pending:
@@ -179,7 +187,7 @@ class SupershipActions(object):
             d.gun_ready[i] = end
         for step in xrange(1,count):
             self.pending.append((d.clock+step*interval,mounts,aim,d.ammo,step==count-1))
-        return self._repeat(mounts,aim,d.ammo,False)+self.status()
+        return self._repeat(mounts,aim,d.ammo,False)+([] if self.auto_he else self.status())
 
     def _repeat(self,mounts,aim,ammo,last):
         d = self.d

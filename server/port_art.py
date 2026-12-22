@@ -38,6 +38,11 @@ def manifest(catalog):
     def bind(key,name):
         entry=catalog.get('gui/'+name.lower())
         if entry:art['/art/'+key]=entry
+    for mode,asset in [('newport','pcvo004_op_01_04_s02_naval_defense'),
+                       ('whale','pcvo002_op_01_02_s01_navalbase'),
+                       ('raptor','pcvo003_op_01_03_s03_labyrinth'),
+                       ('frontier','pcvo009_op_02_02_s06_atoll')]:
+        bind('operation-'+mode+'.png','pve/operation_briefing/'+asset+'.png')
     for sid,ship in SHIPS.items():
         bind('s%d.png'%sid,'ship_previews/'+ship['index']+'.png')
         nation=ship['nation']
@@ -58,16 +63,21 @@ def manifest(catalog):
     return art
 
 ART=manifest(index())
+if '/art/s3762206512.png' in ART:
+    ART['/art/s3247355696.png']=ART['/art/s3762206512.png']
 # Only fixed, catalogued filenames may be served outside gui_0001.pkg.
 def _loose_art():
     root=os.path.join(ROOT,'client/bin/1219756/res_mods/0.7.12.0/gui')
-    for sid in (int(key) for key in PACKAGE.get('port', {})):
+    for sid in [3560912592,3559864016,3247355696] + [int(key) for key in PACKAGE.get('port', {})]:
         code=SHIPS[sid]['index']
         if len(code)!=7 or not code.isalnum():
             raise ValueError('Invalid imported artwork identifier')
         name=os.path.join(root,'ship_previews',code+'.png')
         if os.path.isfile(name):
             ART['/art/s%d.png'%sid]=name
+    badge=os.path.join(root,'exteriors/skins/PJES319_Musashi_ARP.png')
+    if os.path.isfile(badge):
+        ART['/art/i3559864016.png']=badge
     if 4167593904 in ITEMS:
         name=os.path.join(root,'permoflages/PCEP121_Permo_11_lvl.png')
         if os.path.isfile(name):

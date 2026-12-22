@@ -329,6 +329,44 @@ class OceanTests(unittest.TestCase):
         d.bot.position = (20.,0.,50.)
         self.assertTrue(d.effects.resolve(6.,d.player,d.bot)[1])
 
+    def test_grouped_torpedo_launch_event_precedes_reload_once(self):
+        d = Duel(self.w,*scene(4292753104))
+        d.handle(43,cell('3fB',0.,0.,100.,2))
+        for i in (0,1):
+            d.handle(29,cell('HH',1,i))
+            packets = d.handle(40,cell('IB',1<<i,i))
+            shot = self.w.method('Vehicle','shootTorpedo',[i,(0.,0.,1.),d.effects.volley,0,bool(i)])
+            reload_msg = self.w.method('Vehicle','startTorpedoTubeReload',[i])
+            self.assertEqual(packets.count(shot),1)
+            self.assertEqual(packets.count(reload_msg),1)
+            self.assertLess(packets.index(shot),packets.index(reload_msg))
+            self.assertFalse(d.handle(40,cell('IB',1<<i,i)))
+            self.assertEqual(len(d.effects.pending),2*(i+1))
+
+    def test_umikaze_angle_controls_actual_tracks_independent_of_salvo(self):
+        d = Duel(self.w,*scene(4292753104))
+        d.handle(30,cell('I',2))
+        d.handle(43,cell('3fB',100.,0.,0.,2))
+        for choice, mask, salvo, degrees in ((1,1,1,8.), (0,2,0,2.4), (1,1,0,8.)):
+            d.clock += d.torp_reload+1.
+            d.handle(29,cell('HH',1,choice))
+            self.assertTrue(d.handle(40,cell('IB',mask,salvo)))
+            headings = [math.atan2(p['vector'][0],p['vector'][2]) for p in d.effects.pending[-2:]]
+            self.assertAlmostEqual(math.degrees(abs(headings[1]-headings[0])),degrees,places=4)
+
+    def test_umikaze_reload_resends_latest_angle_once(self):
+        d = Duel(self.w,*scene(4292753104))
+        for choice in (0,1):
+            d.handle(29,cell('HH',1,1-choice))
+            d.tube_ready[0] = d.clock+1.
+            d.clock += 1.
+            self.assertFalse(d.sync_reloaded_tubes(d.clock-.1))
+            d.handle(29,cell('HH',1,choice))
+            d.clock += .3
+            msg = self.w.method('Vehicle','syncTorpedoState',[0,choice])
+            self.assertIn(msg,d.sync_reloaded_tubes(d.clock-.3))
+            self.assertFalse(d.sync_reloaded_tubes(d.clock))
+
     def test_tubes_use_selected_mask_and_independent_reload_times(self):
         d = Duel(self.w,*scene(SHIMAKAZE))
         d.handle(43,cell('3fB',0.,0.,-1.,2))

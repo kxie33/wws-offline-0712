@@ -114,7 +114,7 @@ class CaptureZone(object):
 
 
 class Objectives(object):
-    def __init__(self,mode,seed=0,duration=1200.,layout=None,pickup_pairs=None,center=None):
+    def __init__(self,mode,seed=0,duration=1200.,layout=None,pickup_pairs=None,center=None,score_only=False):
         self.mode,self.duration,self.clock = mode,float(duration),0.
         self.outcome,self.reason = None,None
         self.scores = [300,300]
@@ -145,6 +145,12 @@ class Objectives(object):
                                       row['captureTime'] or (180. if base else 60.),
                                       6. if base else 5.,2 if base else 3)
                           for i,row in enumerate(layout)]
+
+        self.score_only=score_only
+        if score_only and mode==STANDARD:
+            # Captured bases transfer recurring income; no instant 1000-point payout.
+            for zone in self.zones:
+                zone.payout=0
 
     def _schedule_pickups(self,seed,layout):
         rng = random.Random(seed)
@@ -208,7 +214,7 @@ class Objectives(object):
                                    _distance_squared(home.position,ship)<=250.**2)
             if ship.identity==self._standard_reserves[team] and home.invader==NEUTRAL:
                 defend = False
-            zone = home if defend else away
+            zone = home if defend and not self.score_only else away
         elif self.mode==DOMINATION:
             zone = self._lanes.get(ship.identity)
             if zone is None:
@@ -366,7 +372,7 @@ class Objectives(object):
         previous,self.clock = self.clock,min(elapsed,self.duration)
         roster = {s.identity:s for s in ships}
         alive = [s for s in roster.values() if s.hp>0]
-        if self.mode==STANDARD:
+        if self.mode==STANDARD and not self.score_only:
             self._assign_standard_reserves(alive)
         elif self.mode==ARMS_RACE:
             self.plan_lanes(alive)
@@ -401,15 +407,16 @@ class Objectives(object):
                     events.append(event)
             if self.mode==ARMS_RACE:
                 events.extend(self._pickup_events(alive))
-            elif self.mode==STANDARD:
+            elif self.mode==STANDARD and not self.score_only:
                 caps = sorted((e['time'],e['team']) for e in events if e['kind']=='capture')
                 if caps:
                     winner = NEUTRAL if len(caps)>1 and abs(caps[0][0]-caps[1][0])<1e-8 else caps[0][1]
                     self._finish(winner,'base_capture')
             a,b = self.scores
-            if not self.outcome and (min(a,b)<=0 or max(a,b)>=WIN_SCORE or self.clock==self.duration):
+            score_end=max(a,b)>=WIN_SCORE or (not self.score_only and min(a,b)<=0)
+            if not self.outcome and (score_end or self.clock==self.duration):
                 winner = NEUTRAL if a==b else int(b>a)
-                self._finish(winner,'time' if 0<min(a,b) and max(a,b)<WIN_SCORE else 'score')
+                self._finish(winner,'score' if score_end else 'time')
         self.scores[:] = [max(0,min(WIN_SCORE,score)) for score in self.scores]
         return events
 

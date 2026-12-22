@@ -4,6 +4,7 @@ import struct
 
 from arena_effects import CATALOG
 import arena_skills
+import arena_balance
 from port_items import ITEMS, modernization_slots, modernization_allowed
 from port_ships import SHIPS, _installed
 
@@ -41,22 +42,44 @@ def _fitting_modifiers(ship_data):
     # do not modify the ship.
     for slots in (modernizations, exterior[0], ensigns):
         for key in slots:
-            for name,value in CATALOG['fittingModifiers'].get(str(key), {}).items():
-                factors[name] *= value
+            if slots is modernizations and key in arena_balance.ARP_MODS:
+                for name, value in arena_balance.ARP_MODS[key][-1].items():
+                    factors[name] *= value
+                continue
+            values = CATALOG['fittingModifiers'].get(str(key), {})
+            if slots is modernizations and key and ITEMS.get(key,{}).get('kind')=='Modernization':
+                code = ITEMS[key]['name'][:6]
+                combined = dict(arena_balance.EXTRA.get(code, {}))
+                combined.update(values)
+                for name,value in combined.items():
+                    factors[name] *= arena_balance.upgrade(name,value,code)
+            else:
+                for name,value in values.items():
+                    factors[name] *= value
     return factors
 
 
 def apply_fitting(stats, modules, ship_data, motion):
     """Build battle-owned copies. Fitted bonuses never leak to another ship."""
     f = _fitting_modifiers(ship_data)
+    stats['componentFactors'] = dict(f)
     guns = stats['guns']
     if guns:
         reach,sigma = guns.get('fireControl',{}).get(str(modules.get('_Suo')),(1.,1.))
         stats['guns'] = dict(guns, distance=guns['distance']*reach*f['GMMaxDist'],
                              sigmaFactor=sigma, radiusFactor=f['GMIdealRadius'],
                              reloadFactor=f['GMShotDelay'])
+        if f['GMRotationSpeed']!=1. and 'mainSlots' in guns:
+            stats['guns']['mainSlots'] = [slot[:3]+[slot[3]*f['GMRotationSpeed']]+slot[4:]
+                                          for slot in guns['mainSlots']]
     if stats['tubes']:
         stats['tubes'] = dict(stats['tubes'],reloadFactor=f['GTShotDelay'])
+        if arena_balance.TAKAO_LOOKOUT in ship_data[3][0]:
+            stats['tubes']['launchers'] = [dict(g,arcs=[a*.8 for a in g['arcs']])
+                                          for g in stats['tubes']['launchers']]
+        if f['GTRotationSpeed']!=1. and 'launchers' in stats['tubes']:
+            stats['tubes']['launchers'] = [dict(g,yawSpeed=g['yawSpeed']*f['GTRotationSpeed'])
+                                           for g in stats['tubes']['launchers']]
     stats['secondaries'] = [dict(g, distance=g['distance']*f['GSMaxDist'],
                                  radiusFactor=f['GSIdealRadius'],delay=g['delay']*f['GSShotDelay'])
                             for g in stats['secondaries']]
@@ -122,7 +145,7 @@ def compact(sid, ship_data):
     for i, key in enumerate(mods):
         if key == 0:
             continue
-        if count == 8:
+        if count == 8 or key in arena_balance.ARP_MODS:
             _require(key not in mods[:i] and modernization_allowed(ship, i, key))
         else:
             _require(_kind(key) == 'Modernization' and ITEMS[key]['slot'] == i)
@@ -150,6 +173,20 @@ def compact(sid, ship_data):
         words.extend((key, color))
 
     ids, mask = abilities
+    if sid in (arena_balance.YAMATO,arena_balance.MUSASHI):
+        from port_ships import yamato_abilities
+        ids = yamato_abilities(ids)
+    from port_ships import ARP_FIGHTERS, HIEI_RADAR
+    if sid==arena_balance.MAYA and len(ids)>1 and ids[1]==4290944944:
+        ids = list(ids)
+        ids[1] = arena_balance.MAYA_DEFENSE
+    if len(ids)>2 and ids[2] in ARP_FIGHTERS.get(sid,()):
+        ids = list(ids)
+        ids[2] = HIEI_RADAR
+    if sid == 3552523984 and len(ids)>1 and ids[1] in (4291993520,4283604912):
+        # Legacy fitted repairs can also arrive from a cached pre-migration row.
+        ids = list(ids)
+        ids[1] = ship['abilities'][1][int(ids[1]==4283604912)]
     width = sum(bool(options) for options in ship['abilities'])
     _require(len(ids) <= width)
     for i, key in enumerate(ids):

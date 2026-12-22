@@ -4,7 +4,7 @@ def require(ok, reason):
     if not ok:
         raise ValueError(reason)
 
-def package_files(root, build, package, wanted):
+def package_files(root, build, package, wanted, directory=None):
     index = (root/'bin'/build/'idx'/(package+'.idx')).read_bytes()
     require(index[:4]==b'ISFP','Unexpected package index')
     names, count, volumes, _, names_at, files_at, volumes_at = struct.unpack_from('<4I3Q',index,16)
@@ -30,6 +30,8 @@ def package_files(root, build, package, wanted):
             while parent in table:
                 folder, parent = table[parent]
                 path = folder+'/'+path
+            if directory is not None and path != directory+'/'+name:
+                continue
             require(vol==volume and compression in (0,5),'Unexpected compression or volume')
             source.seek(offset)
             raw = source.read(size)

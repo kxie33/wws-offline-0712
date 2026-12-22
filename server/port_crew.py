@@ -1,7 +1,7 @@
 # coding: utf-8
 """0.7.12 AccountCrewsCommon transactions and DockProxy.receiveChanges."""
 import time
-from port_ships import SHIPS, AZUR_CREWS
+from port_ships import SHIPS, AZUR_CREWS, ARP_CREWS, MAYA_SHIP
 
 
 # 1219756 DefaultCrew parameters share the same skill tiers for all nations.
@@ -50,14 +50,27 @@ def seed(state):
 
 def deliver_azur(state, sid):
     """The bundled commander is a one-time grant, including existing owners."""
-    info = AZUR_CREWS.get(sid)
-    if not info or sid in state.get('azurDelivered', ()):
+    return _deliver(state, sid, AZUR_CREWS.get(sid), 'azurDelivered')
+
+
+def deliver_arp(state, sid):
+    return _deliver(state, sid, ARP_CREWS.get(sid), 'arpDelivered')
+
+
+def _deliver(state, sid, info, flag):
+    if not info or sid in state.get(flag, ()):
         return False
     if (not dict(state['ships']).get(sid, (False,))[0] or sid in state.get('rents', {}) or
             sid in state.get('locked', {}) or sid in state.get('battleLocked', {})):
         return False
     capacity, rows, (assigned, basket) = state['crews']
-    if not any(r[1] == info['id'] for r in rows):
+    existing = [r[0] for r in rows if r[1] == info['id']]
+    if existing and sid in ARP_CREWS and sid not in assigned.values():
+        for cid in existing:
+            if cid not in assigned and cid not in basket:
+                assigned[cid] = sid
+                break
+    if not existing:
         cid = 1 + max([state.get('lastCrewID', 0)] + [r[0] for r in rows])
         row = (cid, info['id'], '', 0, 1, [], sid, 0, 0, 0, 0, [0, 0, 0])
         assigned = dict(assigned)
@@ -68,7 +81,7 @@ def deliver_azur(state, sid):
             capacity += 1
         state['crews'] = (capacity, list(rows) + [row], (assigned, basket))
         state['lastCrewID'] = cid
-    state.setdefault('azurDelivered', []).append(sid)
+    state.setdefault(flag, []).append(sid)
     return True
 
 
@@ -90,6 +103,16 @@ def _integer(value):
     if type(value) not in (int, long) or value < 0:
         raise ValueError('Invalid commander argument')
     return value
+
+
+def _compatible(state, sid, params):
+    default = _default(state, sid)
+    # The imported Maya hull also accepts normal Japanese commanders.
+    if sid == MAYA_SHIP and AZUR_NATION.get(params, params) == default:
+        return True
+    if sid in ARP_CREWS or params in [c['id'] for c in ARP_CREWS.values()]:
+        return sid in ARP_CREWS and params in [c['id'] for c in ARP_CREWS.values()]
+    return AZUR_NATION.get(params, params) == default
 
 
 def _default(state, sid):
@@ -120,7 +143,7 @@ def _pay(wallet, currency, cost):
 def _retrain(state, row, args):
     sid = _integer(args.get('specializationShipID'))
     kind = _integer(args.get('retrainingType'))
-    if kind not in (1, 2, 3, 4) or _default(state, sid) != AZUR_NATION.get(row[1], row[1]):
+    if kind not in (1, 2, 3, 4) or not _compatible(state, sid, row[1]):
         raise ValueError('Invalid commander retraining')
     if SHIPS[sid]['group'] not in ('start', 'upgradeable'):
         raise ValueError('This ship does not require retraining')
@@ -199,6 +222,8 @@ def apply(state, op, args):
     hiring = op in ('HireDefaultCrew', 'HireCrew')
     if hiring:
         ship = _integer(args.get('shipID'))
+        if ship in ARP_CREWS and ship != MAYA_SHIP:
+            raise ValueError('ARP commander required')
         params = _default(state, ship)
         training = _integer(args.get('training', 0))
         if _integer(args.get('crewParamsID', 0)) not in (0, params) or training > 2:
@@ -224,7 +249,7 @@ def apply(state, op, args):
         row = list(rows[cid])
     if hiring or op == 'AssignCrew':
         ship = _integer(args.get('shipID'))
-        if AZUR_NATION.get(row[1], row[1]) != _default(state, ship):
+        if not _compatible(state, ship, row[1]):
             raise ValueError('Commander nation does not match ship')
         assigned = {k: v for k, v in assigned.items() if v != ship}
         assigned[cid] = ship

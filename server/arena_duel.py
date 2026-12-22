@@ -9,7 +9,7 @@ from collections import Counter
 
 from arena_codec import message, select
 from arena_superships import SupershipActions, SPECIAL, ALTERNATE
-from arena_collision import HullCollider, ShipContacts
+from arena_collision import HullCollider, ShipContacts, coast_move
 from arena_consumables import Consumables, FIGHTER, NpcRepairParty
 from arena_fire import EnemyFires
 from arena_secondary import SecondaryBatteries,secondary_clear,secondary_unlock
@@ -57,6 +57,55 @@ def finite(value):
     return not (math.isnan(value) or math.isinf(value))
 
 
+_npc_penetration = {}
+
+
+def _npc_can_penetrate(item, shell, gap, broadside, armor):
+    if broadside <= math.cos(math.radians(shell.get('bulletAlwaysRicochetAt',60.))):
+        return False
+    plates = [mm for key,mm in (armor or {}).get('plates',{}).items()
+              if int(key)&65535 in (13,14,15,56,61,67,77,104) and mm>0]
+    if not plates or gap <= 0:
+        return False
+    # Cache downrange velocity by shell and 300 m range band.
+    from arena_ballistics import solve_shell
+    band = int(math.ceil(gap/10.))*10
+    key = item,band
+    if key not in _npc_penetration:
+        arc = solve_shell(shell,band,0.,0.)
+        speed = arc.at_distance(band).speed if arc else 0.
+        _npc_penetration[key] = (1e-7*shell['bulletKrupp']*(shell['bulletMass']*speed*speed)**.69
+                                 *shell['bulletDiametr']**-1.07)
+    return _npc_penetration[key]*broadside >= max(plates)
+
+
+def npc_ammo(guns, species, bearing, yaw, roll, attacker=None, gap=0., armor=None, other=False):
+    types = guns['ammoTypes']
+    if 'AP' not in types or 'HE' not in types:
+        return 0
+    broadside = abs(math.sin(bearing-yaw))
+    heavy = False
+    if attacker in ('Battleship','Destroyer'):
+        from arena_effects import CATALOG
+        item = guns['ammo'][types.index('AP')][0]
+        shell = CATALOG['shells'].get(str(item),{})
+        heavy = attacker=='Battleship' and shell.get('bulletDiametr',0.)>=.35
+        if attacker=='Destroyer' and species in ('Cruiser','Battleship'):
+            if not shell or not _npc_can_penetrate(item,shell,gap,broadside,armor):
+                return types.index('HE')
+    if heavy and species!='Destroyer':
+        probability = .97 if broadside>=.75 else .90
+    elif heavy and other and gap>200.:
+        probability = .85
+    elif species == 'Destroyer':
+        probability = .10
+    elif species in ('Battleship','Cruiser','AirCarrier'):
+        probability = .85 if broadside >= .75 else .55 if broadside >= .45 else .20
+    else:
+        probability = .35
+    return types.index('AP' if roll < probability else 'HE')
+
+
 class Driver(object):
     def __init__(self, stats, position, yaw, identity):
         self.maximum, self.turn, self.response = stats
@@ -93,6 +142,7 @@ class Driver(object):
         if self.speed:
             x, _, z = self.position
             distance = self.speed * delta * SCALE
+            old_yaw = self.yaw
             self.yaw += self.rudder * distance * 15. / self.turn
             self.yaw = (self.yaw + math.pi) % (2 * math.pi) - math.pi
             x += distance * math.sin(self.yaw)
@@ -100,10 +150,8 @@ class Driver(object):
             # Slide along the edge, keeping the ability to steer back in.
             point = self.clamp_to_map((x,0.,z))
             if self.terrain is not None:
-                water = self.terrain.clip_water(self.position,point,self.shore_clearance)
-                if water!=point:
-                    self.speed = 0.
-                point = water
+                point,factor = coast_move(self,self.position,point,old_yaw)
+                self.speed *= factor
             x,_,z = point
             self.travelled += math.hypot(x-self.position[0],z-self.position[2])*.03
             self.position = (x,0.,z)
@@ -161,10 +209,14 @@ class Duel(object):
         self.hp = self.full = ship['hp']
         self.skills = ship.get('skills',{})
         self.player_species = ship['species']
+        self.bot_species = bot.get('species')
+        self.player_armor = ship.get('armor')
         self.indications = {}
         self.modules = {PLAYER:Modules(ship,self.player), BOT:Modules(bot,self.bot)}
         self.air.command = self
         self.air.fit_skills(self.skills)
+        from arena_trainer import Trainer
+        self.trainer = Trainer(ship,self.air)
         self.enemy_hp = self.enemy_full = bot['hp']
         self.clock = self.map_at = 0.
         self.step_interval = .1
@@ -180,6 +232,7 @@ class Duel(object):
         self.slot_pending = None
         self.tube_spent = [0] * len(self.tube_ready)
         self.tube_choice = None
+        self.tube_sync_at = None
         from port_ships import SHIPS
         self.single_slots = SHIPS.get(ship.get('sid'),{}).get('index') in SINGLE_SLOTS
         # Use the selected artillery module, including sub-two-second and
@@ -268,7 +321,7 @@ class Duel(object):
         return out
 
     def player_reload(self):
-        return self.player.reload_factor*reload_bonus(self.skills,self.hp,self.full)
+        return self.trainer.factor()*self.player.reload_factor*reload_bonus(self.skills,self.hp,self.full)
 
     def start_batteries(self):
         # The native client starts a full reload when the countdown ends.
@@ -283,11 +336,13 @@ class Duel(object):
             self.next_bot = max(self.next_bot,guns['delay']*guns.get('reloadFactor',1.)*self.bot.reload_factor)
 
     def reload_modifiers(self,bonus):
+        bonus *= self.trainer.factor()
         # The client's shooter.shotDelay already includes modernizations
         # from ShipConfig. Send just the live modifier for artillery.
         out = []
         if self.guns:
-            out.append(self.w.method('Vehicle','setModifierCoefArtilleryReload',[bonus]))
+            ratio = self.guns.get('apReloadRatio',1.) if self.guns['ammoTypes'][self.ammo]=='AP' else 1.
+            out.append(self.w.method('Vehicle','setModifierCoefArtilleryReload',[bonus*ratio]))
         if self.tubes:
             out.append(self.w.method('Vehicle','setModifierCoefTorpedoesReload',[bonus]))
         return out
@@ -298,7 +353,7 @@ class Duel(object):
         out += [self.player.update(),self.bot.update(),select(),
                 w.property('Avatar','useATBAandAirDefense',1), select(PLAYER)]
         out += self.reload_modifiers(self.player.reload_factor)
-        return out + [select()] + self.xi.initial()
+        return out + [select()] + self.xi.initial() + self.trainer.status(self)
 
     def handle(self, method, raw):
         if self.outcome or not raw.startswith('\0'*4):
@@ -348,6 +403,8 @@ class Duel(object):
                         finally:
                             self.slot_mask = current
             elif kind==1 and self.tubes and value in (0,1):
+                if self.tube_choice != value:
+                    sys.stdout.write('ocean torpedo angle %s choice %s\n' % (round(self.clock,2),value))
                 self.tube_choice = value
         elif method == 30 and len(data)==4:
             value = struct.unpack('<I',data)[0]
@@ -369,12 +426,17 @@ class Duel(object):
                 return []
             if value < len(self.guns['ammo']) and value != self.ammo:
                 self.ammo = value
+                changed = []
+                if 'apReloadRatio' in self.guns:
+                    ratio = self.guns['apReloadRatio'] if self.guns['ammoTypes'][value]=='AP' else 1.
+                    self.reload = self.guns['delay']*self.guns.get('reloadFactor',1.)*ratio
+                    changed = self.reload_modifiers(self.player.reload_factor)
                 switch = 1.
                 if 21 in self.skills and all(t<=self.clock for t in self.gun_ready):
                     switch = self.skills[21]['switchAmmoReloadCoef']
                 deadline = self.consumables.gun_deadline(self.reload*self.player_reload()*switch)
-                self.gun_ready = [max(ready,deadline) if self.xi.burst else deadline for ready in self.gun_ready]
-                return [select(PLAYER),self.w.method('Vehicle','setAmmoArtilleryGun',[value]),select()]
+                self.gun_ready = [max(ready,deadline) if self.xi.burst and not self.xi.auto_he else deadline for ready in self.gun_ready]
+                return [select(PLAYER)]+changed+[self.w.method('Vehicle','setAmmoArtilleryGun',[value]),select()]
         elif method == 18 and not data:
             self.aa = not self.aa
             self.air.aa = self.aa
@@ -382,6 +444,8 @@ class Duel(object):
             self.air.sync_defense(self.w,out)
             return out
         elif method == 21 and len(data)==1:
+            if 110<=ord(data)<=121:
+                return self.trainer.command(self,ord(data)-110)
             if ord(data) in (SPECIAL,ALTERNATE):
                 return self.xi.change(ord(data))
             return self.consumables.use(ord(data))
@@ -423,7 +487,7 @@ class Duel(object):
         if length > limit:
             target = shift(self.player.position,direction(self.player.position,target),limit)
         self.repeat_at = self.clock + .3
-        if self.xi.burst_selected:
+        if self.xi.burst_selected or (self.xi.auto_he and self.guns['ammoTypes'][self.ammo]=='HE'):
             return self.xi.begin(mounts,target)
         if not salvo:
             mounts = mounts[:1]
@@ -447,6 +511,20 @@ class Duel(object):
         mods = dict(modifiers,effectiveRange=self.xi.range(self.consumables.gun_range(guns['distance']),once is not None))
         return out + self.effects.shells(self.clock,self.player,target,guns,ammo,mounts,power,modifiers=mods,
                                          target_shift=self.target_shift.get(self.goal,1.))
+
+    def sync_reloaded_tubes(self, previous):
+        # Let the client finish resetting the launcher before restoring the
+        # current selection. Never replay an old choice over a newer input.
+        if self.tube_choice is None or self.single_slots or self.hp <= 0:
+            return []
+        if any(previous < ready <= self.clock for ready in self.tube_ready):
+            self.tube_sync_at = self.clock + .25
+        if self.tube_sync_at is None or self.clock < self.tube_sync_at:
+            return []
+        self.tube_sync_at = None
+        sys.stdout.write('ocean torpedo reload sync %s choice %s\n' % (round(self.clock,2),self.tube_choice))
+        return [select(PLAYER), self.w.method('Vehicle','syncTorpedoState',
+                [self.xi.tube_index,self.tube_choice]), select()]
 
     def reload_group(self, i):
         self.tube_spent[i] = 0
@@ -473,8 +551,16 @@ class Duel(object):
         self.tube_spent[i] += count
         power = (self.tubes['ammoPower'][self.xi.tube_index] if self.xi.alternate else
                  self.tubes['launchers'][i]['ammo']['damage'])
-        sys.stdout.write('ocean tubes %s %s count %s remaining %s\n'%(
-            round(self.clock,2),i,count,maximum-self.tube_spent[i]))
+        # The native angle index selects this mount's full fan in degrees.
+        # The salvo bit describes the click, not an explicit angle selection.
+        choice = self.tube_choice
+        index = choice if choice is not None else (0 if salvo else 1)
+        arcs = self.tubes['launchers'][i].get('arcs')
+        span = math.radians(arcs[min(index,len(arcs)-1)]) if arcs else (.085 if index==0 else .16)
+        if count == 1:
+            span = 0.
+        sys.stdout.write('ocean tubes %s %s count %s remaining %s choice %s salvo %s span_deg %.4f\n'%(
+            round(self.clock,2),i,count,maximum-self.tube_spent[i],choice,salvo,math.degrees(span)))
         if self.single_slots and self.tube_choice is not None:
             # Stock 1219756 animations consume one zero-based model index,
             # or the suffix beginning there in grouped mode. The selection
@@ -491,11 +577,17 @@ class Duel(object):
                 self.tube_ready[i] = self.clock + 2.
         else:
             out = self.reload_group(i)
-        narrow = self.tube_choice==0 if self.tube_choice is not None else bool(salvo)
+            if not self.single_slots:
+                # Notify the native launcher before reload, using the upcoming trail volley.
+                axis = (math.sin(yaw),0.,math.cos(yaw))
+                out.insert(1,self.w.method('Vehicle','shootTorpedo',
+                           [i,axis,self.effects.volley+1,used,bool(salvo)]))
         return out + self.effects.trails(self.clock,PLAYER,self.player.position,yaw,item,
-                   max(1.,speed*SCALE),arming,count,power,.085 if narrow else .16,'ship',limit)
+                   max(1.,speed*SCALE),arming,count,power,span,'ship',limit)
 
     def score(self, mine, points, kind=MAIN, count=1, source='main', settle=True):
+        if not mine and self.consumables.protected():
+            return []
         if self.outcome or points <= 0 or (self.enemy_hp if mine else self.hp)<=0:
             return []
         if mine:
@@ -585,7 +677,7 @@ class Duel(object):
             sys.stdout.write(''.join('ocean armor %s %s\n'%(stamp,c) for c in self.effects.armor_contacts))
         for contact in self.effects.armor_contacts:
             target = contact.get('target')
-            if target in self.modules:
+            if target in self.modules and not (target==PLAYER and self.consumables.protected()):
                 if hasattr(self,'fleet'):
                     protected = self.fleet.ships[target].fire.immune_until>self.clock
                 else:
@@ -650,7 +742,10 @@ class Duel(object):
         out += self.bot_slots.fire(self.w,self.bot,mounts)
         self.sight.fired(BOT)
         first = len(self.effects.pending)
-        out += self.effects.shells(self.clock,self.bot,aim,guns,0,mounts,power,target_shift=self.target_shift[PLAYER])
+        import random
+        ammo = npc_ammo(guns,self.player_species,direction(self.bot.position,self.player.position),
+                        self.player.yaw,random.random(),self.bot_species,gap,self.player_armor)
+        out += self.effects.shells(self.clock,self.bot,aim,guns,ammo,mounts,power,target_shift=self.target_shift[PLAYER])
         return out+self.incoming_alert(BOT,gap,first)
 
     def tick(self, elapsed):
@@ -660,6 +755,7 @@ class Duel(object):
         delta = min(.5,elapsed-previous)
         self.clock = elapsed
         out = self.consumables.tick(previous)
+        out += self.sync_reloaded_tubes(previous)
         out += self.enemy_fires.tick()
         for system in self.modules.itervalues():
             out += system.repair(self.w,self.clock)

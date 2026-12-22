@@ -50,5 +50,6 @@ Thumbs.db
 /tools/*.json
 /tools/*.xml
 /server/*.json
+# Keep generated terrain (including newport.json) local.
 *.bak
 /inputs/

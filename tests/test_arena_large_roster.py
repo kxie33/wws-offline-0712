@@ -176,7 +176,7 @@ class LargeRoster(unittest.TestCase):
         interaction = dict(zip(FIELDS['interaction'], players[1]['interactions'][last.account]))
         self.assertEqual(interaction['damage_main_ap'], last.full)
 
-    def test_random_roster_uses_same_tier_and_balanced_surface_classes(self):
+    def test_random_roster_uses_paired_tiers_and_balanced_surface_classes(self):
         from port_ships import SHIPS
         bot, extras, spawns = random_fleet(MUSASHI)
         self.assertEqual(len(extras),22)
@@ -184,8 +184,10 @@ class LargeRoster(unittest.TestCase):
         sides = [{row['id']:row['ship'] for row in extras if row['team']==team} for team in (0,1)]
         self.assertEqual(Counter(ship['species'] for ship in sides[0].values()),
                          Counter(ship['species'] for ship in sides[1].values()))
-        self.assertEqual({SHIPS[ship['sid']]['level'] for side in sides for ship in side.values()},
-                         {SHIPS[MUSASHI]['level']})
+        levels = [Counter(SHIPS[ship['sid']]['level'] for ship in side.values()) for side in sides]
+        self.assertEqual(levels[0],levels[1])
+        self.assertIn(set(levels[0]),({7,8,9},{8,9,10},{9,10,11}))
+        self.assertEqual(sorted(levels[0].values()),[3,3,5])
         self.assertEqual(bot['species'],'Battleship')
 
     def test_live_roster_death_updates_standard_hud_frag_counts(self):
@@ -305,7 +307,8 @@ class LargeRoster(unittest.TestCase):
         self.assertEqual(call[0],'\xff')
         size = struct.unpack('<I',call[1:4]+'\0')[0]
         maps,settings = pickle.loads(zlib.decompress(call[4:4+size]))
-        self.assertEqual(len(maps),31)
+        self.assertEqual(len(maps),35)
+        self.assertIn('spaces/s02_Naval_Defense',maps)
         self.assertEqual(maps[0],'spaces/00_CO_ocean')
         map_id = maps.index('spaces/34_OC_islands')
         self.assertEqual(map_id,native.map_setting.mapId)

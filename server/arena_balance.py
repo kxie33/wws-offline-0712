@@ -1,0 +1,427 @@
+"""Offline 1219756 fitting balance. Shared by the server and the client overlay."""
+
+_LOWER = set(('GMCritProb GMRepairTime GMIdealRadius GMShotDelay GSIdealRadius '
+              'GSShotDelay GTCritProb GTRepairTime GTShotDelay PMCritProb '
+              'PMDetonationProb PMRepairTime SGCritProb SGRepairTime SGRudderTime '
+              'airplanesPrepareTime burnProb burnTime engineBackwardUpTime '
+              'engineCritProb engineForwardUpTime engineRepairTime floodProb floodTime '
+              'visibilityDistCoeff').split())
+_HIGHER = set(('AAAura AAMaxDist ADMaxHP GMMaxDist GMMaxHP GMRotationSpeed '
+               'GSMaxDist GSMaxHP GTMaxHP GTRotationSpeed airDefenseDispWorkTime '
+               'airplanesAmmoCount airplanesAntiAirAura airplanesBomberVitalityTime '
+               'airplanesFighterVitalityTime airplanesSpeed crashCrewWorkTime '
+               'engineBackwardForsageMaxSpeed engineBackwardForsagePower '
+               'engineForwardForsageMaxSpeed engineForwardForsagePower rlsSearchWorkTime '
+               'scoutWorkTime shootShift smokeGeneratorLifeTime smokeGeneratorWorkTime '
+               'sonarSearchWorkTime speedBoosterWorkTime visionDistCoeff '
+               'visionTorpedoCoeff visionXRayShipCoeff').split())
+
+
+def upgrade(field, value, code=None):
+    if code == 'PCM006' and field == 'GMShotDelay':
+        return .85
+    if value == 1 or field not in _LOWER | _HIGHER:
+        return value
+    if (value < 1) != (field in _LOWER):
+        return 1. + (value - 1.) * .5
+    if field in ('GMRotationSpeed', 'GTRotationSpeed'):
+        return max(1.5, 1. + (value - 1.) * 2.5)
+    scale = 2. if field in ('burnProb', 'floodProb', 'GMIdealRadius') else 1.5
+    return round(max(.1, 1. + (value - 1.) * scale), 8)
+
+
+def skill(field, value):
+    if field == 'launcherCoefficient':
+        return .75
+    if field == 'bomberCoefficient':
+        return .65
+    if field in ('critRudderTimeCoefficient', 'burnTimePenalty', 'consumablePlaneSpeedCoefficient',
+                 'fightersSpeedCoefficient'):
+        return 1. + (value - 1.) * .5
+    if field.startswith('chanceToSetOnFireBonus'):
+        return value * .5 if value < 0 else value * 2.
+    if field == 'torpedoRangeCoefficient':
+        return 1. + abs(1. - value)
+    if field == 'probabilityBonus':
+        return value * 2.
+    if field == 'additionalConsumables':
+        return value + 1 if value else 0
+    if field in ('bigGunBonus', 'smallGunBonus', 'timeStep', 'fightersEfficiencyCoefficient'):
+        return value * 1.5
+    if field in ('alertMinDistance', 'healthPerLevel', 'torpedoSpeedBonus'):
+        return int(value * 1.5 + .5)
+    if 'Coefficient' in field or field.endswith('Coef') or field in ('atbaIdealRadiusHi','atbaIdealRadiusLo'):
+        return round(max(.1, 1. + (value - 1.) * 1.5), 8)
+    # Keep skill IDs, HP step, Boolean switches and formation sizes intact.
+    return value
+
+
+def flood_factor(skills):
+    # Torpedo Armament Expertise also increases flooding buildup. Half bonus in retraining.
+    return 1. + min(1., max(0., (1. - skills.get(4, {}).get('launcherCoefficient', 1.)) / .25))
+
+
+# Native component fields omitted by the compact battle catalog.
+EXTRA = {
+    'PCM001': {'GMCritProb': 0.8, 'GMRepairTime': 0.8, 'PMCritProb': 0.8, 'PMDetonationProb': 0.8, 'PMRepairTime': 0.8},
+    'PCM002': {'GTCritProb': 0.8, 'GTRepairTime': 0.8},
+    'PCM004': {'ADMaxHP': 1.2},
+    'PCM005': {'GSMaxHP': 1.2},
+    'PCM006': {'GMRotationSpeed': 1.15},
+    'PCM007': {'GTRepairTime': 0.9, 'GTRotationSpeed': 1.2},
+    'PCM013': {'GMRotationSpeed': 0.87},
+    'PCM014': {'GTCritProb': 1.5},
+    'PCM021': {'engineCritProb': 0.8, 'engineRepairTime': 0.8},
+    'PCM022': {'SGCritProb': 0.8, 'SGRepairTime': 0.8},
+    'PCM024': {'engineBackwardForsageMaxSpeed': 2.4, 'engineForwardForsageMaxSpeed': 2.4},
+    'PCM026': {'visionDistCoeff': 1.2},
+    'PCM030': {'GMCritProb': 0.8, 'GMMaxHP': 1.5, 'GMRepairTime': 0.8, 'GTCritProb': 0.8, 'GTMaxHP': 1.5, 'GTRepairTime': 0.8},
+    'PCM031': {'ADMaxHP': 2.0, 'GSMaxHP': 2.0},
+    'PCM032': {'PMDetonationProb': 0.3},
+    'PCM033': {'GTRotationSpeed': 1.2},
+    'PCM034': {'GMRotationSpeed': 1.2, 'GTRotationSpeed': 1.2},
+    'PCM035': {'SGRepairTime': 0.2},
+    'PCM043': {'GMRotationSpeed': 1.13, 'SGRepairTime': 0.2},
+    'PCM044': {'GMRotationSpeed': 0.87},
+    'PCM045': {'GMRotationSpeed': 0.93},
+    'PCM046': {'GMRotationSpeed': 0.81},
+    'PCM047': {'SGRepairTime': 0.3},
+    'PCM049': {'GMRepairTime': 0.5},
+    'PCM052': {'engineBackwardForsageMaxSpeed': 3.0, 'engineBackwardForsagePower': 1.2, 'engineForwardForsageMaxSpeed': 5.0, 'engineForwardForsagePower': 1.2},
+    'PCM054': {'GMRotationSpeed': 0.87},
+    'PCM055': {'GMRotationSpeed': 0.87},
+    'PCM057': {'GTCritProb': 1.5, 'GTRotationSpeed': 0.2},
+    'PCM060': {'GMRotationSpeed': 0.93},
+}
+
+
+# Native slots are zero-based. These factors are final, never scaled again.
+# Keep the old event ability available to existing saves.
+KLEIN_ID = 3956448528
+KLEIN_NAME = 'PXY322_Hiei_Klein'
+KLEIN = dict(workTime=20., reloadTime=35., numConsumables=5, consumableType='invulnerable')
+HIEI_SHELLS = {4292854480: (3350184656, 'PJPA901_Hiei_HE'),
+               4293903056: (3349136080, 'PJPA902_Hiei_AP'),
+               4258251472: (3348087504, 'PJPA903_Hiei_AP5')}
+
+
+def hiei_shell(shell):
+    if shell['ammoType'] == 'HE':
+        return dict(alphaPiercingHE=shell['alphaPiercingHE']*1.3)
+    # De Marre scales penetration by v^1.38. Preserve the desired 30% gain.
+    return dict(bulletSpeed=shell['bulletSpeed']*6., bulletKrupp=shell['bulletKrupp']*1.3/6.**1.38,
+                bulletDetonator=.004, bulletDetonatorThreshold=45.,
+                bulletRicochetAt=60., bulletAlwaysRicochetAt=78.)
+
+
+# Standard 0.7.12 credit upgrades, priced by installed slot, not icon template.
+ARP_SLOT_COST = tuple(base*130//100 for base in
+                      (125000,250000,500000,1000000,2000000,3000000))
+
+HIEI_MODS = {
+    4224896944: ('PCM066_Hiei_Armor', 0, 'PCM030_MainWeapon_Mod_I', ARP_SLOT_COST[0],
+                 dict(GMMaxHP=2., GMCritProb=.4, GMRepairTime=.5)),
+    4223848368: ('PCM067_Hiei_Seal', 1, 'PCM020_DamageControl_Mod_I', ARP_SLOT_COST[1],
+                 dict(burnProb=.6, floodProb=.6, burnTime=.7, floodTime=.7)),
+    4222799792: ('PCM068_Hiei_Battery', 2, 'PCM012_SecondaryGun_Mod_II', ARP_SLOT_COST[2],
+                 dict(AAAura=1.5, AAMaxDist=1.25, GSShotDelay=.8)),
+    4228042672: ('PCM063_Hiei_Main', 3, 'PCM006_MainGun_Mod_II', ARP_SLOT_COST[3],
+                 dict(GMRotationSpeed=1.5, GMShotDelay=.8)),
+    4226994096: ('PCM064_Hiei_Control', 4, 'PCM033_Guidance_Mod_I', ARP_SLOT_COST[4],
+                 dict(GMIdealRadius=.8, GSIdealRadius=.7, GMMaxDist=1.15, GSMaxDist=1.3)),
+    4225945520: ('PCM065_Hiei_Drive', 5, 'PCM024_Engine_Mod_II', ARP_SLOT_COST[5],
+                 dict(engineForwardUpTime=.5, engineBackwardUpTime=.5, SGRudderTime=.7)),
+}
+
+
+# Low 16 bits are 1219756 material IDs. Keep non-armored mesh faces empty.
+def hiei_plates(plates):
+    doubled = (56, 61, 49, 57, 64, 87, 94, 103)
+    def thickness(key, mm):
+        if mm <= 0:
+            return mm
+        material = int(key) & 65535
+        belt = material == 101 and mm >= 150
+        value = max(32., mm*2 if belt or material in doubled else mm)
+        if material in (59,60,61,62,63,64,65,66,67,76,77,78,79):
+            return 280. if material == 64 and value == 240 else max(200., value)
+        if material in (49,57,87,94,103):
+            return max(80., value)
+        if material == 56 and value == 304:
+            return 334.
+        if material in (46,91) and value == 76:
+            return 150.
+        return max(38., value)
+    return {k:thickness(k,v) for k,v in plates.items()}
+
+
+# North Carolina's upgraded 1219756 hull. Range is in battle units.
+HIEI_AA = ((167.,1.51*1.1,True),(117.,2.385*1.1,True),(67.,1.584*1.1,False))
+
+
+# Keep the standard inventory and other Japanese ships untouched.
+NANO, NANO_PREMIUM, HIEI_RADAR = (KLEIN_ID-i*1048576 for i in (1,2,3))
+HIEI_ABILITIES = {
+    NANO: (4293042096,'PXY323_Hiei_Nano',dict(consumableType='crashCrew',workTime=15.,reloadTime=75.,numConsumables=-1)),
+    NANO_PREMIUM: (4284653488,'PXY324_Hiei_NanoPremium',dict(consumableType='crashCrew',workTime=15.,reloadTime=60.,numConsumables=-1)),
+    HIEI_RADAR: (4274167728,'PXY325_Hiei_Radar',dict(consumableType='rls',distShip=550.,workTime=90.,reloadTime=80.,numConsumables=3)),
+}
+REBUILD, REBUILD_PREMIUM = HIEI_RADAR-1048576, HIEI_RADAR-2097152
+HIEI_REPAIRS = {
+    4291993520: dict(consumableType='regenCrew',workTime=20.,regenerationHPSpeed=.02,reloadTime=80.,numConsumables=3),
+    4283604912: dict(consumableType='regenCrew',workTime=20.,regenerationHPSpeed=.02,reloadTime=70.,numConsumables=4),
+}
+HIEI_ABILITIES.update({
+    REBUILD: (4291993520,'PXY326_Hiei_Rebuild',HIEI_REPAIRS[4291993520]),
+    REBUILD_PREMIUM: (4283604912,'PXY327_Hiei_RebuildPremium',HIEI_REPAIRS[4283604912]),
+})
+
+TAKAO, MAYA = 3552491216, 3542005456
+ARP_CRUISERS = {TAKAO:'PJSC708_ARP_Takao', MAYA:'PJSC718_ARP_Maya'}
+TAKAO_ENGINE = 4221751216
+ARP_MODS = dict(HIEI_MODS)
+ARP_MODS[TAKAO_ENGINE] = ('PCM069_Takao_Drive',3,'PCM024_Engine_Mod_II',ARP_SLOT_COST[3],
+                          dict(engineForwardUpTime=.2,engineBackwardUpTime=.2,SGRudderTime=.7))
+TAKAO_STEALTH, MAYA_CONTROL = 4220702640,4219654064
+ARP_MODS[TAKAO_STEALTH] = ('PCM070_Takao_Stealth',4,'PCM027_ConcealmentMeasures_Mod_I',ARP_SLOT_COST[4],
+                           dict(visibilityDistCoeff=.8,shootShift=1.2))
+ARP_MODS[MAYA_CONTROL] = ('PCM071_Maya_Control',5,'PCM012_SecondaryGun_Mod_II',ARP_SLOT_COST[5],
+                          dict(GSMaxDist=1.3,GSShotDelay=.75,GMIdealRadius=.8,GMMaxDist=1.15))
+
+
+MAYA_DRIVE, MAYA_LOOKOUT, TAKAO_LOOKOUT = (4208119728,4207071152,4206022576)
+CRUISER_UPGRADES = {MAYA_DRIVE:MAYA, MAYA_LOOKOUT:MAYA, TAKAO_LOOKOUT:TAKAO}
+ARP_MODS[MAYA_DRIVE] = ('PCM082_Maya_Drive',3,'PCM024_Engine_Mod_II',ARP_SLOT_COST[3],
+                        dict(engineForwardUpTime=.5,engineBackwardUpTime=.5,SGRudderTime=.7))
+LOOKOUT = dict(visionDistCoeff=1.3,visionTorpedoCoeff=1.3,visionXRayShipCoeff=1.75)
+ARP_MODS[MAYA_LOOKOUT] = ('PCM083_Maya_Lookout',4,'PCM026_LookoutStation_Mod_I',ARP_SLOT_COST[4],
+                          dict(LOOKOUT,AAAura=1.2))
+ARP_MODS[TAKAO_LOOKOUT] = ('PCM084_Takao_Lookout',5,'PCM026_LookoutStation_Mod_I',ARP_SLOT_COST[5],
+                           dict(LOOKOUT))
+for n, sid, label in ((0,MAYA,'Maya'),(2,TAKAO,'Takao')):
+    for offset, (suffix,slot,base,effects) in enumerate((
+            ('Seal',1,'PCM020_DamageControl_Mod_I',dict(burnProb=.7,floodProb=.7)),
+            ('Aim',2,'PCM033_Guidance_Mod_I',dict(GMRotationSpeed=1.5,GMShotDelay=.85,
+              GMIdealRadius=.86,GTRotationSpeed=1.5,GSMaxDist=1.075,GSIdealRadius=.9)))):
+        key = MAYA_CONTROL-(1+n+offset)*1048576
+        CRUISER_UPGRADES[key] = sid
+        ARP_MODS[key] = ('PCM%03d_%s_%s'%(72+n+offset,label,suffix),slot,base,ARP_SLOT_COST[slot],effects)
+
+
+YAMATO = 3560912592
+ARP_VISUAL_SHIPS = (3552523984,3552491216,3542005456,YAMATO)
+ARP_TRACER_ALIASES = {4256154320:(3337601744,'PJPA913_ARP_152_HE'),
+                      4290757328:(3336553168,'PJPA914_ARP_127_HE')}
+ARP_TORPEDO_FX = 3335504592
+YAMATO_MODS = {}
+for _id, (_name, _slot, _base, _price, _effects) in HIEI_MODS.items():
+    _code = int(_name[3:6])+13
+    YAMATO_MODS[_id-13*1048576] = ('PCM%03d_Yamato_'%_code+_name.split('_')[-1],
+                                   _slot, _base, _price, dict(_effects))
+    if _slot==5:
+        YAMATO_MODS[_id-13*1048576][-1]['SGRudderTime'] = .5
+ARP_MODS.update(YAMATO_MODS)
+YAMATO_SHELLS = {4276077264:(3341796048,'PJPA909_Yamato_HE'),
+                 4277125840:(3340747472,'PJPA910_Yamato_AP')}
+
+YAMATO_SECONDARY = {
+    4273980112:(3339698896,'PJPA911_Yamato_155_HE',60.,960.),
+    4290757328:(3338650320,'PJPA912_Yamato_127_HE',50.,None)}
+
+def yamato_secondary(gun):
+    item,speed,a,b = gun['ammo'][0]
+    alias,_,_,velocity = YAMATO_SECONDARY[item]
+    large = item==4273980112
+    return dict(gun,ammo=[[alias,velocity or speed,a,b]],
+                delay=3. if large else gun['delay']*.7,
+                distance=(14246. if large else 7200.)/30.,
+                dispersion=[dict(p,sigma=2.1) if large else p for p in gun['dispersion']])
+
+def yamato_shell(shell):
+    spec = hiei_shell(shell)
+    if shell['ammoType']=='HE':
+        spec.update(bulletSpeed=920.)
+    if shell['ammoType']=='AP':
+        spec.update(bulletRicochetAt=65.,bulletAlwaysRicochetAt=82.)
+    return spec
+
+def _yamato_base_plates(plates):
+    def plate(k,v):
+        mat = int(k)&65535
+        if not v:
+            return v
+        if v<32:
+            return 40.
+        if v==32:
+            return 50.
+        if mat==61 and v==410:
+            return v+120.
+        if mat==64:
+            return 450.
+        if mat==66:
+            return {230:400.,340:420.}.get(v,v)
+        if mat in (59,65) and v==350:
+            return 480.
+        if mat==57 and v==57:
+            return 90.
+        return v
+    return {k:plate(k,v) for k,v in plates.items()}
+
+def yamato_plates(plates):
+    def reinforced(key,mm):
+        mat = int(key)&65535
+        if mm<=0:
+            return mm
+        if mat in (56,59,61,62,63,64,65,66):
+            return mm+150.
+        if mat in (12,47,48,49,55,57,58,69,92,93,94,101,102,103):
+            return mm+80.
+        return mm
+    return {k:reinforced(k,v) for k,v in _yamato_base_plates(plates).items()}
+
+def arp_mod_owner(item):
+    if item in YAMATO_MODS:
+        return 'PJSB700_ARP_Yamato'
+    if item in CRUISER_UPGRADES:
+        return ARP_CRUISERS[CRUISER_UPGRADES[item]]
+    if item in (TAKAO_ENGINE,TAKAO_STEALTH):
+        return ARP_CRUISERS[TAKAO]
+    if item==MAYA_CONTROL:
+        return ARP_CRUISERS[MAYA]
+    return 'PJSB708_Hiei_Arpeggio'
+
+
+ARP_HE, ARP_AP, ARP_SEC, ARP_TORP = 4285514448,4286563024,4290757328,4275454672
+ARP_AMMO = {
+    TAKAO:{ARP_HE:(3347038928,'PJPA904_Takao_HE'),ARP_AP:(3345990352,'PJPA905_Takao_AP'),
+           ARP_TORP:(0xf7c642d0,'PJPT131_Takao_Torpedo')},
+    MAYA:{ARP_HE:(3344941776,'PJPA906_Maya_HE'),ARP_AP:(3343893200,'PJPA907_Maya_AP'),
+          ARP_SEC:(3342844624,'PJPA908_Maya_Secondary'),ARP_TORP:(0xf7b642d0,'PJPT132_Maya_Torpedo')}}
+ARP_AA = {TAKAO:1.35,MAYA:1.15*1.30}
+MAYA_AA_RANGE = 1.35
+MAYA_DEFENSE = REBUILD_PREMIUM-1048576
+HIEI_ABILITIES[MAYA_DEFENSE] = (4290944944,'PXY328_Maya_AA',
+    dict(consumableType='airDefenseDisp',workTime=40.,auraCoeff=3.,reloadTime=60.,numConsumables=3))
+
+STEALTH_TORP = 0xf7a642d0
+TAKAO_CAPTAIN, MAYA_CAPTAIN = 4278363856,3857884880
+YAMATO_CAPTAIN = 3855787728
+CAPTAIN_BONUSES = {
+    YAMATO_CAPTAIN:{
+        3:dict(bigGunBonus=.7*1.5*1.3,smallGunBonus=2.5*1.5*1.3),
+        5:dict(reloadCoefficient=.6,controlDuration=1.35),
+        17:dict(additionalConsumables=4,hieiCooldown=.7)},
+    TAKAO_CAPTAIN:{
+        4:dict(launcherCoefficient=.6,torpDamage=1.15,torpVisibility=.8,torpTraverse=1.5),
+        7:dict(rangeCoefficient=1.6),12:dict(cruiserCoefficient=.70),
+        13:dict(reloadCoefficient=.85),17:dict(additionalConsumables=3,hieiCooldown=.8),
+        18:dict(critProbCoefficient=.35),23:dict(timeStep=.4),
+        24:dict(torpedoRangeCoefficient=1.25,torpedoSpeedBonus=15.)},
+    MAYA_CAPTAIN:{
+        1:dict(smallGunReloadCoefficient=.80,airDefenceEfficiencyCoefficient=1.4),
+        9:dict(smallGunRangeCoefficient=1.30,airDefenceRangeCoefficient=1.30,
+               secondarySigma=1.2,secondarySpread=.75),
+        17:dict(additionalConsumables=3,hieiCooldown=.7)}
+}
+
+
+
+CRUISER_HP = 68000
+CRUISER_AP_SPEED = 4000.
+CRUISER_HE_SPEED = {TAKAO:900.,MAYA:940.}
+CRUISER_TORP_RANGE = {TAKAO:450.,MAYA:399.6}
+
+
+def cruiser_shell(sid, item, src):
+    maya = sid == MAYA
+    if item == ARP_HE:
+        return dict(bulletSpeed=CRUISER_HE_SPEED[sid],alphaDamage=4000. if maya else 3300.,alphaPiercingHE=42. if maya else 38.,burnProb=.21)
+    if item == ARP_SEC:
+        return dict(alphaPiercingHE=50.,burnProb=.11)
+    if item == ARP_AP:
+        # Preserve muzzle penetration and approximately 16.8 m of fuse travel.
+        return dict(alphaDamage=6000. if maya else 4700.,bulletSpeed=CRUISER_AP_SPEED,
+                    bulletKrupp=src['bulletKrupp']*(2.6 if maya else 2.2)/(CRUISER_AP_SPEED/840.)**1.38,
+                    bulletDetonator=16.8/CRUISER_AP_SPEED,bulletRicochetAt=65. if maya else 60.,bulletAlwaysRicochetAt=82. if maya else 78.)
+    return dict(speed=77.5,maxDist=CRUISER_TORP_RANGE[sid],visibilityFactor=1.6 if maya else 1.,alphaDamage=47800. if maya else 53800.)
+
+
+def cruiser_plates(plates,sid):
+    maya = sid==MAYA
+    def plate(k,v):
+        mat = int(k)&65535
+        if v<=0: return v
+        if mat in (61,77): return max(v,350. if maya else 320.)
+        if mat in (59,62,63,64,65,66,67,76,78,79): return max(v,300. if maya else 260.)
+        if mat in (89,90): return max(v,32.)
+        if mat in (49,57,64,78,87,94,103): return max(v,72.)
+        if mat in (46,48,56,67,69,86,91,93,101,104):
+            return 36. if v==32 else max(v,32.)
+        return v
+    return {k:plate(k,v) for k,v in plates.items()}
+
+
+def cruiser_stats(sid, stats, motion):
+    maya = sid==MAYA
+    aliases = ARP_AMMO[sid]
+    guns = stats['guns']
+    ammo = [[aliases[item][0],CRUISER_AP_SPEED if item==ARP_AP else CRUISER_HE_SPEED[sid],a,b]
+            for item,speed,a,b in guns['ammo']]
+    stats['guns'] = dict(guns,ammo=ammo,distance=guns['distance']+100.,delay=7.2 if maya else 10.5,apReloadRatio=2. if maya else 19.5/10.5,ammoSpread={'AP':.4},apHorizontalFactor=.5)
+    armor = stats['armor']
+    sections = armor['sections']
+    healed = {k:dict(v,heal=.5 if k=='Cit' else .75) for k,v in sections['parts'].items()}
+    stats['armor'] = dict(armor,plates=cruiser_plates(armor['plates'],sid),sections=dict(sections,parts=healed))
+    reach = MAYA_AA_RANGE if maya else 1.
+    stats['aa'] = [dict(z,strength=z['strength']*ARP_AA[sid],range=z['range']*reach) for z in stats['aa']]
+    stats['auras'] = [v*reach for v in stats['auras']]
+    tubes = stats['tubes']
+    delay = tubes['delay']*(1. if maya else .65)
+    torp = aliases[ARP_TORP][0]
+    launchers = []
+    for mount in tubes['launchers']:
+        old = mount['ammo']
+        new = dict(old,id=torp,speed=77.5,range=CRUISER_TORP_RANGE[sid],damage=old['damage']+(0 if maya else 2000))
+        launchers.append(dict(mount,ammo=new,delay=delay))
+    stats['tubes'] = dict(tubes,delay=delay,ammo=[[torp,77.5,CRUISER_TORP_RANGE[sid],tubes['ammo'][0][3]]],launchers=launchers)
+    if maya:
+        stats['secondaries'] = [dict(g,delay=g['delay']*.5,distance=g['distance']*1.4,
+            ammo=[[aliases[ARP_SEC][0]]+list(g['ammo'][0][1:])],
+            dispersion=[dict(p,sigma=p['sigma']*1.75) for p in g['dispersion']]) for g in stats['secondaries']]
+    return [40.,motion[1],motion[2]*.8]
+
+
+MUSASHI, MUSASHI_CAPTAIN, RED_TAKAO = 3559864016, 3856836304, 3793153744
+MUSASHI_NAME = 'PJSB701_ARP_Musashi'
+RED_NAME = 'PJES478_RED_TAKAO'
+KONGO = {3555669712:'PJSB705_Kongou',3554621136:'PJSB706_Kirishima',3553572560:'PJSB707_Haruna'}
+KONGO_CREWS = (4288849616,4287801040,4286752464)
+MYOKO = {3555636944:'PJSC705_Myoko',3553539792:'PJSC707_Ashigara',
+         3551442640:'PJSC709_Haguro',3522082512:'PJSC737_Nachi'}
+ARP_VISUAL_SHIPS += tuple(KONGO)+tuple(MYOKO)+(MUSASHI,)
+CAPTAIN_BONUSES[MUSASHI_CAPTAIN] = CAPTAIN_BONUSES[YAMATO_CAPTAIN]
+
+
+def arp_mod_owners(item):
+    owners = [arp_mod_owner(item)]
+    if item in YAMATO_MODS:
+        owners.append(MUSASHI_NAME)
+    elif item in HIEI_MODS:
+        owners.extend(sorted(KONGO.values()))
+    elif item == MAYA_DRIVE or (CRUISER_UPGRADES.get(item)==TAKAO and item!=TAKAO_LOOKOUT):
+        owners.extend(sorted(MYOKO.values()))
+    return owners
+
+
+def myoko_plates(plates):
+    return {k:max(32.,v-45.) if v>=72 else v for k,v in cruiser_plates(plates,TAKAO).items()}
+
+
+def myoko_stats(stats,motion):
+    armor = stats['armor']
+    tubes = stats['tubes']
+    cruiser_stats(TAKAO,stats,motion)
+    stats['tubes'] = tubes
+    stats['guns'].update(delay=12.,apReloadRatio=21./12.)
+    stats['armor'].update(plates=myoko_plates(armor['plates']),torpedoReduction=.45)
+    return [38.,motion[1],motion[2]*.8]

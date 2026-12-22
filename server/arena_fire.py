@@ -2,6 +2,7 @@
 from arena_codec import select
 from arena_effects import CATALOG, BOT, MAIN
 from arena_skills import fire_probability
+from arena_balance import flood_factor
 
 
 class EnemyFires(object):
@@ -32,7 +33,7 @@ class EnemyFires(object):
         d, now = self.duel, self.duel.clock
         flooding = CATALOG['floodProjectiles'].get(str(item),0.)
         if flooding:
-            return self._flood(flooding)
+            return self._flood(flooding*flood_factor(d.skills))
         chance = fire_probability(d.skills,item,CATALOG)
         free = next((i for i,t in enumerate(self.until) if t <= now),None)
         if d.outcome or free is None or not chance or now < self.immune_until:

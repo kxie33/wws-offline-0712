@@ -184,7 +184,7 @@ class ArenaResultsTests(unittest.TestCase):
                     break
             self.assertEqual(summary['completed'], [tid], tid)
             if isinstance(grant, str):
-                base = dict(credits=505000, freeXP=500)
+                base = dict(credits=570000, freeXP=565)
                 self.assertEqual(summary[grant], base[grant] + amount, tid)
             else:
                 self.assertEqual(self.state['storage'][grant], amount, tid)

@@ -135,7 +135,7 @@ def dock_map_keys():
     if practice_mode():
         return [OCEAN_MAP]
     keys = set(key for mode in RANDOM_MODES.values() for key in random_map_options(mode))
-    return [OCEAN_MAP]+sorted(keys-{OCEAN_MAP})
+    return [OCEAN_MAP]+sorted(keys-{OCEAN_MAP,'s02_Naval_Defense'})+['s02_Naval_Defense','s01_NavalBase','s03_Labyrinth','s06_Atoll']
 
 
 def queue_setting(mode,key,queue,keys=None):
@@ -158,6 +158,9 @@ def dock_maps():
         for queue in sorted(TEAM_SIZES):
             for name in ('Standard','Domination'):
                 mode=RANDOM_MODES[name]
-                for key in advertised_maps(mode):
+                options = advertised_maps(mode)
+                if queue==RANDOM_QUEUE and name=='Standard':
+                    options = options+['s02_Naval_Defense','s01_NavalBase','s03_Labyrinth','s06_Atoll']
+                for key in options:
                     settings.append(queue_setting(mode,key,queue,keys))
     return ['spaces/'+key for key in keys],settings

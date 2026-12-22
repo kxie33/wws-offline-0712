@@ -224,6 +224,9 @@ def shell_result(shell,crossings,speed,roll=.5,bomb=False,sections=None,factor=1
                     entered.remove(zone)
                 if hit.get('entering',True):
                     entered.append(zone)
+                    # Only after a real inward penetration of the citadel.
+                    if zone=='Cit' and fuse_at is not None and shell.get('citadelDelayMetres'):
+                        fuse_at=min(fuse_at,hit['at']+shell['citadelDelayMetres']/METRES_PER_UNIT)
     if fuse_at is not None:
         return terminal(len(plates),fuse_at)
     return outcome('overpenetration' if crossed_hull else 'shatter',plates[-1])
@@ -393,6 +396,8 @@ class HullArmor(object):
         self.diameter = math.hypot(2.*self.radius,y1-y0)
         self.plates = dict((int(k),float(v)) for k,v in spec['plates'].items())
         self.sections = spec.get('sections')
+        self.torpedo_reduction = spec.get('torpedoReduction')
+        self.full_torpedo_belt = spec.get('fullTorpedoBelt',False)
         self.species = spec['species']
         self.unassigned = set(material for material,bounds,triangles in self.mesh.parts)-set(self.plates)
 
@@ -406,6 +411,8 @@ class HullArmor(object):
     def torpedo_damage(self,power,region,flood_chance):
         """Apply the dock protection ratio at the surface actually struck."""
         retained = max(0.,min(1.,flood_chance/DEFAULT_FLOOD_CHANCE))
+        if (region in TORPEDO_BELT or getattr(self,'full_torpedo_belt',False)) and self.torpedo_reduction is not None:
+            return int(round(power*(1.-self.torpedo_reduction)))
         if region in TORPEDO_BELT:
             return int(round(power*retained))
         return power
@@ -435,7 +442,7 @@ class HullArmor(object):
             name = MATERIALS[material&65535]
             angle = math.degrees(math.acos(min(1.,max(0.,abs(dot(unit,normal))))))
             hits.append(dict(at=at,material=material,plate=self.plates[material],name=name,
-                             local=tuple(a+v*at for a,v in zip(origin,unit)),axis=unit,
+                             local=tuple(a+v*at for a,v in zip(origin,unit)),axis=unit,decalNormal=normal,
                              entering=dot(unit,normal)>0.,
                              angle=angle,point=tuple(a+v*at for a,v in zip(start,world_direction))))
         return hits
@@ -468,9 +475,16 @@ class HullArmor(object):
                 angle = math.degrees(math.acos(min(1.,abs(dot(unit,normal)))))
                 entry = tuple(p+v*fraction for p,v in zip(start,vector))
                 hits = [dict(at=0.,point=point,material=material,plate=self.plates[material],
-                             local=entry,axis=unit,entering=dot(unit,normal)>0.,
+                             local=entry,axis=unit,decalNormal=normal,entering=dot(unit,normal)>0.,
                              name=MATERIALS[material&65535],angle=angle)]
                 if interior:
+                    # Experimental diving AP. Do not change the real entry,
+                    # first impact angle, or collision with terrain and water.
+                    if (interior=='hiei' and 0. <= entry[1] <= .16 and -.18 < unit[1] <= 0.
+                            and hits[0]['entering'] and angle < 60.):
+                        scale = math.sqrt((1.-.18**2)/(unit[0]**2+unit[2]**2))
+                        unit = (unit[0]*scale,-.18,unit[2]*scale)
+                        hits[0]['axis'] = unit
                     exit = tuple(p+v*self.diameter for p,v in zip(entry,unit))
                     # Keep distinct, co-located surfaces at the point of
                     # admission. Only the face already tested is redundant.

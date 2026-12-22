@@ -1,5 +1,6 @@
 """Fleet movement through the normal rudder, throttle and objective logic."""
 import math
+import random
 import unittest
 
 from test_arena_fleet import fleet_scene
@@ -10,6 +11,108 @@ from arena_navigation import Navigation
 
 
 class NavigationTests(unittest.TestCase):
+    def test_straight_run_yields_to_head_on_traffic(self):
+        duel = fleet_scene()
+        own,other = [duel.fleet.ships[i] for i in (1002,BOT)]
+        own.driver.position,own.driver.yaw = (0.,0.,0.),0.
+        own.driver.speed = own.maximum*.85
+        other.driver.position,other.driver.yaw = (60.,0.,0.),math.pi
+        other.driver.speed = other.maximum*.85
+        tactics = own.standoff
+        tactics.engaged = tactics.hold_course = True
+        tactics.reconsider = 35.
+        for now in (1.,15.):
+            point,speed = tactics.course(now,own,other.position,None,[other])
+            self.assertAlmostEqual(point[0],0.)
+            self.assertGreater(point[2],0.)
+        other.driver.position = (0.,0.,60.)
+        point,speed = tactics.course(16.,own,other.position,None,[other])
+        self.assertFalse(tactics.hold_course)
+        self.assertGreater(abs(point[0]),1.)
+
+    def test_bot_preference_ends_outside_range(self):
+        from arena_fleet import npc_target
+        d = fleet_scene()
+        own, ally, player = [d.fleet.ships[i] for i in (2002,1002,PLAYER)]
+        own.driver.position = (0.,0.,0.)
+        player.driver.position = (0.,0.,20.)
+        reach = own.ship['guns']['distance']
+        ally.driver.position = (0.,0.,reach)
+        own.prefer_player = True
+        self.assertIs(npc_target(own,[player,ally]),player)
+        own.prefer_player = False
+        self.assertIs(npc_target(own,[player,ally]),ally)
+        ally.driver.position = (0.,0.,reach+1.)
+        self.assertIs(npc_target(own,[player,ally]),player)
+        self.assertIsNone(npc_target(own,[]))
+
+    def test_low_tier_cruises_at_consistent_speed_while_closing_and_circling(self):
+        from arena_fleet import Standoff
+        d = fleet_scene(4292753104)
+        own, other = [d.fleet.ships[i] for i in (1002,2002)]
+        own.standoff = Standoff(own.ship,random.Random(7))
+        for now, gap in ((0.,400.),(12.,60.),(56.,65.),(125.,70.)):
+            d.clock = now
+            own.driver.position = (now,0.,0.)
+            own.driver.yaw = math.pi/2
+            other.driver.position = (now,0.,gap)
+            d._navigate(own, other, [other])
+            self.assertAlmostEqual(own.throttle,own.standoff.speed)
+            self.assertGreaterEqual(own.throttle,.88)
+
+    def test_high_tier_bots_flank_instead_of_rushing_the_same_station(self):
+        self.check_station_approach(False)
+
+    def test_mixed_tactics_keep_hulls_apart_at_shared_station(self):
+        self.check_station_approach(True)
+
+    def check_station_approach(self, mixed):
+        from arena_fleet import Standoff
+        from test_arena_duel import scene, MUSASHI, SHIMAKAZE
+
+        class SharedStation(object):
+            patrols = {}
+
+            def npc_goal(self, state):
+                return (0., 0., 0.)
+
+        for sid, floor_km in ((SHIMAKAZE, 4.), (None, 5.), (MUSASHI, 6.)):
+            duel = fleet_scene()
+            duel.objectives = SharedStation()
+            a, b = [duel.fleet.ships[n] for n in (1002, 2002)]
+            for j, state in enumerate((a, b)):
+                state.driver.position = (0., 0., 300. - 600*j)
+                state.driver.yaw = math.pi*(1-j)
+                if sid:
+                    state.ship = scene(sid)[0]
+                    state.driver.maximum, state.driver.turn, state.driver.response = state.ship['motion']
+                state.standoff = Standoff(state.ship, random.Random(j))
+                if not mixed:
+                    state.standoff.rng.random = lambda: .9
+            gaps = []
+            for tick in xrange(600):
+                duel.clock = tick*.5
+                duel._navigate(a, b, [b])
+                duel._navigate(b, a, [a])
+                for state in (a, b):
+                    state.driver.advance(.5)
+                gaps.append(distance(a.position, b.position)*.03)
+            if mixed:
+                self.assertGreater(min(gaps), (a.collider.radius+b.collider.radius)*.03)
+            else:
+                self.assertGreaterEqual(min(gaps), floor_km-1.5)
+            self.assertLess(min(gaps), floor_km+3.)
+
+    def test_short_range_guns_can_close_and_retreat_is_not_blocked(self):
+        from arena_fleet import Standoff
+        state = fleet_scene().fleet.ships[1002]
+        tactics = Standoff(dict(state.ship, guns={'distance':100.}), random.Random(4))
+        state.driver.position = (0., 0., 0.)
+        self.assertIsNone(tactics.course(1., state, (0.,0.,101.), None))
+        point, speed = tactics.course(2., state, (0.,0.,25.), (0.,0.,100.))
+        self.assertLess(point[2], 0.)
+        self.assertGreater(speed, .5)
+
     def test_back_and_forth_in_a_cove_is_not_progress(self):
         driver = fleet_scene().bot
         nav = Navigation(driver.identity)

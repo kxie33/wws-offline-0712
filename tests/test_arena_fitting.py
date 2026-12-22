@@ -112,8 +112,8 @@ class ArenaFittingTests(unittest.TestCase):
         crew[5] = [12,34,34]
         profile = dict(ship=10.,plane=8.,fireShip=3.,firePlane=2.,smoke=2.,gunSmoke=5.)
         fitted, native = concealment(HAKURYU, row, profile, crew)
-        self.assertAlmostEqual(fitted['ship'], 10.*.9*.97*.84)
-        self.assertAlmostEqual(fitted['plane'], 8.*.9*.84)
+        self.assertAlmostEqual(fitted['ship'], 10.*.85*.97*.76)
+        self.assertAlmostEqual(fitted['plane'], 8.*.85*.76)
         self.assertEqual([fitted[k] for k in ('fireShip','firePlane','smoke','gunSmoke')],[3.,2.,2.,5.])
         self.assertEqual(profile['ship'],10.)
         self.assertEqual(native,dict(effectiveness=1.,learnedSkills=(1 << 11) | (1 << 33),paramsId=crew[1]))
@@ -128,12 +128,12 @@ class ArenaFittingTests(unittest.TestCase):
         row = self.dock(HAKURYU)
         fitted,native = concealment(HAKURYU, row, profile, crew)
         self.assertEqual(native['effectiveness'],.5)
-        self.assertAlmostEqual(fitted['ship'],9.2)
+        self.assertAlmostEqual(fitted['ship'],8.8)
         crew[6],crew[8],crew[9] = HAKURYU, 1000, 900
         self.assertEqual(concealment(HAKURYU,row,profile,crew)[1]['effectiveness'],.5)
         special,native = concealment(MUSASHI,port_ships._unfitted(True),profile,crew)
         self.assertEqual(native['effectiveness'],1.)
-        self.assertAlmostEqual(special['ship'],8.6)
+        self.assertAlmostEqual(special['ship'],7.9)
         crew[9] = 1000
         self.assertEqual(concealment(HAKURYU,row,profile,crew)[1]['effectiveness'],1.)
 
@@ -153,12 +153,12 @@ class ArenaFittingTests(unittest.TestCase):
                     11:dict(consumableType='sonar',workTime=60.,distShip=200.,distTorpedo=100.),
                     13:dict(consumableType='rls',workTime=20.,distShip=300.)}
         modified = sensor_consumables(row,equipped)
-        self.assertEqual((modified[7]['workTime'],modified[7]['lifeTime']), (26.,76.))
-        self.assertEqual((modified[11]['workTime'],modified[11]['distTorpedo']), (72.,100.))
+        self.assertEqual((round(modified[7]['workTime'],6),modified[7]['lifeTime']), (29.,78.))
+        self.assertEqual((modified[11]['workTime'],modified[11]['distTorpedo']), (78.,100.))
         self.assertEqual(modified[13], equipped[13])
         self.assertEqual((equipped[7]['workTime'],equipped[11]['workTime']), (20.,60.))
         row[3][0][1] = radar
-        self.assertEqual(sensor_consumables(row,equipped)[13]['workTime'],24.)
+        self.assertEqual(sensor_consumables(row,equipped)[13]['workTime'],26.)
 
     def test_selected_components_and_actual_bundle_skin(self):
         sid, skin = 3552458448, 3761696464
@@ -183,7 +183,7 @@ class ArenaFittingTests(unittest.TestCase):
                 row[3][1][0][:] = [key]
                 self.assertEqual(unpack(compact(sid, row))[10:], (0, 1, key, 0, 0, 0, 0, 0))
                 count += 1
-        self.assertEqual((len(port_ships.SHIPS), count), (467, 469))
+        self.assertEqual((len(port_ships.SHIPS), count), (468, 470))
 
     def test_invalid_rows_do_not_emit_misleading_data(self):
         row = self.dock()

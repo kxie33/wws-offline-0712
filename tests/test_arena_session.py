@@ -120,6 +120,29 @@ class Session(unittest.TestCase):
             self.assertEqual([g['kind'] for g in a.air.groups],['Fighter']*3+['Bomber']*3+['Dive']*2)
         return a.duel
 
+    def test_score_on_explicit_return(self):
+        from arena_objectives import Objectives, STANDARD
+        for count,(queue,scores,outcome) in enumerate((
+                (1,[350,300],'win'),(1,[300,350],'loss'),(2,[300,300],'draw')),1):
+            duel=self.play(queue=queue)
+            a=self.arena
+            a.objectives=Objectives(STANDARD)
+            a.objectives.scores=scores
+            duel.damage=12000
+            duel.kills=1
+            self.clock.now+=60
+            before=port_store.read(self.db)
+            self.dock(early=True)
+            report=a.report
+            self.assertEqual((report['outcome'],report['damage'],report['kills']),(outcome,12000,1))
+            a.settle('left')
+            state=port_store.read(self.db)
+            self.assertEqual(len(state['arenaHistory']),count)
+            self.assertEqual(state['arenaHistory'][0]['id'],report['id'])
+            for key in ('credits','freeXP'):
+                self.assertGreater(report[key],0)
+                self.assertEqual(state['wallet'][key]-before['wallet'][key],report[key])
+
     def test_surviving_ally_can_be_watched_only_after_player_sinks(self):
         os.environ['WWS0712_QA_FLEET']='1'
         self.queue()

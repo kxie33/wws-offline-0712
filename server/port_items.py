@@ -3,10 +3,31 @@
 import copy,json,os
 from port_ships import NA_PREMIUM,SHIPS,SUPERSHIPS
 from ship_extensions import PACKAGE
+from arena_balance import HIEI_MODS, KLEIN_ID, KLEIN_NAME
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'data','items.json'),'rb') as src:
     ITEMS={int(k):v for k,v in json.load(src).items()}
 ITEMS.update((int(key), item) for key, item in PACKAGE.get('items', {}).items())
+
+ITEMS[3247355696] = copy.deepcopy(ITEMS[3762206512])
+ITEMS[3560912592] = copy.deepcopy(ITEMS[4276041424])
+
+from arena_balance import HIEI_ABILITIES
+for _id, (_source,_label,_spec) in HIEI_ABILITIES.items():
+    if _id in ITEMS:
+        raise ValueError('Conflicting Hiei ability')
+    ITEMS[_id] = dict(ITEMS[_source], name=_label, index=_label[:6], hidden=True)
+ITEMS[KLEIN_ID] = dict(ITEMS[3957497104], name=KLEIN_NAME, index='PXY322')
+from arena_balance import ARP_MODS, arp_mod_owners, MUSASHI, RED_TAKAO, RED_NAME, KONGO
+ITEMS[MUSASHI] = copy.deepcopy(ITEMS[3560912592])
+ITEMS[RED_TAKAO] = dict(ITEMS[3761696464],name=RED_NAME,index='PJES478',costGold=0)
+ITEMS[3552491216]['camo'] = True
+for _key, (_name, _slot, _, _price, _) in ARP_MODS.items():
+    if _key in ITEMS:
+        raise ValueError('Conflicting Hiei upgrade ID')
+    ITEMS[_key] = dict(index=_name[:6], name=_name, slot=_slot, kind='Modernization',
+                       costCR=_price, costGold=0, ships=arp_mod_owners(_key),
+                       excludes=[], group=[], nation=[], shiptype=[], shiplevel=[])
 
 for _item in ITEMS.values():
     if _item.get('kind')=='Modernization':
@@ -80,6 +101,8 @@ def modernization_allowed(ship,slot,key):
     if not v or v['kind']!='Modernization' or not 0<=slot<modernization_slots(ship):
         return False
     if slot<6 and slot!=v['slot']:
+        return False
+    if ship['name'] in tuple(KONGO.values())+('PJSB708_Hiei_Arpeggio',) and key not in HIEI_MODS:
         return False
     if ship['name'] in v['excludes']:
         return False

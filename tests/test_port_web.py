@@ -36,6 +36,57 @@ class PortWebTests(unittest.TestCase):
         self.assertEqual(self.server.server_address[0], '127.0.0.1')
         self.assertEqual(self.server.database, self.path)
 
+    def test_f8_mode_page(self):
+        old=port_web.MODE_FILE
+        self.addCleanup(setattr,port_web,'MODE_FILE',old)
+        port_web.MODE_FILE=self.path+'.mode'
+        self.addCleanup(lambda: os.path.exists(self.path+'.mode') and os.remove(self.path+'.mode'))
+        page=self.page('asymmetric')
+        self.assertIn(u'0.5% 耐久',page)
+        page=self.page('newport')
+        self.assertIn(u'接应罗密欧',page)
+        self.assertNotIn(u'艘',page)
+        self.assertIn(u'0.5%',page)
+        self.assertEqual(page.count('type="radio"'),4)
+        self.assertIn(u'进入行动',page)
+        self.assertIn(u'仅选择',page)
+        self.assertEqual(page.count(' checked'),1)
+        for mode in ('newport','whale','raptor','frontier','random'):
+            if mode!='random':
+                page=self.page('newport')
+                self.assertIn('value="'+mode+'"',page)
+            token=re.search('name="form" value="([^"]+)"',page).group(1)
+            if mode=='random':
+                token=re.search('name="form" value="([^"]+)"',self.page('asymmetric')).group(1)
+                page=self.page('asymmetric',form=token,choice=mode)
+            else:
+                page=self.page('newport',form=token,choice=mode,intent='save')
+            self.assertIn(u'已保存',page)
+            self.assertEqual(port_web.selected_mode(),mode)
+
+    def test_operation_launch(self):
+        import operation_center, port_arena
+        old = port_web.MODE_FILE
+        self.addCleanup(setattr,port_web,'MODE_FILE',old)
+        port_web.MODE_FILE=self.path+'.mode'
+        self.addCleanup(lambda: os.path.exists(self.path+'.mode') and os.remove(self.path+'.mode'))
+        def receive(job):
+            db = sqlite3.connect(self.path)
+            try:
+                arena = port_arena.Arena(db)
+                result = job.submit(arena)
+                self.events.append((arena.phase,arena.battle_mode,bool(result['sequence'])))
+            finally:
+                db.close()
+        self.server.notify=receive
+        for mode in operation_center.KEYS:
+            self.assertEqual(self.request('/art/operation-'+mode+'.png')[0],'image/png')
+            key = re.search('name="form" value="([^"]+)"',self.page('newport')).group(1)
+            self.assertIn(u'已加入排队',self.page('newport',form=key,choice=mode,intent='launch'))
+            self.assertEqual(self.events[-1],('queued',mode,True))
+            self.assertIn(u'失效',self.page('newport',form=key,choice=mode,intent='launch'))
+        self.assertEqual(len(self.events),4)
+
     def remove_database(self):
         if os.path.isfile(self.path):
             os.remove(self.path)
@@ -100,7 +151,7 @@ class PortWebTests(unittest.TestCase):
                 self.assertIn('href="/%s"' % dest, html)
             images.update(re.findall(r'src="(/art/[^"]+)"', html))
             if page == 'shop':
-                self.assertEqual(html.count('data-group="premium"'), 118)
+                self.assertEqual(html.count('data-group="premium"'), 120)
                 self.assertIn('data-price="2500"', self.tile(html, ISHIZUCHI))
             if page == 'armory':
                 self.assertEqual(len(re.findall(r'<article [^>]*data-group="bundle"', html)), 56)
@@ -266,6 +317,131 @@ class PortWebTests(unittest.TestCase):
         check(free + 3, capacity + 4)
         port_crew.apply(state, 'FireCrew', dict(crewID=cid))
         check(free + 4, capacity + 4)
+
+    def test_native_arp_roster(self):
+        import port_arena, port_ships
+        pairs = {3555669712:4288849616,3554621136:4287801040,3553572560:4286752464,
+                 3555636944:4285703888,3553539792:4279412432,3551442640:4281509584,
+                 3522082512:4276266704}
+        self.assertEqual(set(pairs),set(port_ships.ARP_ROSTER))
+        with sqlite3.connect(self.path) as db:
+            self.initial['wallet']['gold'] = 200000
+            port_store.save(db,self.initial)
+        db.close()
+        for sid,captain in pairs.items():
+            spec = port_ships.SHIPS[sid]
+            self.assertEqual(spec['level'],8)
+            cost,hp = (50000,80000) if sid in port_ships.KONGO else (3500,60000)
+            self.assertIn(port_ships.ARP_ROSTER[sid]['label'],self.tile(self.page('shop'),sid))
+            before = self.state()
+            self.page('shop',form=self.form('shop'),item=sid,operation='buy')
+            state = self.state()
+            self.assertEqual(state['wallet']['gold'],before['wallet']['gold']-cost)
+            self.assertEqual(state['slots'],before['slots']-1)
+            self.assertEqual(port_arena.native_ship(state,sid)['hp'],hp)
+            _,rows,(assigned,_) = state['crews']
+            self.assertEqual([assigned.get(row[0]) for row in rows if row[1]==captain],[sid])
+            self.page('shop',form=self.form('shop'),item=sid,operation='buy')
+            self.assertEqual(self.state()['wallet'],state['wallet'])
+            self.assertEqual(self.state()['crews'],state['crews'])
+
+    def test_musashi_and_red_takao(self):
+        import port_items, port_arena, port_ships as p
+        self.page('armory',form=self.form('armory'),item=224)
+        state = self.state()
+        ship = port_arena.native_ship(state,p.MUSASHI)
+        self.assertEqual((ship['hp'],ship['crew']),(131220,p.MUSASHI_CAPTAIN))
+        self.assertEqual(ship['guns']['delay'],25.)
+        self.page('armory',form=self.form('armory'),item=222)
+        state = self.state()
+        sid = p.ARP_TAKAO
+        self.assertEqual(state['hold'][sid][p.RED_TAKAO],1)
+        for op in ('InstallPermoflage','UninstallCamouflage','InstallPermoflage'):
+            port_items.apply(state,op,dict(shipID=sid,permoflageID=p.RED_TAKAO))
+            self.assertEqual(p.RED_TAKAO in dict(state['ships'])[sid][3][1][0],op=='InstallPermoflage')
+
+    def test_arp_yamato_purchase(self):
+        import port_arena, arena_effects
+        from port_ships import SHIPS, ARP_YAMATO as sid
+        before = self.state()
+        self.page('armory',form=self.form('armory'),item=221)
+        state = self.state()
+        self.assertEqual(state['wallet']['freeXP'],before['wallet']['freeXP']-750000)
+        self.assertEqual(port_arena.native_ship(state,sid)['hp'],131220)
+        self.assertEqual(SHIPS[4276041424]['costXP'],249000)
+        armor = arena_effects.CATALOG['armor']
+        plates = armor[str(sid)]['3339464400']['plates']
+        self.assertEqual(armor['4276041424']['3339464400']['plates']['65597'],410)
+        for key,value in ((65597,680),(65600,600),(65602,570),(131138,550),(65595,630),(65593,170)):
+            self.assertEqual(plates[str(key)],value)
+        stats = port_arena.native_ship(state,sid)
+        guns = stats['guns']
+        self.assertAlmostEqual(guns['delay'],25)
+        self.assertAlmostEqual(guns['delay']*guns['apReloadRatio'],28)
+        self.assertEqual(guns['ammoSpread'],{'AP':.10,'HE':.65})
+        for ammo in ('3340747472','3343893200'):
+            shell = arena_effects.CATALOG['shells'][ammo]
+            self.assertEqual((shell['bulletRicochetAt'],shell['bulletAlwaysRicochetAt']),(65.,82.))
+        self.assertIsNot(armor[str(sid)],armor['4276041424'])
+        _, rows, (assigned, _) = state['crews']
+        self.assertEqual([assigned.get(r[0]) for r in rows if r[1]==3855787728], [sid])
+        self.page('shop',form=self.form('shop'),item=sid,operation='buy')
+        self.assertEqual(self.state()['wallet'],state['wallet'])
+
+    def test_takao_no_finish_purchase_and_locate(self):
+        import port_arena
+        for offer,sid,currency,price in [(222,3552491216,'coal',125000),(223,3542005456,'steel',12500)]:
+            before=self.state()
+            self.page('armory',form=self.form('armory'),item=offer)
+            state=self.state()
+            self.assertEqual(state['wallet'][currency],before['wallet'][currency]-price)
+            self.assertIn(sid,state['arpDelivered'])
+            self.assertIn(sid,state['crews'][2][0].values())
+            self.assertEqual(port_arena.native_ship(state,sid)['hp'],68000)
+            self.page('armory',form=self.form('armory'),item=offer)
+            self.assertEqual(self.state()['wallet'],state['wallet'])
+
+    def test_hiei_no_finish_purchase_and_locate(self):
+        self.check_finishless(3552523984,'Hiei',50000,80000)
+        import port_items, port_arena, arena_balance
+        from port_ships import SHIPS
+        state = self.state()
+        sid = 3552523984
+        slots = dict(state['ships'])[sid][3][0]
+        state['wallet']['credits'] = 8937500
+        for key, (_, slot, _, _, effects) in arena_balance.HIEI_MODS.items():
+            self.assertEqual({i for i, ship in SHIPS.items()
+                              if port_items.modernization_allowed(ship, slot, key)}, set(arena_balance.KONGO)|{sid})
+            port_items.equip_mod(state, 'BuyAndInstallModernization',
+                dict(slot=slot, modernizationID=key, currency='CR'), SHIPS[sid], slots)
+        self.assertEqual(state['wallet']['credits'], 0)
+        stats = port_arena.native_ship(state,sid)
+        self.assertEqual(stats['guns']['reloadFactor'], .8)
+        self.assertEqual(stats['guns']['radiusFactor'], .8)
+        self.assertEqual(stats['acceleration'], (.5, .5))
+        self.assertEqual(stats['componentFactors']['SGRudderTime'], .7)
+        self.assertTrue(stats['secondaries'])
+        self.assertTrue(all(g['radiusFactor']==.35 for g in stats['secondaries']))
+        self.assertAlmostEqual(stats['secondaries'][0]['distance']*30,9100)
+        self.assertEqual(set(round(g['delay'],1) for g in stats['secondaries']),{2.4,4.8})
+
+    def check_finishless(self,sid,name,price,hp):
+        import port_arena
+        self.assertIn(name, self.tile(self.page('shop'),sid))
+        before = self.state()
+        self.page('shop',form=self.form('shop'),item=sid,operation='buy')
+        state = self.state()
+        self.assertEqual(state['wallet']['gold'],before['wallet']['gold']-price)
+        self.assertEqual(state['slots'],before['slots']-1)
+        self.assertEqual(dict(state['ships'])[sid][3][1][0],[])
+        self.assertEqual(port_arena.native_ship(state,sid)['hp'],hp)
+        self.page('shop',form=self.form('shop'),item=sid,operation='buy')
+        self.assertEqual(self.state()['wallet'],state['wallet'])
+        self.page('shop',form=self.form('shop'),item=sid,operation='locate')
+        self.assertEqual(self.state()['activeShip'],sid)
+        _, rows, (assigned, _) = self.state()['crews']
+        params = {3552523984:4283606736,3552491216:4278363856}[sid]
+        self.assertEqual([assigned.get(r[0]) for r in rows if r[1]==params], [sid])
 
     def test_distinct_enterprises_can_be_found_after_purchase_without_paying_twice(self):
         import struct

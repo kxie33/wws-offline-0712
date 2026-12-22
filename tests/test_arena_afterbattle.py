@@ -48,7 +48,31 @@ def unpack(name, values):
     return dict(zip(results.FIELDS[name],values))
 
 
+class ExactLead(object):
+    """Keep collision and credit fixtures independent of tactical aim error."""
+    def uniform(self, low, high):
+        return 1.
+
+
 class PostBattleTests(unittest.TestCase):
+    def test_bot_lead_error_is_stable_while_training_and_ends_on_launch(self):
+        import random
+        from arena_torpedoes import NpcTorpedoes
+        d = Battle().duel
+        rack = NpcTorpedoes(opponent(4269717488)['tubes'], random.Random(7))
+        d.bot.position,d.bot.yaw = (0.,0.,0.),0.
+        d.player.position,d.player.speed,d.player.yaw = (75.,0.,0.),20.,0.
+        rack.aim(d,d.bot,d.player,.1)
+        estimate = rack.lead[0]
+        self.assertNotEqual(estimate[1],1.)
+        self.assertTrue(.47 <= estimate[1] <= .90)
+        rack.aim(d,d.bot,d.player,.1)
+        self.assertEqual(estimate,rack.lead[0])
+        d.clock = max(rack.ready)+1.
+        count,_ = rack.aim(d,d.bot,d.player,100.)
+        self.assertGreater(count,0)
+        self.assertNotIn(0,rack.lead)
+
     def test_restored_map_keeps_its_advertised_identity_and_weather_in_the_result(self):
         from BattleDefinitions import RANDOM_MODES, map_catalog, random_map
 
@@ -72,6 +96,7 @@ class PostBattleTests(unittest.TestCase):
         d.bot.position,d.bot.yaw = (0.,0.,0.),0.
         d.player.position,d.player.yaw = (0.,0.,75.),0.
         rack = d.bot_torpedoes
+        rack.rng = ExactLead()
         launcher = rack.launchers[0]
         delay = launcher['delay']
         reload_message = d.w.method('Vehicle','startTorpedoTubeReload',[0])
@@ -124,6 +149,10 @@ class PostBattleTests(unittest.TestCase):
         # Start at cruising speed so the predicted intercept actually crosses
         # the fitted hull. Accelerating from rest cleared the stern by a gap.
         near.driver.speed = .35*near.driver.maximum
+        near.driver.throttle = .35
+        # Hold the crossing course instead of letting the victim evade.
+        d._navigate = lambda state, target, known: None
+        d.fleet.ships[2002].torpedoes.rng = ExactLead()
         for state in d.fleet.ships.values():
             state.next_shot = 10000.
         for identity in (BOT,1002):

@@ -67,8 +67,22 @@ class SurfaceEffects(unittest.TestCase):
         self.assertEqual(len(set(s['shotID'] for s in self.stops)),4)
         self.assertEqual(self.events.resolve_many(3.,[]),([],{}))
 
+    def test_fine_terrain_rejects_false_slope_impacts(self):
+        import copy
+        for name,x,z in [('33_new_tierra',129.6875,89.0625),('34_OC_islands',60.9375,-79.6875)]:
+            t = copy.copy(for_map('spaces/'+name))
+            if not hasattr(t,'shell_heights'):
+                self.skipTest('Optional client shell tiles not installed')
+            self.events.terrain = t
+            a,b = (x-.1,1.,z),(x+.1,1.,z)
+            self.assertLess(t.shell_heights.height(x,z),0.)
+            self.assertIsNone(self.events._shell_landfall(a,b,.2,0.,None))
+            del t.shell_heights
+            self.assertTrue(self.events._shell_landfall(a,b,.2,0.,None))
+
     def test_sloped_landfalls_are_at_the_first_surface_not_inside_the_island(self):
         terrain = self.events.terrain
+        terrain = getattr(terrain,'shell_heights',terrain)
         for y in (1.,3.,7.,12.,20.,24.,32.):
             t, pos = self.events._shell_landfall((-345.,y,150.),(325.,0.,150.),670.,0.,None)
             self.assertAlmostEqual(pos[0], -345.+670.*t)
@@ -206,6 +220,38 @@ class ArenaTerrainTests(unittest.TestCase):
         self.assertLessEqual((goal[0]-zone[0])**2+(goal[2]-zone[1])**2,zone[2]**2)
         self.assertIsNone(self.islands.nearest_water(on_island,clearance=8.,max_distance=1.))
 
+    def test_umikaze_can_pass_both_former_false_shore_stops(self):
+        from arena_collision import HullCollider, coast_move
+        sid = 4292753104
+        ship = native_ship(dict(ships=[(sid,_unfitted(True))],crews=(0,[],({},))),sid)
+        for name,x,z in [('33_new_tierra',-153.9,-187.25),('34_OC_islands',27.35,-277.875)]:
+            start,end = (x,0.,z),(x,0.,z+6.)
+            d = Driver(ship['motion'],start,0.,1001)
+            d.terrain = for_map('spaces/'+name)
+            d.collider = HullCollider(d,ship,0)
+            d.shore_clearance = 2.
+            self.assertNotEqual(d.terrain.clip_water(start,end,2.),end)
+            self.assertEqual(coast_move(d,start,end),(end,1.))
+
+    def test_waterline_stops_bow_and_slides_obliquely(self):
+        from arena_collision import HullCollider, coast_move
+        from arena_terrain import Terrain
+        sid = 4292753104
+        ship = native_ship(dict(ships=[(sid,_unfitted(True))],crews=(0,[],({},))),sid)
+        start = (0.,0.,-6.)
+        d = Driver(ship['motion'],start,0.,1001)
+        d.collider = HullCollider(d,ship,0)
+        d.terrain = Terrain((-10,-10,10,10),(21,21),1.,[z*10 for z in xrange(-10,11) for x in xrange(21)])
+        p,factor = coast_move(d,start,(0.,0.,6.))
+        self.assertEqual(factor,0.)
+        self.assertAlmostEqual(p[2]+max(z for x,z in d.collider.polygon()),0.,places=2)
+        d.yaw = .8
+        p,factor = coast_move(d,start,(7.,0.,1.))
+        self.assertEqual(factor,1.)
+        self.assertAlmostEqual(p[0],7.)
+        self.assertTrue(all(p[2]+z<0. for x,z in d.collider.polygon()))
+        self.assertEqual(coast_move(d,p,start),(start,1.))
+
     def test_bot_backs_off_the_islands_shore_and_resumes_its_route(self):
         class Bot(object):
             def __getattr__(self,name):
@@ -220,6 +266,7 @@ class ArenaTerrainTests(unittest.TestCase):
         bounds = (-400,-400,400,400)
         self.assertEqual(self.islands.waypoint(start,goal,11.,bounds),start)
         bot = Bot()
+        bot.ship = ship
         bot.driver = Driver(ship['motion'],start,-1.720726,1002)
         bot.driver.terrain,bot.driver.bounds,bot.driver.shore_clearance = self.islands,bounds,2.
         bot.route_goal,bot.route_waypoint,bot.route_retry,bot.shore_reverse = None,None,0.,None

@@ -1,0 +1,7 @@
+-cp tools/trainer_flash
+-swf dist/Combat-v8/panel.swf
+-swf-version 11.0
+-D no-traces
+-D analyzer-optimize
+-dce full
+Main

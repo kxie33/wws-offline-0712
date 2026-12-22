@@ -17,6 +17,7 @@ def packed_state(fraction, seconds):
 class Modules(object):
     def __init__(self,ship,driver):
         self.owner = driver
+        self.factors = ship.get('componentFactors',{})
         self.skills = ship.get('skills',{})
         systems = ship.get('systems',{})
         self.engine = systems.get('engine',{})
@@ -74,18 +75,32 @@ class Modules(object):
         for key,part in self.parts:
             if key in self.until or not any(box_ray(b,start,segment,1.) for b in part['boxes']):
                 continue
+            family = ('SG' if key==RUDDER else 'engine' if key==ENGINE else
+                      'GT' if key>=TUBE else 'GM')
+            if part.get('armorMM') and hit.get('moduleShell'):
+                shell = hit['moduleShell']
+                if shell['ammoType']=='HE':
+                    if shell.get('alphaPiercingHE',0.)<=part['armorMM']:
+                        continue
+                elif shell['ammoType']=='AP':
+                    pen = 1e-7*shell['bulletKrupp']*(shell['bulletMass']*hit['speed']**2)**.69*shell['bulletDiametr']**-1.07
+                    if pen<part['armorMM']:
+                        continue
             hp = self.health.get(key,1.)
             high,low = part['limits']
             at = max(0.,min(1.,(high-hp)/float(high-low))) if high!=low else 0.
             first,last = part['chance']
             chance = (first+(last-first)*at)*self.skills.get(18,{}).get('critProbCoefficient',1.)
-            self.health[key] = max(.001,hp-hit['damage']/float(part['hp']))
+            chance *= self.factors.get(family+'CritProb',1.)
+            maximum = part['hp']*self.factors.get(family+'MaxHP',1.)
+            self.health[key] = max(.001,hp-hit['damage']/float(maximum))
             # Same deterministic fractional progression as fire and AA.
             self.credit[key] = self.credit.get(key,0.)+max(0.,min(1.,chance))
             if self.credit[key]<1.-1.e-9:
                 continue
             self.credit[key] -= 1.
             duration = part['time']*self.skills.get(2,{}).get('critTimeCoefficient',1.)
+            duration *= self.factors.get(family+'RepairTime',1.)
             self.until[key] = now+duration
             changes.append((key,duration))
         return self.publish(w,changes)

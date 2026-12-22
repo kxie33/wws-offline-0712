@@ -32,7 +32,25 @@ def ship_info(sid):
     return '%s　%s　%s'%(RANK[level] if 1<=level<len(RANK) else str(level),
                         NATIONS.get(s['nation'],s['nation']),LABEL.get(s['species'],s['species']))
 
+# Web art is served from the stock package, outside the native overlay.
+HIEI_ART = {4218605488:(4273131440,'摩耶专属 · 损害控制系统'),
+            4217556912:(4259499952,'摩耶专属 · 综合瞄准系统'),
+            4216508336:(4273131440,'高雄专属 · 损害控制系统'),
+            4215459760:(4259499952,'高雄专属 · 综合瞄准系统'),
+            4220702640: (4265791408, '高雄专属 · 海雾隐蔽系统'),
+            4219654064: (4281520048, '摩耶专属 · 联合火控系统'),
+            4221751216: (4268937136, '高雄专属 · 海雾推进系统'),
+            4224896944: (4262645680, '金刚级配件 · 炮塔装甲'),
+            4223848368: (4273131440, '金刚级配件 · 损害管制'),
+            4222799792: (4281520048, '金刚级配件 · 近防阵列'),
+            4228042672: (4287811504, '金刚级配件 · 炮塔驱动'),
+            4226994096: (4259499952, '金刚级配件 · 火控系统'),
+            4225945520: (4268937136, '金刚级配件 · 动力与舵机')}
+
+
 def image(sid=0,item=0):
+    if item in HIEI_ART:
+        item = HIEI_ART[item][0]
     s=port_ships.SHIPS.get(sid)
     if s:
         flag='<img class="flag" src="/art/n%s.png" alt="">'%s['nation']
@@ -43,6 +61,8 @@ def image(sid=0,item=0):
             original=source.get('historical')
             art_path='/art/s%d.png'%original if original else ''
         boat='<img class="boat" src="%s" alt="">'%art_path if art_path else ''
+        if sid==port_ships.MUSASHI and not item and '/art/i3559864016.png' in port_art.ART:
+            item=sid
         if item:boat+='<img class="finish" src="/art/i%d.png" alt="">'%item
         return '<div class="art">'+flag+boat+'</div>'
     return '<div class="art"><img class="item" src="/art/i%d.png" alt=""></div>'%item
@@ -65,6 +85,7 @@ def cards(state,page):
             info=ship_info(sid) if sid else LABEL[k]+'　× '+str(offer['count'])
             name=cgi.escape(offer['name'],quote=True)
             note='含船位、永久涂装和 3 技能点指挥官' if k=='Ship' else '每个账号限兑一次'
+            if k=='Ship' and sid in port_ships.ARP_CREWS:note='含专属舰长与船位'
             if k=='Skin':note='适用战舰　'+title(port_ships.SHIPS[sid])
             yield dict(key=offer['id'],name=name,kind=k,sid=sid,item=item,group='bundle',info=info,
                        price=offer['price'],currency=offer['currency'],label=label,note=note,maximum=1,
@@ -90,7 +111,11 @@ def cards(state,page):
             elif any(g.get('historical')==key and str(g['id']) in SUPPLEMENTAL for g in GOLD_TARGETS.values()):
                 name+=' · 原版编号'
             note=code+'　'+note
-            if key in port_ships.AZUR_CREWS:
+            if key in port_ships.ARP_CREWS:
+                delivered = key in state.get('arpDelivered', ())
+                note = code + '　' + ('同名舰长已领取' if delivered else '首购送同名 0 点舰长')
+                detail = '同名舰长仅发放一次，卖出后再购买不会重复发放。'
+            elif key in port_ships.AZUR_CREWS:
                 delivered = key in state.get('azurDelivered', ())
                 note = code+'　联动永久涂装 · '+('舰长已领取' if delivered else '首购送同名舰长')
                 detail = ('已领取的舰长不会重复发放。' if delivered else '首次购舰附带同名 0 点舰长。')
@@ -100,8 +125,10 @@ def cards(state,page):
             if not state['slots'] and label=='购买':label='缺少船位'
             yield dict(key=key,name=name,kind=ship['species'],sid=key,item=0,group='premium',
                 info=ship_info(key),price=price,currency='gold',label=label,note=note,maximum=1,
-                desc=(detail+' '+describe(ship)) if key in port_ships.AZUR_CREWS else describe(ship))
+                desc=(detail+' '+describe(ship)) if key in port_ships.AZUR_CREWS or key in port_ships.ARP_CREWS else describe(ship))
         else:
+            if key in HIEI_ART:
+                name = HIEI_ART[key][1]
             data=port_items.ITEMS[key]
             stock=state['storage'].get(key,0)
             k=data['kind']

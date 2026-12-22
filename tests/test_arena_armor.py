@@ -88,6 +88,17 @@ class TerminalArmor(unittest.TestCase):
             self.assertEqual(result['kind'],kind)
         self.assertEqual(shell_result(bomb,[self.hit(57.,name='Cas_Deck'),stop],bomb['bulletSpeed'])['kind'],'shatter')
 
+    def test_yamato_internal_fuse(self):
+        from arena_effects import CATALOG
+        shell=CATALOG['shells']['3340747472']
+        hits=[self.hit(350.),self.hit(100.,at=.45)]
+        self.assertEqual(shell_result(shell,hits,4680.)['kind'],'citadel')
+        hits[0]['plate']=2000.
+        self.assertEqual(shell_result(shell,hits,4680.)['kind'],'shatter')
+        hits[0]=self.hit(100.,name='Cas_Belt')
+        hits[1]=self.hit(100.,at=.45,name='Cas_Belt')
+        self.assertNotEqual(shell_result(shell,hits,4680.)['kind'],'citadel')
+
     def test_fuse_inside_citadel_and_short_fuse_casemate(self):
         hits = [self.hit(410.,at=0.),self.hit(410.,at=2.)]
         self.assertEqual(shell_result(self.ap,hits,780.)['kind'],'citadel')

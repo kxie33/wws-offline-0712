@@ -16,6 +16,30 @@ ERIE, HAKURYU, MIDWAY = 4293834736, 4277122768, 4279220208
 
 
 class TestCrew(unittest.TestCase):
+    def test_maya_purchase_delivers_once(self):
+        sid = port_ships.MAYA_SHIP
+        import port_arsenal
+        self.wallet['steel'] = 12500
+        port_arsenal.redeem(self.state,223)
+        _, rows, (assigned, _) = self.state['crews']
+        ids = [r[0] for r in rows if r[1]==3857884880]
+        self.assertEqual(len(ids),1)
+        self.assertEqual(assigned[ids[0]],sid)
+        self.assertFalse(crew.deliver_arp(self.state,sid))
+        self.assertTrue(crew._compatible(self.state,sid,crew.DEFAULT_CREW['Japan']))
+        self.assertTrue(crew._compatible(self.state,sid,3857884880))
+
+    def test_maya_grant_preserves_assigned_commander(self):
+        sid = port_ships.MAYA_SHIP
+        self.state['ships'].append((sid,port_ships._unfitted(True)))
+        _,rows,(assigned,_) = self.state['crews']
+        assigned[rows[0][0]] = sid
+        self.assertTrue(crew.deliver_arp(self.state,sid))
+        _,updated,(assigned,_) = self.state['crews']
+        self.assertEqual(assigned[rows[0][0]],sid)
+        self.assertEqual(updated[-1][1],3857884880)
+        self.assertNotIn(updated[-1][0],assigned)
+
     def setUp(self):
         self.state = native_bootstrap.starter(qa=True)
         crew.seed(self.state)

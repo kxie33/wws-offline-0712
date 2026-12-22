@@ -51,6 +51,22 @@ class ShellContacts(unittest.TestCase):
         self.assertEqual([(s['shotID'],s['hitType']) for s in self.stops],[(event['shot'],HIT_WATER<<2)])
         self.assertFalse(self.e.pending)
 
+    def test_only_a_caliber_radius_can_graze_a_plate(self):
+        class Edge(object):
+            radius = 5.
+            def flight_contact(self,flight,lo,hi,pose,interior):
+                centre,yaw = pose(.5)
+                if centre[0] <= -.002:
+                    return 3.,[dict(point=flight.at(3.))]
+        event = self.shoot(armored=False)
+        self.d.bot.armor = Edge()
+        event.update(born=0.,flight=effects.ShellPath((0.,1.,-3.),(0.,1.,3.),6.,0.,None,1.,0.))
+        event['boosted'] = dict(bulletDiametr=.09)
+        self.assertIsNone(self.e._shell_contact(event,1.,self.d.bot,(0.,6.)))
+        event['boosted'] = dict(bulletDiametr=.15)
+        hit = self.e._shell_contact(event,1.,self.d.bot,(0.,6.))
+        self.assertAlmostEqual(hit[0][0],.0025)
+
     def test_duel_beside_beam_is_water_not_hp_or_fire(self):
         self.assert_water(self.shoot((5.,0.,0.),armored=False))
 
@@ -60,6 +76,65 @@ class ShellContacts(unittest.TestCase):
         self.assertGreater(event['point'][2],10.)
         self.assert_water(event)
         self.assertEqual(self.stops[0]['pos'][1],0.)
+
+    def test_decal_uses_surface_normal_without_changing_caliber(self):
+        from arena_effects import shot_decal
+        plate = dict(local=(1.,.5,0.),axis=(-.6,0.,.8))
+        old = shot_decal(plate, {})
+        for nx in (1.,-1.):
+            plate['decalNormal'] = (nx,0.,0.)
+            packed = shot_decal(plate,{})
+            self.assertEqual(packed>>56,old>>56)
+            self.assertLess(abs(((packed>>32)&4095)-3071),2)
+            self.assertEqual(plate['axis'],(-.6,0.,.8))
+
+    def test_native_decal_on_moving_hull(self):
+        self.d.bot.yaw = math.pi/2.
+        seen = []
+        original = self.d.w.method
+        def capture(entity,name,args):
+            if name=='onShotDecal':
+                seen.append((entity,args[0]))
+            return original(entity,name,args)
+        self.d.w.method = capture
+        event = self.shoot((0.,.425,-6.),ammo=1)
+        self.resolve(event['at']+.1)
+        self.assertEqual(len(seen),1)
+        self.assertEqual(seen[0][0],'Vehicle')
+        value = seen[0][1]
+        entry = self.e.armor_contacts[0]['entry']
+        for actual,(low,high,bits) in zip(entry,[(-5.,5.,10),(-1.,4.,8),(-20.,20.,14)]):
+            mask = (1<<bits)-1
+            self.assertLess(abs(actual-(low+(value&mask)*(high-low)/mask)),.011)
+            value >>= bits
+        self.assertGreater(value>>24,0)
+
+    def test_arp_torpedo_effect_once(self):
+        from arena_effects import ARP_TORPEDO_FX
+        for attacking,defending in [(False,False),(True,False),(False,True),(True,True)]:
+            d = Duel(ArenaCodec(),*scene(MUSASHI))
+            d.bot.position,d.bot.yaw = (0.,0.,0.),0.
+            d.bot.armor = HullArmor(d.bot.collider.armor)
+            d.bot.flood_chance = .15
+            d.player.collider.ship_id = 3552491216 if attacking else 0
+            d.bot.collider.ship_id = 3560912592 if defending else 0
+            frames = []
+            original = d.w.method
+            def record(entity,name,args):
+                if name=='receiveShotPack':
+                    frames.extend(args[3])
+                return original(entity,name,args)
+            d.w.method = record
+            d.effects.trails(0.,PLAYER,(-10.,0.,0.),math.pi/2,1,10.,0.,1,10000,0.,'ship',30.)
+            _, hits = d.effects.resolve(3.,d.player,d.bot)
+            self.assertTrue(hits)
+            self.assertEqual([p['paramsID'] for p in frames],[ARP_TORPEDO_FX] if attacking or defending else [])
+
+    def test_tier_spread(self):
+        factor = effects.gun_spread_factor
+        self.assertAlmostEqual(factor(self.d.bot,dict(shipTier=7)),.85*1.08*.92)
+        self.assertAlmostEqual(factor(self.d.bot,dict(shipTier=6)),.85)
+        self.assertEqual(factor(self.d.player,dict(shipTier=10)),1.)
 
     def test_elevated_aim_is_followed_to_the_first_surface(self):
         self.d.bot.yaw = math.pi/2.

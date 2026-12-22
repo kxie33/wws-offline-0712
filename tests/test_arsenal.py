@@ -61,8 +61,8 @@ class ArsenalTest(unittest.TestCase):
         rows = arsenal.offers(self.state)
         self.assertEqual(self.state, before)
         self.assertEqual(collections.Counter(row['kind'] for row in rows), {
-            'Ship': 13, 'Skin': 13, 'Flags': 17, 'Camouflage': 6, 'Modernization': 7})
-        self.assertEqual(len(set(r['id'] for r in rows)), 56)
+            'Ship': 16, 'Skin': 13, 'Flags': 17, 'Camouflage': 6, 'Modernization': 7})
+        self.assertEqual(len(set(r['id'] for r in rows)), 59)
         self.assertEqual(self.row(210)['name'], u'让·巴尔')
         self.assertEqual(self.row(211)['name'], u'勃艮第')
         self.assertEqual(self.row(209)['item'], 3760109008)
@@ -81,26 +81,33 @@ class ArsenalTest(unittest.TestCase):
                 self.assertEqual(row['ship'], 0)
 
     def test_all_ship_grants_with_full_port_and_no_gold(self):
-        for number in range(201, 213) + [arsenal.ALASKA_OFFER]:
+        self.state['wallet']['freeXP'] = 3000000
+        for number in sorted({r['id'] for r in arsenal.offers(self.state) if r['kind']=='Ship'}):
             offer = self.claim(number)
             self.reload()
             sid = offer['item']
             ship = dict(self.state['ships'])[sid]
             self.assertTrue(ship[0])
-            finish = ship[3][1][0][0]
-            self.assertEqual(self.state['hold'][sid][finish], 1)
+            if sid in port_ships.ARP_FINISHLESS:
+                self.assertFalse(ship[3][1][0])
+            else:
+                finish = ship[3][1][0][0]
+                self.assertEqual(self.state['hold'][sid][finish], 1)
             self.assertEqual(self.state['slots'], 0)
             self.assertEqual(self.state['wallet']['gold'], 0)
             self.assertEqual(self.state['wallet']['credits'], 0)
             _, crews, (assigned, _) = self.state['crews']
             commander = next(row for row in crews if assigned.get(row[0]) == sid)
-            self.assertEqual((commander[4], commander[5], commander[6]), (4, [], sid))
+            if sid in port_ships.ARP_CREWS:
+                self.assertEqual(commander[1],port_ships.ARP_CREWS[sid]['id'])
+            else:
+                self.assertEqual((commander[4], commander[5], commander[6]), (4, [], sid))
             self.refuse(number)
-        self.assertEqual(len(self.state['arsenalRedeemed']), 13)
+        self.assertEqual(len(self.state['arsenalRedeemed']), 16)
 
     def test_alaska_free_xp_unlock_preserves_native_ship_and_finished_fit(self):
         from port_arena import native_ship
-        self.state['wallet']['freeXP'] = 999999
+        self.state['wallet']['freeXP'] = 499999
         self.refuse(arsenal.ALASKA_OFFER)
         self.state['wallet']['freeXP'] += 1
         offer = self.claim(arsenal.ALASKA_OFFER)

@@ -20,6 +20,13 @@ from ship_extensions import extend
 
 with open(os.path.join(ROOT,'data','arena.json'),'rb') as f:CATALOG=json.load(f)
 extend(CATALOG, 'arena')
+from copy import deepcopy
+for _table in CATALOG.values():
+    if isinstance(_table, dict) and '3762206512' in _table:
+        _table['3247355696'] = deepcopy(_table['3762206512'])
+    if isinstance(_table, dict) and '4276041424' in _table:
+        _table['3559864016'] = deepcopy(_table['4276041424'])
+        _table['3560912592'] = deepcopy(_table['4276041424'])
 PLAYER_FIELDS=('accountDBID avatarId clanColor clanID clanTag crewParams dogTag fragsCount id '
  'invitationsEnabled isAbuser isAlive isBot isClientLoaded isConnected isHidden isLeaver isPreBattleOwner '
  'killedBuildingsCount maxHealth name preBattleIdOnStart preBattleSign prebattleId rankInfoDump realm '
@@ -95,13 +102,71 @@ def native_ship(state,sid):
     crew=next((r for r in state['crews'][1] if state['crews'][2][0].get(r[0])==sid),None)
     camo=next((k for k in row[3][1][0] if port_items.ITEMS[k]['kind']!='Flags'),0)
     stats=loadout(sid,modules)
+    if sid==port_ships.SIEGFRIED_E:
+        hp=42500
+        motion=[40.]+list(motion[1:])
+        stats['guns']=dict(stats['guns'],delay=15.,distance=20000./30.)
+    if sid in (port_ships.ARP_YAMATO,port_ships.MUSASHI):
+        from arena_balance import YAMATO_SHELLS, yamato_secondary
+        stats['secondaries'] = [yamato_secondary(g) for g in stats['secondaries']]
+        stats['aa'] = [dict(z,range=z['range']*1.3,strength=z['strength']*1.4) for z in stats['aa']]
+        stats['auras'] = [r*1.3 for r in stats['auras']]
+        guns = stats['guns']
+        ammo = [[YAMATO_SHELLS[item][0], speed*6 if kind=='AP' else 920., a, b]
+                for (item,speed,a,b),kind in zip(guns['ammo'],guns['ammoTypes'])]
+        stats['guns'] = dict(guns, ammo=ammo, delay=25., apReloadRatio=28./25.,
+            mainSlots=[slot[:3]+[4.]+slot[4:] for slot in guns['mainSlots']],
+            apVerticalFactor=.90, ammoSpread={'AP':.10,'HE':.65},
+            dispersion=[dict(p,sigma=2.3) for p in guns['dispersion']])
+        sections = stats['armor']['sections']
+        healed = {k:dict(v,heal=1.) for k,v in sections['parts'].items()}
+        hp = int(round(hp*1.35))
+        motion = [34.] + list(motion[1:])
+        stats['armor'] = dict(stats['armor'],sections=dict(sections,parts=healed),
+                              torpedoReduction=.85,fullTorpedoBelt=True)
+    if sid == port_ships.HIEI or sid in port_ships.KONGO:
+        hp = 80000
+        sections = stats['armor']['sections']
+        healed = {k:dict(v,heal=.50 if k=='Cit' else .75) for k,v in sections['parts'].items()}
+        stats['armor'] = dict(stats['armor'],torpedoReduction=.45,sections=dict(sections,parts=healed))
+        motion = [35.] + list(motion[1:])
+        from arena_balance import HIEI_SHELLS, HIEI_AA
+        stats['aa'] = [dict(range=r,strength=p,defensive=d) for r,p,d in HIEI_AA]
+        stats['auras'] = [r for r,_,_ in HIEI_AA]
+        guns = stats['guns']
+        guns = dict(guns,mainSlots=[slot[:3]+[4.]+slot[4:] for slot in guns['mainSlots']])
+        ammo = [[HIEI_SHELLS[item][0], speed*(6 if kind=='AP' else 1), a, b]
+                for (item,speed,a,b),kind in zip(guns['ammo'],guns['ammoTypes'])]
+        stats['guns'] = dict(guns, ammo=ammo, delay=15., apReloadRatio=25./15., apVerticalFactor=.90, ammoSpread={'AP':.1575,'HE':.70}, dispersion=[dict(p,sigma=2.1) for p in guns['dispersion']])
+        stats['secondaries'] = [dict(g, distance=g['distance']*1.75, delay=g['delay']*.6)
+                                for g in stats['secondaries']]
+    from arena_balance import ARP_CRUISERS, MAYA, cruiser_stats
+    if sid in ARP_CRUISERS:
+        from arena_balance import CRUISER_HP
+        hp = CRUISER_HP
+        motion = cruiser_stats(sid,stats,motion)
+        stats['armor'] = dict(stats['armor'],torpedoReduction=.6)
+    if sid in port_ships.MYOKO:
+        from arena_balance import myoko_stats
+        hp = 60000
+        motion = myoko_stats(stats,motion)
     motion=apply_fitting(stats,modules,row,motion)
+    if sid in (port_ships.ARP_YAMATO,port_ships.MUSASHI):
+        for gun in stats['secondaries']:
+            gun['radiusFactor'] *= .2 if gun['ammo'][0][0]==3339698896 else .4
+    if sid in (port_ships.HIEI,MAYA) or sid in port_ships.KONGO:
+        for gun in stats['secondaries']:
+            gun['radiusFactor'] *= .5
     crew_modifiers=arena_skills.compact_crew(sid,crew)
     skills=arena_skills.resolve(crew_modifiers)
     stats['visibility'],_=concealment(sid,row,stats['visibility'],profile=crew_modifiers,skills=skills)
     ship=dict(sid=sid,hp=hp,crew=crew[1] if crew else 0,crewModifiers=crew_modifiers,
                 cd=compact(sid,row),camo=camo,motion=motion,species=port_ships.SHIPS[sid]['species'],
                 consumables=sensor_consumables(row,fitted(sid,row,modules)),**stats)
+    tier = port_ships.SHIPS[sid]['level']
+    if ship['guns']:
+        ship['guns'] = dict(ship['guns'],shipTier=tier)
+    ship['secondaries'] = [dict(g,shipTier=tier) for g in ship['secondaries']]
     return arena_skills.configure(ship,modules,skills)
 
 def opponent(sid):
@@ -141,6 +206,110 @@ def assign_author(bot,extras,rng=random):
     seat['name']=AUTHOR_BOT_NAME
 
 
+ASYMMETRIC = {'asymmetric1':(9,2),'asymmetric2':(12,3)}
+
+
+def asymmetric_fleet(sid,mode):
+    "Keep the native roster IDs but draw the two sides independently."
+    tier=port_ships.SHIPS[sid]['level']
+    enemies,gap=ASYMMETRIC[mode]
+    if not gap<tier<=11:
+        raise ValueError('Invalid tier for '+mode)
+    spawns=((0.,0.,420.),(0.,0.,-420.))
+    names=iter(random.sample(BOT_NAMES,5+enemies))
+    extras=[]
+    player_kind=port_ships.SHIPS[sid]['species']
+    for team,level in enumerate((tier,tier-gap)):
+        pools={}
+        for key,spec in port_ships.SHIPS.iteritems():
+            kind=spec['species']
+            if (spec['level']!=level or spec['group'] not in port_ships.TREE_GROUPS or
+                    str(key) not in CATALOG['health'] or kind not in ('Cruiser','Battleship','Destroyer','AirCarrier')):
+                continue
+            if kind=='AirCarrier' and str(key) not in AIR_DECKS:
+                continue
+            pools.setdefault(kind,[]).append(key)
+        for pool in pools.itervalues():
+            random.shuffle(pool)
+            if sid in pool:
+                pool.remove(sid)
+                pool.append(sid)
+        order=['Cruiser','Destroyer','Battleship','Cruiser','Battleship','Destroyer',
+               'Cruiser','Battleship','Cruiser','Destroyer','Battleship','Cruiser']
+        if team:
+            order=order[:enemies]
+        else:
+            order=order[:6]
+            order.remove(player_kind if player_kind in order else 'Cruiser')
+        if 'AirCarrier' in pools and (team or player_kind!='AirCarrier'):
+            order[-1]='AirCarrier'
+        counts={}
+        for slot,kind in enumerate(order,0 if team else 1):
+            if kind not in pools:
+                kind='Cruiser'
+            index=counts.get(kind,0)
+            key=pools[kind][index%len(pools[kind])]
+            counts[kind]=index+1
+            ship=native_ship(dict(ships=[(key,port_ships._unfitted(True))],crews=(0,[],({},))),key)
+            name=':%s:'%next(names)
+            if not slot:
+                bot=dict(ship,name=name)
+                continue
+            extras.append(dict(id=(ENEMY if team else SELF)+slot,avatar=4+len(extras),
+                               name=name,team=team,ship=ship,position=spawns[team],
+                               yaw=0. if team else math.pi))
+    assign_author(bot,extras)
+    for entry in [bot]+extras:
+        entry['account']=BOT_ACCOUNTS[entry['name']]
+    return bot,extras,spawns
+
+
+def battle_pools(levels):
+    pools = {}
+    for key,item in port_ships.SHIPS.iteritems():
+        kind = item['species']
+        if (item['level'] in levels and item['group'] in port_ships.TREE_GROUPS
+                and str(key) in CATALOG['health'] and kind in ('Battleship','Cruiser','Destroyer','AirCarrier')
+                and (kind!='AirCarrier' or str(key) in AIR_DECKS)):
+            pools.setdefault(item['level'],{}).setdefault(kind,[]).append(key)
+    return pools
+
+
+def challenge_fleet():
+    pools = battle_pools((8,9,10))
+    carriers = random.randint(0,2)
+    kinds = ['AirCarrier']*carriers + ['Destroyer']*random.randint(0,4)
+    kinds += [random.choice(('Battleship','Cruiser')) for _ in xrange(20-len(kinds))]
+    random.shuffle(kinds)
+    allies = [random.choice(pools[10].keys()) for _ in xrange(3)]
+    names = iter(random.sample(BOT_NAMES,23))
+    extras = []
+    spawns = ((0.,0.,420.),(0.,0.,-420.))
+    for team,order in enumerate((allies,kinds)):
+        for slot,kind in enumerate(order,0 if team else 1):
+            level = random.choice([t for t in pools if kind in pools[t]]) if team else 10
+            key = random.choice(pools[level][kind])
+            ship = native_ship(dict(ships=[(key,port_ships._unfitted(True))],crews=(0,[],({},))),key)
+            name = ':%s:'%next(names)
+            if slot==0:
+                bot = dict(ship,name=name)
+            else:
+                extras.append(dict(id=(ENEMY if team else SELF)+slot,avatar=4+len(extras),
+                                   name=name,team=team,ship=ship,position=spawns[team],
+                                   yaw=0. if team else math.pi))
+    assign_author(bot,extras)
+    for entry in [bot]+extras:
+        entry['account'] = BOT_ACCOUNTS[entry['name']]
+    return bot,extras,spawns
+
+
+def random_room(tier):
+    # Lower bound of a three-tier room. Preserve the relative odds at the edges.
+    floors = [low for low in (tier-2,tier-1,tier-1,tier) if 1<=low<=9]
+    low = random.choice(floors)
+    return (low,low+1,low+2)
+
+
 def random_fleet(sid,team_size=RANDOM_TEAM_SIZE,cooperative=False):
     """One local player, with both sides filled from fitted technology-tree ships."""
     if team_size not in (RANDOM_TEAM_SIZE,COOP_TEAM_SIZE):
@@ -154,7 +323,7 @@ def random_fleet(sid,team_size=RANDOM_TEAM_SIZE,cooperative=False):
     candidates = sorted((item['index'],key,item['species']) for key,item in port_ships.SHIPS.items()
                         if item['level']==tier and item['group'] in port_ships.TREE_GROUPS and
                         str(key) in CATALOG['health'] and item['species']!='AirCarrier')
-    if tier==11 and len(candidates)<team_size:
+    if cooperative and tier==11 and len(candidates)<team_size:
         candidates.extend(sorted((item['index'],key,item['species']) for key,item in port_ships.SHIPS.items()
                                  if item['level']==10 and item['group'] in port_ships.TREE_GROUPS and
                                  str(key) in CATALOG['health'] and item['species']!='AirCarrier'))
@@ -185,11 +354,21 @@ def random_fleet(sid,team_size=RANDOM_TEAM_SIZE,cooperative=False):
             if sid in pool:
                 pool.remove(sid)
                 pool.append(sid)
+    # Draw once per opposing pair. The player and carrier seats stay at
+    # the chosen tier, including at the edges of the technology tree.
+    adjacent = {} if cooperative else battle_pools([t for t in random_room(tier) if t!=tier])
+    shifts = [level for level in adjacent for _ in xrange(3)]
+    shifts += [tier]*(team_size-2-len(shifts))
+    random.shuffle(shifts)
     counts = {}
     for slot,kind in enumerate(templates[:team_size-1],1):
         if slot==team_size-1 and carriers and species!='AirCarrier':
             kind = 'AirCarrier'
         choices = by_type[kind] or ids
+        if not cooperative and slot<=len(shifts) and shifts[slot-1]!=tier:
+            pool = adjacent[shifts[slot-1]]
+            choices = pool.get(kind) or pool.get('Cruiser') or pool['Battleship']
+            choices = random.sample(choices,len(choices))
         group = kind if by_type[kind] else 'any'
         index = counts.get(group,0)
         counts[group] = index+1
@@ -323,7 +502,7 @@ def world(w,ship,bot,arena_id,queue=1,extras=None,spawns=None,battle_type=0,obje
                                                   map_spec['defaultWeatherId'] if map_spec else CATALOG['weather'])
     if objectives:
         public.update(objectives.native_state())
-    logic=dict(battleType=battle_type,duration=DURATION,timeLeft=COUNTDOWN_SECONDS,battleStage=BATTLE_WAITING,state=public,
+    logic=dict(battleType=battle_type,duration=int(getattr(objectives,'duration',DURATION)),timeLeft=COUNTDOWN_SECONDS,battleStage=BATTLE_WAITING,state=public,
        prerequisiteShips=[dict(shipParamsId=s['sid'],maxUpgrades=0,camoParamsId=s['camo']) for s in [ship,bot]+[e['ship'] for e in extras or []]],
        # Global weather is set above. Prerequisites require local effects.
        prerequisiteWeathers=[])
@@ -374,12 +553,13 @@ def objective_updates(w, old, new):
                 messages.append(w.nested_state('BattleLogic',live,path,[current],slice_end=index))
                 zones.insert(index,current)
             else:
-                for key in ('radius','team0State','team1State'):
+                for key in ('radius','team0State','team1State','position'):
                     if zones[index][key]!=current[key]:
                         messages.append(w.nested_state('BattleLogic',live,path+(key,),current[key]))
     return [select(LOGIC)]+messages+[select()] if messages else []
 
 class Arena(object):
+    duration=DURATION
     def __init__(self,db,clock=None):
         self.w=ArenaCodec()
         self.db=db
@@ -439,21 +619,58 @@ class Arena(object):
             self.ship=native_ship(state,sid)
             self.ship['playerName']=player_name_bytes(state)
             tier=port_ships.SHIPS[sid]['level']
-            mode=queue_mode(queue,tier,self.last_scenario.get(queue))
+            import port_web
+            self.battle_mode=port_web.selected_mode() if queue==RANDOM_QUEUE else 'coop'
+            import newport, operations
+            mission=operations.MODES.get(self.battle_mode)
+            operation=bool(mission or self.battle_mode=='newport')
+            if mission:
+                newport=mission
+            self.duration=newport.DURATION if operation else DURATION
+            challenge=self.battle_mode=='challenge'
+            self.asymmetric=self.battle_mode in ASYMMETRIC
+            if challenge:
+                tier=10  # Use large-map spawn layouts even for a tier I player.
+            if self.asymmetric and not ASYMMETRIC[self.battle_mode][1]<tier<=11:
+                minimum='III' if self.battle_mode=='asymmetric1' else 'IV'
+                return dict(sequence=[call('onDequeued','\0'),port_changes.notice(
+                    u'当前不对称作战需 %s–XI 级舰船。请换船或按 F8 更改模式。'%minimum)])
+            scenario_key=self.battle_mode if self.asymmetric or challenge or operation else queue
+            previous_mode=self.last_scenario.get(scenario_key)
+            if operation:
+                from BattleDefinitions import RANDOM_MODES
+                mode=RANDOM_MODES['Standard']
+            elif self.asymmetric or challenge:
+                from BattleDefinitions import RANDOM_MODES
+                mode=random.choice([RANDOM_MODES[k] for k in ('Standard','Domination')
+                                    if RANDOM_MODES[k][0]!=previous_mode])
+            else:
+                mode=queue_mode(queue,tier,previous_mode)
             self.random_battle=mode[0] if mode else None
             self.battle_type=native_battle_type(mode,queue)
             if self.random_battle:
                 from arena_objectives import Objectives
                 if self.random_battle=='arms_race' and tier not in (9,10,11):
                     return None
-                self.bot,self.extras,self.spawns=random_fleet(sid,TEAM_SIZES[queue],queue==COOP_QUEUE)
-                if any(1+sum(e['team']==side for e in self.extras)!=TEAM_SIZES[queue] for side in (0,1)):
+                if operation:
+                    self.bot,self.extras,self.spawns=newport.roster(tier)
+                    sizes=(9,newport.ENEMIES)
+                elif challenge:
+                    self.bot,self.extras,self.spawns=challenge_fleet()
+                    sizes=(4,20)
+                elif self.asymmetric:
+                    self.bot,self.extras,self.spawns=asymmetric_fleet(sid,self.battle_mode)
+                    sizes=(6,ASYMMETRIC[self.battle_mode][0])
+                else:
+                    self.bot,self.extras,self.spawns=random_fleet(sid,TEAM_SIZES[queue],queue==COOP_QUEUE)
+                    sizes=(TEAM_SIZES[queue],)*2
+                if any(1+sum(e['team']==side for e in self.extras)!=sizes[side] for side in (0,1)):
                     raise ValueError('Incomplete local battle roster')
             else:
                 self.bot=opponent(sid)
                 self.extras=fleet_extras(sid,self.bot,wide=True) if fleet_enabled() else []
                 self.spawns=fleet_spawn_positions() if self.extras else None
-            self.map_key=choose_map(mode,self.map_key,tier,queue)
+            self.map_key=newport.KEY if operation else choose_map(mode,self.map_key,tier,queue)
             self.map_setting=queue_setting(mode,self.map_key,queue)
             self.map_spec,self.terrain,self.spawn_headings=None,None,None
             if mode:
@@ -461,7 +678,11 @@ class Arena(object):
             if self.map_key!=OCEAN_MAP:
                 from arena_terrain import for_map
                 self.terrain=for_map(self.map_spec['resource'])
-            if self.terrain or (self.map_spec and self.random_battle!='arms_race'):
+            if operation:
+                self.terrain=newport.terrain()
+                lanes=mission if mission else newport.stations()
+                self.spawns,self.spawn_headings=newport.deploy(self.map_spec,self.terrain,self.extras,lanes)
+            elif self.terrain or (self.map_spec and self.random_battle!='arms_race'):
                 self.spawns,self.spawn_headings=place_fleet(self.map_spec,self.terrain,tier,
                                                            self.ship,self.bot,self.extras)
             self.air=AirWing(sid,dict(state['ships'])[sid])
@@ -486,8 +707,9 @@ class Arena(object):
                     if qa_seed and os.environ.get('WWS0712_UI_TEST')=='1':
                         seed=long(qa_seed)
                         print('arena objectives seed',self.map_key,seed)
-                self.objectives=Objectives(self.random_battle,seed,DURATION,layout,pickups,center)
-            self.weather=arena_weather.choose(self.map_spec,tier,self.identifier,DURATION) if mode else None
+                self.objectives=(operations.Mission(mission) if mission else newport.Newport(lanes)) if operation else Objectives(self.random_battle,seed,DURATION,layout,pickups,center,
+                                           score_only=queue==RANDOM_QUEUE)
+            self.weather=arena_weather.choose(self.map_spec,tier,self.identifier,self.duration) if mode else None
             self.scene=world(self.w,self.ship,self.bot,self.identifier,queue,self.extras,self.spawns,
                              self.battle_type,self.objectives,self.map_spec,self.spawn_headings,self.weather)
             self.team_build_type=2 if queue==2 else 0
@@ -503,11 +725,11 @@ class Arena(object):
             traceback.print_exc()
             return None
         self.queue=queue
-        self.last_scenario[queue]=self.random_battle
+        self.last_scenario[scenario_key]=self.random_battle
         self.queue_duration=RANDOM_QUEUE_SECONDS if self.random_battle else 3
         self.queue_update_at=.5
         self.queue_roster=[self.ship,self.bot]+[entry['ship'] for entry in self.extras]
-        print('arena match',self.map_setting.matchGroup,self.random_battle,self.map_key,
+        print('arena match',self.battle_mode,self.random_battle,self.map_key,
               'tier',tier,'players',len(self.queue_roster),'battleType',self.battle_type,
               'ship',sid,'match',self.identifier)
         self.preloaded_armor={}
@@ -532,15 +754,43 @@ class Arena(object):
         added=int((len(self.queue_roster)-1)*min(1.,max(0.,(elapsed-1.)/max(1.,fill_time-1.))))
         counts=dict.fromkeys(QUEUE_SHIP_TYPES,0)
         for ship in self.queue_roster[:1+added]:
+            # The native queue has no auxiliary column. Keep the repair
+            # vessel in the world roster and armor preload only.
+            if ship['species']=='Auxiliary':
+                continue
             counts[ship['species']]+=1
-        info=pack((1+added,1+added,counts))
+        total=sum(counts.values())
+        info=pack((total,total,counts))
         return dict(sequence=[call('onQueueInfoReceived',chr(self.queue)+blob(info))],transient=True)
+    def settle_return_to_port(self):
+        # Only an explicit Avatar return during play is eligible. Loading,
+        # disconnect recovery and normal end-of-battle keep their own paths.
+        if self.phase!='running' or self.report is not None or self.objectives is None:
+            return
+        if self.queue not in (RANDOM_QUEUE,COOP_QUEUE):
+            return
+        ours,theirs=self.objectives.scores
+        outcome=self.duel.outcome or self.objectives.outcome
+        if not outcome:
+            outcome='win' if ours>theirs else 'loss' if ours<theirs else 'draw'
+        print('arena end',self.identifier,'return_to_port',ours,theirs)
+        self.settle(outcome)
+        # The interrupted client has no onBattleEnd window. Deliver the same
+        # account deltas and a notice without sending a late results screen.
+        self.results_prepared=True
+        report=self.report
+        if not report['duplicate']:
+            self.deltas.append(port_changes.notice(
+                u'提前返港 · {}（{} 比 {}）  伤害 {:,}  击沉 {}  银币 +{:,}  舰船经验 +{:,}  全局经验 +{:,}'.format(
+                    arena_results.OUTCOMES[outcome],ours,theirs,report['damage'],report['kills'],
+                    report['credits'],report['xp'],report['freeXP'])))
+
     def leave(self):
         if self.phase=='queued':
             self.preloaded_armor.clear()
             self.armor_preload=iter(())
             return self.enter('port',[call('onDequeued','\0')])
-        if self.phase=='running':self.settle('left')
+        if self.phase=='running' and self.report is None:self.settle('left')
         if self.phase=='finished':
             # onBattleEnd has already created the post-battle window.
             # A second interruption event can discard its pending result.
@@ -570,7 +820,8 @@ class Arena(object):
         return self.enter('returning',wire=[select(),self.w.method('Avatar','onBattleInterrupted',[])])
     def settle(self,outcome):
         if self.report is not None:return
-        result=dict(id=self.identifier,sid=self.ship['sid'],outcome=outcome,damage=self.duel.damage,
+        battle_mode=getattr(self,'battle_mode','coop' if self.queue==COOP_QUEUE else 'random')
+        result=dict(battleMode=battle_mode,id=self.identifier,sid=self.ship['sid'],outcome=outcome,damage=self.duel.damage,
             kills=getattr(self.duel,'kills',int(self.duel.enemy_hp==0)),seconds=min(DURATION,max(0,int(self.clock()-self.battle_started))),
             **self.duel.stats)
         with self.db:
@@ -619,7 +870,9 @@ class Arena(object):
         if entity!=1:return {}
         if (self.phase not in ('running','countdown') or method in (137,138,146,149)) and method not in (42,43):
             print('avatar',self.phase,method,len(raw),raw[:12].encode('hex'))
-        if method==137 and not raw:return self.leave()
+        if method==137 and not raw:
+            self.settle_return_to_port()
+            return self.leave()
         if self.phase=='avatar' and method==146 and not raw:
             return self.enter('world',wire=self.scene)
         if self.phase=='world' and (method==BIND_TO_VEHICLE or (method==15 and raw==struct.pack('<I',SELF))):
@@ -668,6 +921,7 @@ class Arena(object):
                                 preloaded_armor=self.preloaded_armor)
         else:
             self.duel=Duel(self.w,self.ship,self.bot,self.air)
+        self.duel.effects.trace_match=self.identifier
         self.duel.step_interval=1./SIMULATION_HZ
         self.preloaded_armor.clear()
         self.armor_preload=iter(())
@@ -679,6 +933,15 @@ class Arena(object):
                                                if ship['sid'] in settings}
         if self.objectives:
             self.duel.objectives=self.objectives
+            if hasattr(self.objectives,"op"):
+                self.duel.fleet.mission_objectives=True
+            if getattr(self.objectives,'newport',False):
+                self.objectives.deploy_wave(0.,self.duel.fleet.ships.values())
+                for state in self.duel.fleet.ships.values():
+                    if state.team:
+                        self.duel.effects.damage_factors[state.identity]=.70
+                        spread=self.duel.effects.main_dispersion
+                        spread[state.identity]=spread.get(state.identity,1.)*1.35
             self.objective_state=self.objectives.native_state()
             self.initial_routes=self.duel.prepare_initial_routes()
         # Fleet spectators use the live roster even on the practice map
@@ -758,7 +1021,7 @@ class Arena(object):
         if self.phase=='preparing' and elapsed>=.55:
             display=room_display_mode(self.random_battle,self.map_setting)
             return self.enter('room',[call('onGameRoomStateInit',struct.pack('<hHHH',self.map_setting.mapId,
-                                                                          self.battle_type,DURATION,display))])
+                                                                          self.battle_type,self.duration,display))])
         if self.phase=='room' and elapsed>=.65:
             return self.enter('avatar',wire=create(2,1,struct.pack('<Q',0)))
         if self.phase in LOAD_STAGES and (self.load_failure_stage or self.load_timeout_stage):
@@ -786,10 +1049,10 @@ class Arena(object):
         if self.phase=='countdown':
             left=COUNTDOWN_SECONDS-int(elapsed)
             if left<=0:
-                self.remaining=DURATION
+                self.remaining=self.duration
                 self.duel.start_batteries()
                 self.battle_started_unix=time.time()
-                out=self.enter('running',wire=self.battle_clock(DURATION,BATTLE_STARTED))
+                out=self.enter('running',wire=self.battle_clock(self.duration,BATTLE_STARTED))
                 self.battle_started=self.at
                 return out
             if left!=self.remaining:
@@ -797,7 +1060,7 @@ class Arena(object):
                 return dict(wireMessages=self.battle_clock(left),transient=True)
             next(self.initial_routes,None)
         if self.phase=='running':
-            left=max(0,DURATION-int(elapsed))
+            left=max(0,self.duration-int(elapsed))
             before_tick=self.duel.clock
             # Use the latest simulation deadline. Polling jitter must not
             # shift future samples or make a delayed step replay old packets.
@@ -807,7 +1070,7 @@ class Arena(object):
                 self.remaining=left
                 updates+=self.battle_clock(left)
                 if self.weather and left:
-                    updates+=self.weather.update(self.w,LOGIC,self.duel,DURATION-left)
+                    updates+=self.weather.update(self.w,LOGIC,self.duel,self.duration-left)
             updates+=self.duel.tick(sample)
             # Capture progress must follow fresh physics samples. Processing it
             # on every IPC poll floods the ordered native response queue.
@@ -825,6 +1088,17 @@ class Arena(object):
                 updates+=self.roster_updates()+bonuses
                 for event in events:
                     kind=event['kind']
+                    if kind=='newport':
+                        import newport
+                        if 'fallback' in event:
+                            if newport.announce(event['voice']):
+                                continue
+                            msg=event['fallback']
+                        else:
+                            newport.announce(event.get('voice'))
+                            msg=event['text']
+                        updates += [select(),self.w.method('Avatar','onChatMessage',[0,'offline_newport',msg,''])]
+                        continue
                     if kind=='capture' and SELF in event['ribbons']:
                         ribbon={'RIBBON_BASE_CAPTURE':10,'RIBBON_BASE_CAPTURE_ASSIST':11}[event['ribbons'][SELF]]
                     elif kind=='defense' and event['ship']==SELF and event['ribbon']:
@@ -845,6 +1119,13 @@ class Arena(object):
             objective_result=self.objectives.outcome if self.objectives else None
             if not left or self.duel.outcome or objective_result:
                 outcome=self.duel.outcome or objective_result or 'draw'
+                if self.objectives:
+                    a,b=self.objectives.scores
+                    if not left and not (self.duel.outcome or objective_result):
+                        outcome='win' if a>b else 'loss' if a<b else 'draw'
+                    reason='elimination' if self.duel.outcome else self.objectives.reason or 'time'
+                    alive=[len(self.duel.fleet.living(side)) for side in (0,1)]
+                    print('arena end',self.identifier,reason,'scores',a,b,'alive',alive,'seconds',int(elapsed))
                 if self.objectives and os.environ.get('WWS0712_UI_TEST')=='1':
                     print('arena objectives result',self.map_key,self.random_battle,round(elapsed,2),
                           self.objectives.reason,tuple(self.objectives.scores))

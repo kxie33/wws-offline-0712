@@ -922,7 +922,7 @@ class AirWing(object):
                 seconds *= self.skills[29]['burnTimePenalty']
             if destroyed:
                 seconds *= group['params']['penalty']
-            group['ready_at'] = self.clock + seconds
+            group['ready_at'] = self.clock + seconds*getattr(self,'trainer_prep',1.)
             self._state(w,out,group,PREPARING)
         else:
             self._state(w,out,group,READY)

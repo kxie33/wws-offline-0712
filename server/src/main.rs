@@ -51,6 +51,7 @@ fn answer_local_login(
     base_address: SocketAddrV4,
     credentials: Option<&Path>,
     initial_signup: bool,
+    retries: &mut local_login::LoginRetries,
     login: login::LoginEvent,
 ) -> io::Result<Option<bool>> {
     let Some(credentials) = credentials.filter(|_| login.addr.ip().is_loopback()) else {
@@ -64,10 +65,24 @@ fn answer_local_login(
     };
     use local_login::LoginAttempt::*;
     let (code, message) = match local_login::attempt(credentials, &login.request, initial_signup) {
-        Ok(result @ (Accepted | Registered(_))) => {
-            if let Registered(name) = result { base.set_player_name(&name)?; }
+        Ok(result @ (Accepted | Registered(_) | Remembered(_))) => {
+            if let Registered(ref name) = result { base.set_player_name(name)?; }
             let ticket = base.stage_session(login.addr.ip(), Arc::new(cipher))?;
-            app.answer_login_success(login.addr, base_address.into(), ticket, "{}".into());
+            let token = match result {
+                Remembered(token) => {
+                    eprintln!("Local login: remembered session accepted");
+                    Ok(token)
+                }
+                _ => retries.issue(credentials),
+            };
+            let reply = match token {
+                Ok(token) => serde_json::json!({"token2": token}).to_string(),
+                Err(_) => {
+                    eprintln!("Local login: remember option unavailable");
+                    "{}".into()
+                }
+            };
+            app.answer_login_success(login.addr, base_address.into(), ticket, reply);
             return Ok(Some(true));
         }
         Ok(NeedsRegistration) => (LoginError::InvalidUser, "请填写本地账号和密码，再点击注册。"),
@@ -174,6 +189,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut base = wows_base::WowsBase::bind(base_address.into(), creation.static_components.len() as u8)?;
     base.use_legacy_framing();
     let native_experiment = arguments.iter().any(|value| value == "--native-port-experiment");
+    let mut retries = local_login::LoginRetries::default();
     let initial_signup = native_experiment && arguments.iter().any(|value| value == "--initial-local-signup");
     let credentials = native_experiment.then(|| state.join(
         if std::env::var("WWS0712_UI_TEST").as_deref() == Ok("1") { "local-login-test.json" } else { "local-login.json" }));
@@ -320,7 +336,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 record(&mut log, json!({"event":"login-decoded", "peer":login.addr.to_string(),
                     "protocol":login.request.protocol, "hasDigest":login.request.digest.is_some(),
                     "sessionKeyBytes":login.request.blowfish_key.len(), "number":counts.1}))?;
-                match answer_local_login(&mut app, &mut base, base_address, credentials.as_deref(), initial_signup, login)? {
+                match answer_local_login(&mut app, &mut base, base_address, credentials.as_deref(), initial_signup, &mut retries, login)? {
                     Some(true) => record(&mut log, json!({"event":"local-basic-session-issued", "nativePortVerified":false}))?,
                     Some(false) => record(&mut log, json!({"event":"local-basic-session-rejected"}))?,
                     None => (),

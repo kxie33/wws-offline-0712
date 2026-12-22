@@ -136,7 +136,7 @@ class ShipTest(unittest.TestCase):
         self.s['slots'] = 118
         self.wallet['gold'] = 2000000
         for sid, ship in port_ships.SHIPS.items():
-            if ship['group'] != 'special':
+            if ship['group'] != 'special' or not port_ships.shop_eligible(ship):
                 continue
             count += 1
             total += ship['costGold']
@@ -233,7 +233,7 @@ class ShipTest(unittest.TestCase):
         catalog = port_ships.SHIPS
         expected = {sid for sid, ship in catalog.items()
                     if ship['group'] in port_ships.TREE_GROUPS and str(sid) not in PACKAGE['port']}
-        self.assertEqual(len(expected), 186)
+        self.assertEqual(len(expected), 185)
         queue = [(sid, None) for sid in expected if catalog[sid]['group'] in port_ships.ROOT_GROUPS]
         seen = set()
         for sid, prev in queue:
@@ -257,7 +257,7 @@ class ShipTest(unittest.TestCase):
             for module in modules.values():
                 queue.extend((child, sid) for child in module['nextShips'] if child in expected)
         self.assertEqual(seen, expected)
-        self.assertEqual(sum(row[0] for sid, row in self.s['ships']), 186)
+        self.assertEqual(sum(row[0] for sid, row in self.s['ships']), 185)
 
 
 if __name__ == '__main__':

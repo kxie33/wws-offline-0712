@@ -39,6 +39,252 @@ class ConsumablesTest(unittest.TestCase):
     def use(self,d,kind):
         return d.handle(21,cell('b',kind))
 
+    def test_hiei_shield(self):
+        from arena_consumables import SHIELD
+        d = self.battle(3552523984)
+        self.assertEqual(d.player.maximum, 35.)
+        self.assertEqual(d.consumables.charges[SHIELD], 5)
+        self.assertEqual(d.consumables.items[CONTROL]['reloadTime'], 75.)
+        self.assertTrue(self.use(d, SHIELD))
+        self.assertFalse(self.use(d, SHIELD))
+        d.clock += 19.99
+        d.score(False, 500)
+        self.assertEqual(d.hp, d.full)
+        d.clock += .02
+        d.score(False, 500)
+        self.assertEqual(d.hp, d.full-500)
+        self.assertFalse(self.use(d, SHIELD))
+        d.clock += 35.
+        self.assertTrue(self.use(d, SHIELD))
+        self.assertEqual(d.consumables.charges[SHIELD], 3)
+        self.assertFalse(self.use(self.battle(MUSASHI), SHIELD))
+
+    def test_hiei_guns(self):
+        d = self.battle(3552523984)
+        d.cursor[0] = d.bot.position
+        self.assertEqual(d.guns['dispersion'][0]['sigma'],2.1)
+        self.assertTrue(d.click(True))
+        self.assertEqual(len(d.xi.pending),2)
+        d.ammo = 1
+        for t in (1.5,3.):
+            d.clock += 1.5
+            self.assertTrue(d.xi.tick())
+        self.assertEqual(d.effects.shots['mainHE'],24)
+        self.assertFalse(d.click(True))
+        d.clock = max(d.gun_ready)+.01
+        self.assertTrue(d.click(True))
+        self.assertFalse(d.xi.pending)
+        self.assertEqual(d.effects.shots['mainAP'],8)
+        he,ap = [CATALOG['shells'][str(a[0])] for a in d.guns['ammo']]
+        self.assertAlmostEqual(he['alphaPiercingHE'],76.7)
+        self.assertEqual(ap['bulletSpeed'],4650.)
+        self.assertAlmostEqual(ap['bulletKrupp']*6**1.38,2657*1.3)
+
+    def test_hiei_ap_real_waterline_entry(self):
+        from arena_armor import HullArmor,shell_result
+        from arena_ballistics import ShellPath
+        spec = CATALOG['armor']['4282333168']['3526111216']
+        hull = HullArmor(spec)
+        shell = CATALOG['shells']['3349136080']
+        flight = ShellPath((-3.,.045,0.),(3.,.015,0.),6.,0.,None,1.,0.)
+        for mode,expected in [(True,'penetration'),('hiei','citadel')]:
+            _,layers = hull.flight_contact(flight,0.,6.,lambda t:((0.,0.,0.),0.),mode)
+            result = shell_result(shell,layers,4000.,.5,sections=spec['sections'])
+            self.assertEqual(result['kind'],expected)
+
+    def test_arp_cruiser_loadouts(self):
+        for sid,delay,torp,damage in [(3552491216,10.5,65.65,19233),(3542005456,7.2,101.,17233)]:
+            d = self.battle(sid)
+            self.assertAlmostEqual(d.reload,delay)
+            self.assertAlmostEqual(d.torp_reload,torp)
+            self.assertEqual(d.tubes['launchers'][0]['ammo']['damage'],damage)
+            self.assertEqual(d.tubes['ammo'][0][1:3],[77.5,450. if sid==3552491216 else 399.6])
+            self.assertEqual(d.guns['ammoSpread']['AP'],.4)
+            self.assertEqual(d.guns['ammo'][1][1],4000.)
+            self.assertEqual(d.guns['ammo'][0][1],900. if sid==3552491216 else 940.)
+            self.assertEqual(d.full,68000)
+            self.assertAlmostEqual(d.guns['distance']*.03,18.78)
+            self.assertEqual(CATALOG['torpedoVisibility'][str(d.tubes['ammo'][0][0])],1. if sid==3552491216 else 1.6)
+            self.assertAlmostEqual(CATALOG['projectiles'][str(d.guns['ammo'][0][0])],.21)
+            d.cursor[0] = d.bot.position
+            d.click(True)
+            self.assertAlmostEqual(max(d.gun_ready),delay+3.)
+            d.clock = 3.
+            d.xi.tick()
+            self.assertEqual(d.effects.shots['mainHE'],30)
+            d.handle(32,cell('I',1))
+            self.assertAlmostEqual(d.reload,19.5 if sid==3552491216 else 14.4)
+
+    def test_maya_secondary_and_shared_atago(self):
+        from arena_balance import MAYA
+        def ship(sid):
+            return native_ship(dict(ships=[(sid,_unfitted(True))],crews=(0,[],({},{}))),sid)
+        maya = ship(MAYA)
+        for gun in maya['secondaries']:
+            self.assertEqual(gun['delay'],2.5)
+            self.assertAlmostEqual(gun['distance']*.03,7.7)
+            self.assertEqual(gun['radiusFactor'],.5)
+            self.assertEqual(gun['dispersion'][0]['sigma'],1.75)
+            item = str(gun['ammo'][0][0])
+            self.assertEqual(CATALOG['shells'][item]['alphaPiercingHE'],50.)
+            self.assertAlmostEqual(CATALOG['projectiles'][item],.11)
+        from port_ships import SHIPS
+        atago = ship(next(k for k,v in SHIPS.items() if v['name']=='PJSC038_Atago_1944'))
+        self.assertEqual(atago['guns']['delay'],16.)
+        self.assertEqual(atago['tubes']['ammo'][0][1],62.)
+        self.assertEqual(atago['secondaries'][0]['delay'],5.)
+        self.assertEqual(atago['armor']['plates']['65597'],102.)
+
+    def test_arp_cruiser_horizontal_spread_and_control(self):
+        import arena_effects
+        original = arena_effects.shift
+        self.addCleanup(setattr,arena_effects,'shift',original)
+        for sid in (3552491216,3542005456):
+            d = self.battle(sid)
+            self.assertEqual(d.consumables.items[CONTROL]['reloadTime'],60.)
+            aim = (0.,0.,300.)
+            offsets = []
+            def record(pos,yaw,along,across=0.,height=0.):
+                if pos is aim:
+                    offsets.append((across,along))
+                return original(pos,yaw,along,across,height)
+            arena_effects.shift = record
+            for ammo in (0,1):
+                offsets[:] = []
+                for guns in (dict(d.guns,apHorizontalFactor=1.),d.guns):
+                    d.effects.dispersion_rng.seed(721)
+                    d.effects.shells(0.,d.player,aim,guns,ammo,[0],100)
+                self.assertEqual(len(offsets),4)
+                for (x,z),(new_x,new_z) in zip(offsets[:2],offsets[2:]):
+                    self.assertNotEqual(x,0.)
+                    self.assertAlmostEqual(new_x,x*(.5 if ammo==1 else 1.))
+                    self.assertAlmostEqual(new_z,z)
+            arena_effects.shift = original
+
+    def test_cruiser_radar_and_field(self):
+        from arena_consumables import SHIELD, RADAR
+        for sid in (3552491216,3542005456):
+            d = self.battle(sid)
+            self.assertNotIn(FIGHTER,d.consumables.items)
+            for kind,count,duration,cooldown in [(SHIELD,5,20,35),(RADAR,3,90,80)]:
+                self.assertEqual(d.consumables.charges[kind],count)
+                self.assertEqual(d.consumables.items[kind]['workTime'],duration)
+                self.assertEqual(d.consumables.items[kind]['reloadTime'],cooldown)
+                self.assertTrue(self.use(d,kind))
+            self.assertEqual(d.consumables.ship_search_range(RADAR),550.)
+            d.score(False,500)
+            self.assertEqual(d.hp,68000)
+
+    def test_cruiser_upgrades(self):
+        from arena_balance import TAKAO_STEALTH, MAYA_CONTROL, TAKAO, MAYA
+        from port_items import modernization_allowed
+        for sid,item,slot in [(TAKAO,TAKAO_STEALTH,4),(MAYA,MAYA_CONTROL,5)]:
+            self.assertTrue(modernization_allowed(SHIPS[sid],slot,item))
+            self.assertFalse(modernization_allowed(SHIPS[MAYA if sid==TAKAO else TAKAO],slot,item))
+            row = _unfitted(True)
+            row[3][0].extend([0]*slot+[item])
+            s = native_ship(dict(ships=[(sid,row)],crews=(0,[],({},{}))),sid)
+            if sid==TAKAO:
+                self.assertAlmostEqual(s['visibility']['ship'],11.88*.8)
+                self.assertAlmostEqual(s['visibility']['plane'],8.67*.8)
+                self.assertAlmostEqual(s['targetShift'],1.2)
+            else:
+                self.assertAlmostEqual(s['guns']['distance']*.03,18.78*1.15)
+                self.assertAlmostEqual(s['guns']['radiusFactor'],.8)
+                self.assertAlmostEqual(s['secondaries'][0]['distance']*.03,7.7*1.3)
+                self.assertAlmostEqual(s['secondaries'][0]['delay'],1.875)
+
+    def test_takao_engine(self):
+        from arena_balance import TAKAO_ENGINE
+        sid = 3552491216
+        row = _unfitted(True)
+        row[3][0].extend([0,0,0,TAKAO_ENGINE])
+        ship = native_ship(dict(ships=[(sid,row)],crews=(0,[],({},{}))),sid)
+        self.assertEqual(ship['acceleration'],(.2,.2))
+        self.assertAlmostEqual(ship['motion'][2],10.63*.8*.7)
+        self.assertEqual(ship['armor']['plates']['65597'],320.)
+        self.assertEqual(ship['armor']['plates']['65600'],260.)
+        self.assertEqual(ship['consumables'][REPAIR]['regenerationHPSpeed'],.02)
+
+    def test_hiei_native_ammo_reload(self):
+        d = self.battle(3552523984)
+        d.cursor[0] = d.bot.position
+        d.click(True)
+        self.assertEqual(max(d.gun_ready),18.)
+        d.clock = 3.
+        d.xi.tick()
+        d.handle(32,cell('I',1))
+        self.assertEqual(d.reload,25.)
+        self.assertEqual(max(d.gun_ready),28.)
+        d.clock = 28.
+        self.assertTrue(d.click(True))
+        self.assertEqual(max(d.gun_ready),53.)
+        d.handle(32,cell('I',0))
+        self.assertEqual(d.reload,15.)
+        self.assertEqual(max(d.gun_ready),43.)
+
+    def test_hiei_damage_control_skill(self):
+        import arena_skills
+        from port_ships import _unfitted
+        sid = 3552523984
+        row = _unfitted(True)
+        captain = (1,4283606736,'',0,7,[17],sid,0,0,0,0,[0,0,0])
+        state = dict(ships=[(sid,row)], crews=(0,[captain],({1:sid},{})))
+        ship = native_ship(state,sid)
+        self.assertAlmostEqual(ship['consumables'][CONTROL]['reloadTime'],52.5)
+        self.assertEqual(SHIPS[sid]['level'],8)
+        self.assertEqual(ship['hp'],80000)
+        self.assertEqual(ship['guns']['ammoSpread'],{'AP':.1575,'HE':.70})
+        for zone,base in zip(ship['aa'],(1.51,2.385,1.584)):
+            self.assertAlmostEqual(zone['strength'],base*1.1)
+        self.assertEqual(ship['armor']['plates']['196709'],406.)
+        self.assertTrue(all(not mm or mm>=32 for mm in ship['armor']['plates'].values()))
+        self.assertEqual(ship['systems']['guns'][0]['hp'],22500)
+        self.assertEqual(ship['consumables'][REPAIR]['reloadTime'],56.)
+        self.assertEqual(ship['consumables'][REPAIR]['numConsumables'],6)
+        self.assertEqual(ship['consumables'][CONTROL]['workTime'],15.)
+        self.assertEqual(ship['guns']['mainSlots'][0][3],4.)
+        self.assertNotIn(SCOUT,ship['consumables'])
+        from arena_consumables import RADAR,SHIELD
+        from arena_armor import HullArmor
+        from arena_balance import NANO_PREMIUM
+        self.assertEqual(ship['consumables'][RADAR]['distShip'],550.)
+        self.assertEqual(ship['consumables'][RADAR]['numConsumables'],6)
+        self.assertEqual(ship['consumables'][SHIELD]['numConsumables'],8)
+        self.assertEqual(ship['consumables'][SHIELD]['reloadTime'],24.5)
+        armor=HullArmor(ship['armor'])
+        self.assertEqual(armor.torpedo_damage(10000,'Bulge',.15),5500)
+        self.assertEqual(armor.torpedo_damage(10000,'Bow',.15),10000)
+        self.assertEqual(armor.sections['parts']['Cit']['heal'],.5)
+        self.assertEqual(armor.sections['parts']['Cas']['heal'],.75)
+        captain[5].append(5)
+        normal = native_ship(state,sid)['consumables']
+        self.assertAlmostEqual(normal[CONTROL]['reloadTime'],31.5)
+        self.assertAlmostEqual(normal[CONTROL]['workTime'],20.25)
+        row[3][2][0].extend([NANO_PREMIUM,4283604912])
+        premium = native_ship(state,sid)['consumables']
+        self.assertAlmostEqual(premium[CONTROL]['reloadTime'],25.2)
+        self.assertEqual(premium[REPAIR]['reloadTime'],49.)
+        self.assertEqual(premium[REPAIR]['numConsumables'],7)
+        self.assertEqual(premium[REPAIR]['regenerationHPSpeed'],.02)
+        self.assertNotEqual(arena_skills.resolve(dict(paramsId=4293043920,
+            learnedSkills=65536,effectiveness=1.))[17].get('hieiCooldown'),.7)
+
+    def test_hiei_radar_and_repair(self):
+        from arena_consumables import RADAR
+        d=self.battle(3552523984)
+        self.assertTrue(self.use(d,RADAR))
+        self.assertEqual(d.consumables.ship_search_range(RADAR)*30,16500.)
+        self.assertEqual(d.consumables.ready[RADAR],170.)
+        d.hp=30000
+        d.consumables.recoverable=40000
+        self.assertTrue(self.use(d,REPAIR))
+        d.clock=20.
+        d.consumables.tick(0.)
+        self.assertEqual(d.hp,62000)
+        d.clock=90.
+        self.assertEqual(d.consumables.ship_search_range(RADAR),0.)
+
     def test_duel_bot_repairs_with_fitted_charges_and_keeps_damage_credit(self):
         d = self.battle(HAKURYU)
         d.passive_target = False

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use pbkdf2::pbkdf2_hmac;
 use rand::{RngCore, rngs::OsRng};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use wgtk::app::login::element::LoginRequest;
 
@@ -18,11 +18,73 @@ pub struct LocalLogin {
 
 pub enum LoginAttempt {
     Accepted,
+    Remembered(String),
     Registered(String),
     NeedsRegistration,
     InvalidCredentials,
     InvalidRegistration,
     AlreadyRegistered,
+}
+
+// The stock client persists token2 only when "remember password" is checked.
+// Keep only a digest, scoped to this profile and invalidated by a password reset.
+const TOKEN_LIFETIME: std::time::Duration = std::time::Duration::from_secs(30 * 86400);
+
+fn token_digest(login: &LocalLogin, token: &str) -> [u8; 32] {
+    Sha256::new().chain_update(b"offline-0712/remember/v1")
+        .chain_update(login.verifier).chain_update(token.as_bytes()).finalize().into()
+}
+
+// A client may retransmit password login before entering the base session.
+// Either success reply can be the one saved by the client.
+#[derive(Default)]
+pub struct LoginRetries(Option<(std::time::Instant, String)>);
+
+impl LoginRetries {
+    pub fn issue(&mut self, path: &Path) -> io::Result<String> {
+        if let Some((when, token)) = &self.0 {
+            if when.elapsed() < std::time::Duration::from_secs(15)
+                && remembered(path, &LocalLogin::load(path)?.account, token).unwrap_or(false)
+            {
+                eprintln!("Local login: reused recent token for retry");
+                return Ok(token.clone());
+            }
+        }
+        let token = issue_token(path)?;
+        self.0 = Some((std::time::Instant::now(), token.clone()));
+        Ok(token)
+    }
+}
+
+fn issue_token(path: &Path) -> io::Result<String> {
+    let login = LocalLogin::load(path)?;
+    let mut random = [0u8; 16];
+    OsRng.fill_bytes(&mut random);
+    let token: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let target = path.with_extension("remember");
+    let tmp = path.with_extension(format!("{}.tmp", OsRng.next_u64()));
+    let mut file = fs::OpenOptions::new().create_new(true).write(true).open(&tmp)?;
+    let result = file.write_all(&token_digest(&login, &token)).and_then(|_| file.sync_all());
+    drop(file);
+    if let Err(error) = result.and_then(|_| fs::rename(&tmp, target)) {
+        let _ = fs::remove_file(tmp);
+        return Err(error);
+    }
+    Ok(token)
+}
+
+fn remembered(path: &Path, account: &str, token: &str) -> io::Result<bool> {
+    if token.len() != 32 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(false);
+    }
+    let login = LocalLogin::load(path)?;
+    if !account.eq_ignore_ascii_case(&login.account) { return Ok(false); }
+    let file = path.with_extension("remember");
+    let metadata = fs::metadata(&file)?;
+    if metadata.len() != 32 || !matches!(metadata.modified()?.elapsed(), Ok(age) if age < TOKEN_LIFETIME) {
+        return Ok(false);
+    }
+    Ok(bool::from(fs::read(file)?.as_slice().ct_eq(&token_digest(&login, token))))
 }
 
 fn valid_player_name(name: &str) -> bool {
@@ -56,6 +118,15 @@ pub fn attempt(path: &Path, request: &LoginRequest, initial_signup: bool) -> io:
     let Some(account) = credentials["login"].as_str() else { return Ok(InvalidCredentials); };
     let registration = match credentials["auth_method"].as_str() {
         Some("basic") => None,
+        Some("token2") => {
+            let token = credentials["token2"].as_str().unwrap_or_default();
+            return Ok(if remembered(path, account, token).unwrap_or(false) {
+                Remembered(token.to_owned())
+            } else {
+                eprintln!("Local login: remembered session rejected");
+                InvalidCredentials
+            });
+        }
         Some(method) => match method.strip_prefix("offline_register:") {
             Some(name) => Some(name.trim()),
             None => return Ok(InvalidCredentials),
@@ -125,6 +196,39 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn remembered_login_is_profile_bound_and_expires() {
+        let path = std::env::temp_dir().join(format!("wws-remember-{}.json", OsRng.next_u64()));
+        let write_profile = |v: &str| fs::write(&path, json!({
+            "schema":1, "account":"local", "salt":"00".repeat(16), "verifier":v.repeat(32)
+        }).to_string()).unwrap();
+        write_profile("11");
+        let accepts = |name: &str, token: &str| matches!(attempt(&path, &LoginRequest {
+            username: json!({"auth_method":"token2","login":name,"token2":token}).to_string(),
+            ..LoginRequest::default()
+        }, true).unwrap(), LoginAttempt::Remembered(_));
+        let mut retries = LoginRetries::default();
+        let first = retries.issue(&path).unwrap();
+        assert!(retries.issue(&path).unwrap() == first);
+        assert!(accepts("LOCAL", &first));
+        assert!(!accepts("other", &first));
+        assert!(!accepts("local", ""));
+        retries.0.as_mut().unwrap().0 -= std::time::Duration::from_secs(16);
+        let second = retries.issue(&path).unwrap();
+        assert!(!accepts("local", &first));
+        assert!(accepts("local", &second));
+        write_profile("22");
+        assert!(!accepts("local", &second));
+        let third = retries.issue(&path).unwrap();
+        let file = path.with_extension("remember");
+        fs::OpenOptions::new().write(true).open(&file).unwrap()
+            .set_modified(std::time::SystemTime::now() - TOKEN_LIFETIME).unwrap();
+        assert!(!accepts("local", &third));
+        fs::remove_file(file).unwrap();
+        assert!(!accepts("local", &third));
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn verifies_only_matching_local_basic_credentials() {
         let path = std::env::temp_dir().join(format!("wws-0712-legacy-login-{}.json", OsRng.next_u64()));
         let salt = [71; 16];
@@ -190,11 +294,12 @@ mod tests {
         let server_path = path.clone();
         let worker = std::thread::spawn(move || {
             let mut base = crate::wows_base::WowsBase::bind("127.0.0.1:0".parse().unwrap(), 1).unwrap();
-            for expected in [false, false, true, false, false, true] {
+            let mut retries = LoginRetries::default();
+            for expected in [false, false, true, false, false, true, true, true] {
                 let Event::Login(request) = app.poll_until(Instant::now() + Duration::from_secs(6)) else {
                     panic!("Expected native login request");
                 };
-                assert_eq!(crate::answer_local_login(&mut app, &mut base, base_address, Some(&server_path), false, request).unwrap(), Some(expected));
+                assert_eq!(crate::answer_local_login(&mut app, &mut base, base_address, Some(&server_path), false, &mut retries, request).unwrap(), Some(expected));
             }
             assert!(matches!(app.poll_until(Instant::now() + Duration::from_millis(50)), Event::Timeout));
         });
@@ -204,14 +309,18 @@ mod tests {
         let key = vec![57; 16];
         let cipher = Blowfish::new_from_slice(&key).unwrap();
         let mut protocol = Protocol::new();
+        let mut token = String::new();
         for (id, method, account, typed) in [(1, "basic", "0042", password),
             (2, "offline_register:海风07", "0042", "short"),
             (3, "offline_register:海风07", "0042", password),
             (4, "offline_register:另一个", "different@local.test", "other password"),
             (5, "basic", "0042", "incorrect password"),
-            (6, "basic", "0042", password)] {
+            (6, "basic", "0042", password), (7, "basic", "0042", password),
+            (8, "token2", "0042", "")] {
+            let mut info = json!({"login":account,"auth_method":method});
+            if id == 8 { info["token2"] = json!(token); }
             let request = LoginRequest {
-                username: json!({"login":account,"auth_method":method}).to_string(),
+                username: info.to_string(),
                 password: typed.into(), blowfish_key: key.clone(), nonce: id, ..LoginRequest::default()
             };
             let mut outgoing = Bundle::new();
@@ -229,11 +338,19 @@ mod tests {
             match (id, reply.read::<LoginResponse,_>(&cipher).unwrap()) {
                 (1 | 2 | 4, LoginResponse::Error(LoginError::InvalidUser, _)) => (),
                 (5, LoginResponse::Error(LoginError::InvalidPassword, _)) => (),
-                (3 | 6, LoginResponse::Success(success)) => assert_ne!(success.login_key, 0),
+                (3 | 6 | 7 | 8, LoginResponse::Success(success)) => {
+                    assert_ne!(success.login_key, 0);
+                    let msg: serde_json::Value = serde_json::from_str(&success.server_message).unwrap();
+                    let returned = msg["token2"].as_str().unwrap();
+                    if id >= 7 { assert!(returned == token); }
+                    else { token = returned.to_owned(); }
+                    assert_eq!(token.len(), 32);
+                }
                 _ => panic!("Unexpected local login outcome"),
             }
         }
         worker.join().unwrap();
+        fs::remove_file(path.with_extension("remember")).unwrap();
         let saved = fs::read_to_string(&path).unwrap();
         assert!(!saved.contains(password));
         assert_eq!(serde_json::from_str::<serde_json::Value>(&saved).unwrap()["playerName"], "海风07");

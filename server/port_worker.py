@@ -250,6 +250,10 @@ def main(pid):
                 continue
             elif login and not web_calls.empty():
                 calls=web_calls.get_nowait()
+                import operation_center
+                if isinstance(calls,operation_center.Launch):
+                    outgoing=calls.submit(arena)
+                    calls=[]
                 web_seq+=1
                 name='%d-%012d-web-%012d.json'%(pid,seq,web_seq)
             elif login and time.time()-last_tick>=1:

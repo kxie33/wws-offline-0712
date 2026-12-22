@@ -22,7 +22,15 @@ if not os.path.isfile(_file):
 with open(_file,'rb') as f:
     TEXTS=gettext.GNUTranslations(f)
 
+ARP_LABELS = {row['name']: row['label'] for row in port_ships.ARP_ROSTER.values()}
+
 def title(v):
+    if v.get('name') in ARP_LABELS:return cgi.escape(ARP_LABELS[v['name']])
+    if v.get('name')=='PGSC999_Siegfried_E':return u'齐格飞 E · 激光与导弹试验舰'
+    if v.get('name')=='PJSB701_ARP_Musashi':return u'ARP 武藏 (Musashi)'
+    if v.get('name')=='PJSB700_ARP_Yamato':return u'ARP 大和 (Yamato)'
+    if v.get('name')=='PJSB708_Hiei_Arpeggio':return u'ARP 比叡 (Hiei)'
+    if v.get('name')=='PJSC708_ARP_Takao':return u'ARP 高雄 (Takao)'
     for pattern in ('IDS_%s','IDS_TITLE_%s','IDS_DOCK_CONSUME_TITLE_%s'):
         for field in ('index','name'):
             key=(pattern%v[field].upper()).encode('ascii')
@@ -41,7 +49,7 @@ def offers(state,page):
     if page=='shop':
         owned=dict(state['ships'])
         for sid,s in port_ships.SHIPS.items():
-            if s['group']=='special' and s['costGold']>0:
+            if port_ships.shop_eligible(s):
                 rows.append((sid, NATIONS.get(s['nation'],s['nation'])+'  /  '+str(s['level'])+' 级', title(s),
                              s['costGold'],'金币','已入港' if owned.get(sid,[False])[0] else '购买'))
     elif page in ('armory','inventory'):
@@ -59,6 +67,9 @@ def offers(state,page):
                 label='购买 1 件'
             currency='金币' if page=='armory' and not v['costCR'] else '银币'
             rows.append((k,KINDS[kind]+'  /  库存 '+str(amount),title(v),price,currency,label))
+    if page=='shop':
+        family = set(port_ships.KONGO)|{port_ships.HIEI}
+        return sorted(rows,key=lambda row:(row[0] not in family,row[1],row[2]))
     return sorted(rows,key=lambda row:(row[1],row[2]))
 
 def trade(state,page,item,amount=1):
@@ -100,6 +111,80 @@ class LocalHTTP(SocketServer.ThreadingMixIn,BaseHTTPServer.HTTPServer):
             while len(self.forms)>64:self.forms.popitem(last=False)
         return value
 
+# F8 changes only the local random queue. Keep the preference separate from
+# ship/account data and use the same lock for HTTP writes and queue reads.
+_mode_lock=threading.RLock()
+MODE_FILE=os.path.join(ROOT,'saves','f8-mode.txt')
+MODES={'whale':'行动 · 杀人鲸','raptor':'行动 · 营救猛禽','frontier':'行动 · 终极前沿','newport':'行动 · 防守纽波特','random':'普通随机战','challenge':'极限挑战','asymmetric1':'不对称作战 I','asymmetric2':'不对称作战 II'}
+
+
+def select_asymmetric(mode):
+    if mode not in MODES:
+        raise ValueError('Unknown queue mode')
+    with _mode_lock:
+        with open(MODE_FILE,'wb') as stream:
+            stream.write(mode.encode('ascii'))
+
+
+def selected_mode():
+    with _mode_lock:
+        if not os.path.isfile(MODE_FILE):
+            return 'random'
+        with open(MODE_FILE,'rb') as stream:
+            mode=stream.read(32).decode('ascii','replace').strip()
+        return mode if mode in MODES else 'random'
+
+
+def newport_briefing(server):
+    import operation_center
+    return operation_center.page(server,None)
+
+
+def asymmetric_page(server,params):
+    msg='选择后持续生效，重启游戏也会保留。联合作战不受影响。'
+    if params is not None:
+        with server.writer:
+            token=params.get('form',[])
+            choice=params.get('choice',[])
+            if (len(token)!=1 or server.forms.get(token[0])!='asymmetric' or
+                    len(choice)!=1 or choice[0] not in MODES):
+                msg='请求已失效，请重新选择。'
+            else:
+                del server.forms[token[0]]
+                try:
+                    select_asymmetric(choice[0])
+                    msg='已保存。按 Esc 返回港口，选择「随机战」并点击「战斗！」。'
+                except IOError:
+                    msg='保存失败，请检查 saves 目录的写入权限。'
+    current=selected_mode()
+    cards=[]
+    for key,teams,desc,rate in [('asymmetric1','6 对 9','III–XI 级　敌舰低 2 级',110),
+                                ('asymmetric2','6 对 12','IV–XI 级　敌舰低 3 级',110),
+                                ('challenge','4 对 20','不限等级　友舰 X 级　敌舰 VIII–X 级',120),
+                                ('newport','纽波特防守','20 分钟 · 三波防守与三路总攻',100),
+                                ('random','12 对 12','同级及相邻等级混合',120)]:
+        if key=='newport':
+            cards.append('<a href="/newport" class="%s"><b>行动</b><strong>行动简报</strong><span>纽波特 · 杀人鲸</span><small>营救猛禽 · 终极前沿</small></a>' %
+                         ('active' if current==key else ''))
+            continue
+        cards.append('<button name="choice" value="%s" class="%s"><b>%s</b><strong>%s</strong>'
+                     '<span>%s</span><small>基础收益 %d%%</small></button>'%
+                     (key,'active' if key==current else '',MODES[key],teams,desc,rate))
+    return (u"""<!doctype html><meta charset="utf-8"><style>
+    body{background:#0b2131;color:#edf8ff;font:18px Microsoft YaHei;text-align:center;margin:10vh auto}
+    h1{font-size:36px}p{line-height:1.7;color:#b8d5e3}em{color:#79e5d5;font-style:normal}
+    button,a{display:inline-block;box-sizing:border-box;text-decoration:none;vertical-align:middle;padding:26px 8px;width:17%%;max-width:320px;margin:10px;border:1px solid #416779;
+    background:#123448;color:white;font:18px Microsoft YaHei;cursor:pointer}
+    button.active,button:hover,a.active,a:hover{background:#115556;border-color:#70f1dc}
+    strong,b,small,span{display:block}strong{font-size:34px;margin:16px}small{color:#ffda80;margin-top:15px}
+    </style><h1>战斗模式</h1><em>当前选择　%s</em>
+    <form method="post" action="/asymmetric"><input type="hidden" name="form" value="%s">%s</form>
+    <p>%s</p><p>极限挑战　·　3 艘 X 级友舰　·　敌方至多 4 艘驱逐舰，0–2 艘航母<br>
+    纽波特　·　10 分钟内全歼三波敌军并阻止其进圈，可迎接罗密欧。维修船周围 3 公里每秒恢复 0.5%% 耐久。守满 20 分钟或全歼获胜。<br>
+    港口仍显示随机战。按 F8 可随时更改，选择普通随机战即可恢复。</p>
+    """%(MODES[current],server.new_form('asymmetric'),''.join(cards),msg)).encode('utf8')
+
+
 class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
     def log_message(self,*args):pass
     def log_error(self,format,*args):
@@ -130,7 +215,7 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
                     if locate:
                         item=int(params['item'][0])
                         ship=port_ships.SHIPS[item]
-                        if (ship['group']!='special' or not dict(state['ships']).get(item,(False,))[0] or
+                        if (not port_ships.shop_eligible(ship) or not dict(state['ships']).get(item,(False,))[0] or
                                 item in state.get('locked',{}) or item in state.get('battleLocked',{})):
                             return '这艘舰船尚未入港或正在战斗，暂时无法选中。'
                         state['activeShip']=item
@@ -174,6 +259,15 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
         target=urlsplit(self.path)
         resource=target.path
         if not write:
+            if resource in ('/newport','/operations-card'):
+                import sys
+                source = 'native-card' if resource=='/operations-card' else 'f8'
+                sys.stdout.write('operation briefing %s\n'%source)
+                sys.stdout.flush()
+                return self.reply(newport_briefing(self.server),'text/html; charset=utf-8')
+            if resource=='/newport-briefing.png':
+                with open(os.path.join(ROOT,'newport_briefing.png'),'rb') as image:
+                    return self.reply(image.read(),'image/png')
             if resource in port_art.ART:
                 return self.reply(port_art.load(resource),'image/png' if resource.endswith('.png') else 'image/jpeg','private, max-age=86400')
             if resource in ('/port.js','/port.css'):
@@ -185,10 +279,10 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
                 return
         path=resource.strip('/')
         if path.startswith('roster/'):path='roster'
-        if path not in PAGES:return self.send_error(404)
+        if path not in ('asymmetric','newport') and path not in PAGES:return self.send_error(404)
         params=None
         if write:
-            if path not in FORM_PAGES:return self.send_error(405)
+            if path not in ('asymmetric','newport') and path not in FORM_PAGES:return self.send_error(405)
             base='http://'+self.server.host
             if self.headers.get('Origin',base)!=base or not self.headers.get('Referer',base+'/').startswith(base+'/'):
                 return self.send_error(403)
@@ -197,6 +291,11 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
             if not 0<n<=(4096 if path in ('roster','settings') else 256):return self.send_error(400)
             if self.headers.gettype()!='application/x-www-form-urlencoded':return self.send_error(415)
             params=parse_qs(self.rfile.read(n),keep_blank_values=True)
+        if path=='newport':
+            import operation_center
+            return self.reply(operation_center.page(self.server,params),'text/html; charset=utf-8')
+        if path=='asymmetric':
+            return self.reply(asymmetric_page(self.server,params),'text/html; charset=utf-8')
         db=sqlite3.connect(self.server.database)
         try:
             msg=self.submit(db,path,params) if write else ''

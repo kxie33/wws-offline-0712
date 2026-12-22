@@ -1,28 +1,60 @@
 """One-match consumables. Resolve fitted IDs without changing port inventory."""
+from arena_balance import KLEIN, HIEI_ABILITIES, HIEI_REPAIRS
 from arena_air import Catapult, READY
 from arena_codec import select
 from arena_effects import CATALOG, PLAYER
-from port_ships import SHIPS, _installed
+from port_ships import SHIPS, _installed, HIEI, HIEI_SHIELD
 
 
 # mbea0a802 ConsumablesTypes. The UI passes the type, not the hotkey slot.
 CONTROL, SCOUT, DEFENSE, BOOST, RAPID, REPAIR, FIGHTER, RELOADER = 0, 1, 2, 3, 5, 9, 10, 12
 SMOKE, SONAR, RADAR = 7, 11, 13
-TYPE = {'crashCrew': CONTROL, 'regenCrew': REPAIR, 'speedBoosters': BOOST,
+SHIELD = 20
+TYPE = {'trigger6':19, 'invulnerable': SHIELD, 'crashCrew': CONTROL, 'regenCrew': REPAIR, 'speedBoosters': BOOST,
         'artilleryBoosters': RAPID, 'airDefenseDisp': DEFENSE, 'torpedoReloader': RELOADER,
         'scout': SCOUT, 'fighter': FIGHTER, 'smokeGenerator': SMOKE, 'sonar': SONAR, 'rls': RADAR}
 
 
 def fitted(sid, row, modules=None):
     active = {}
+    from arena_balance import KONGO, MYOKO, MUSASHI, YAMATO, TAKAO
+    actual = sid
+    sid = HIEI if sid in KONGO else TAKAO if sid in MYOKO else YAMATO if sid==MUSASHI else sid
     installed = row[3][2][0]
+    if sid==3560912592:
+        from port_ships import yamato_abilities
+        installed = yamato_abilities(installed)
     variants = CATALOG['abilities'].get(str(sid), {})
-    for slot, options in enumerate(SHIPS[sid]['abilities']):
+    for slot, options in enumerate(SHIPS[actual]['abilities']):
         if not options:
             continue
         selected = installed[slot] if slot < len(installed) else 0
         spec = variants.get(str(selected or options[0]), {})
+        if sid in (HIEI,3560912592) and (selected or options[0]) == HIEI_SHIELD:
+            spec = dict(KLEIN)
+        if sid in (HIEI,3560912592):
+            key = selected or options[0]
+            if key in HIEI_ABILITIES:
+                spec = dict(HIEI_ABILITIES[key][2])
+            elif key in HIEI_REPAIRS:
+                spec = dict(HIEI_REPAIRS[key])
+        if sid in (3552491216,3542005456) and slot==0 and (selected or options[0])==4293042096:
+            spec = dict(spec,reloadTime=60.)
+        if sid==3542005456 and slot==1 and (not selected or selected in (4290944944,options[0])):
+            spec = dict(HIEI_ABILITIES[options[0]][2])
+        if sid in (3552491216,3542005456) and slot==2:
+            spec = dict(HIEI_ABILITIES[options[0]][2])
+        if sid in (3552491216,3542005456) and slot==4:
+            spec = dict(KLEIN)
+        if sid in (3552491216,3542005456) and spec.get('consumableType')=='regenCrew':
+            spec = dict(spec,workTime=20.,regenerationHPSpeed=.02)
+        if actual==3555669712 and slot==4:
+            spec = dict(consumableType='trigger6',workTime=20.,reloadTime=20.,numConsumables=5)
         kind = TYPE.get(spec.get('consumableType'))
+        if sid==3560912592 and kind==SHIELD:
+            spec = dict(spec,workTime=30.)
+        if sid==3560912592 and kind==REPAIR:
+            spec = dict(spec,reloadTime=60.,workTime=30.,fullRecovery=True)
         if kind in (SCOUT,FIGHTER):
             hull = (modules or _installed(SHIPS[sid],row[2]))['_Hull']
             prep = CATALOG['catapults'].get(str(sid),{}).get(str(hull))
@@ -47,7 +79,9 @@ class NpcRepairParty(object):
     def damage(self, w, amount, source, hp, budget=None):
         if not self.spec or not hp or not amount:
             return []
-        if budget is None:
+        if self.spec.get('fullRecovery'):
+            budget = amount
+        elif budget is None:
             budget = amount if source in ('fire','flood') else amount//2
         updated = min(self.full-hp,self.recoverable+budget)
         if updated == self.recoverable:
@@ -108,6 +142,9 @@ class Consumables(object):
         self.burning_until = self.next_fire = 0.
         self.ignition = 0
 
+    def protected(self):
+        return self.active(SHIELD) or 2 in self.duel.trainer.enabled
+
     def active(self,kind):
         return self.ends.get(kind,0.) > self.duel.clock
 
@@ -136,7 +173,9 @@ class Consumables(object):
         d = self.duel
         out = []
         if REPAIR in self.items:
-            if budget is None:
+            if self.items[REPAIR].get('fullRecovery'):
+                budget = amount
+            elif budget is None:
                 budget = amount if source in ('fire','flood') else amount//2
             self.recoverable += budget
             self.recoverable = min(d.full-d.hp,self.recoverable)
@@ -165,7 +204,8 @@ class Consumables(object):
         if self.charges[kind] > 0:
             self.charges[kind] -= 1
         self.ends[kind] = d.clock+spec['workTime']
-        self.ready[kind] = self.ends[kind]+spec['reloadTime']*d.xi.modifiers().get('allConsumableReloadTime',1.)
+        cooldown = 0. if 8 in d.trainer.enabled else spec['reloadTime']
+        self.ready[kind] = self.ends[kind]+cooldown*d.xi.modifiers().get('allConsumableReloadTime',1.)
         out = [self._call('consumableUsed',kind,float(spec['workTime']))]
         if kind==CONTROL:
             out.append(self._extinguish())
@@ -222,13 +262,18 @@ class Consumables(object):
         for kind in (FIGHTER,SCOUT):
             if self.active(kind):
                 del self.ends[kind]
-                self.ready[kind] = self.duel.clock+self.items[kind]['reloadTime']
+                self.ready[kind] = self.duel.clock+(0. if 8 in self.duel.trainer.enabled else self.items[kind]['reloadTime'])
                 return self._player([self._call('onConsumableInterrupted',kind)])
         return []
 
     def tick(self,previous):
         d = self.duel
         out = []
+        # The native HUD does not know the captain's extra Superintendent effect.
+        if d.skills.get(17,{}).get('hieiCooldown'):
+            for kind,ready in self.ready.items():
+                if previous < ready <= d.clock and self.charges.get(kind):
+                    out += [select(),d.w.method('Avatar','onChatMessage',[0,'offline_control_ready','',str(kind)])]
         if self.burning_until:
             ticks = 0
             while self.next_fire <= min(self.burning_until,d.clock):

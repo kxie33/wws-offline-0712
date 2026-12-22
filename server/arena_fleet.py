@@ -1,15 +1,17 @@
 """Per-ship state and shared team spotting for native Ocean fleet battles."""
 from __future__ import print_function
 import math
+import random
 import pickle
 import struct
 import sys
 from collections import Counter
 
 from arena_codec import select
+from arena_ballistics import METRES_PER_UNIT
 from arena_collision import HullCollider
 from arena_consumables import CONTROL,RADAR,SONAR,NpcRepairParty
-from arena_duel import Duel,Driver,HIT_RIBBONS,SINK_SECONDS,ship_loss
+from arena_duel import npc_ammo,Duel,Driver,HIT_RIBBONS,SINK_SECONDS,ship_loss
 from arena_effects import PLAYER,BOT,MAIN,TORPEDO,BOMB,SECONDARY,FRAG,PLANE,SCALE
 from arena_effects import barrel_counts,distance,direction,shift,minimap,CATALOG,OCEAN_HALF_SIZE
 from arena_vision import ASSURED_SHIP_RANGE, OceanVision
@@ -19,6 +21,7 @@ from arena_torpedoes import NpcTorpedoes
 from arena_secondary import (secondary_animation,secondary_targets,secondary_clear,
                              secondary_can_fire,secondary_unlock)
 from arena_skills import fire_probability
+from arena_balance import flood_factor
 from arena_modules import Modules, MAIN_GUN
 from arena_navigation import Navigation
 from arena_main_slots import MainSlots
@@ -30,6 +33,109 @@ from arena_carriers import FleetAir
 # the same kill.sinkTime. Cover the long variant plus TIME_FINISH.
 # This only delays the final fade. Visibility and scoring stop on loss.
 WRECK_LIFETIME = SINK_SECONDS + 60. + 5.
+
+
+def npc_target(state, known):
+    if not known:
+        return None
+    guns = state.ship.get('guns')
+    def rank(ship):
+        gap = distance(state.position,ship.position)
+        in_range = guns and 1.<gap<=guns['distance']
+        preferred = (ship.identity==PLAYER) == state.prefer_player
+        return (0 if in_range and preferred else 1 if in_range else 2, gap)
+    return min(known,key=rank)
+
+
+class Standoff(object):
+    """Steer along the engagement perimeter instead of crossing it to cap."""
+    def __init__(self, ship, rng):
+        from port_ships import SHIPS
+        tier = SHIPS.get(ship.get('sid'), {}).get('level', 1)
+        km = {'Destroyer': 4., 'Cruiser': 5., 'Battleship': 6.}.get(ship.get('species'), 5.)
+        km *= 1. if tier >= 8 else .75 if tier >= 5 else .5
+        guns = ship.get('guns')
+        self.minimum = km * 1000. / METRES_PER_UNIT
+        # Leave room to manoeuvre without keeping short-range guns out of range.
+        if guns:
+            self.minimum = min(self.minimum, guns['distance'] * .68)
+        # A stable per-ship close approach, with a safety floor for short ranges.
+        unit = 1000. / METRES_PER_UNIT
+        self.minimum = min(self.minimum, max(unit, self.minimum-rng.uniform(1.,1.5)*unit))
+        self.reach = guns['distance'] * .95 if guns else float('inf')
+        self.side = rng.choice((-1, 1))
+        self.speed = rng.uniform(.88, .96) if tier < 5 else rng.uniform(.78, .90)
+        self.buffer = rng.uniform(.16, .30) * self.minimum
+        self.hold_side_until = 0.
+        self.engaged = False
+        self.rng = rng
+        self.reconsider = 0.
+        self.hold_course = False
+
+    def safe_to_continue(self, state, seen):
+        # Closest approach along the current headings. Navigation.steer
+        # still checks achievable turns, shoals and friendly traffic.
+        speed = max(state.speed, state.maximum*self.speed)*SCALE
+        vx,vz = speed*math.sin(state.yaw),speed*math.cos(state.yaw)
+        for other in seen:
+            dx = other.position[0]-state.position[0]
+            dz = other.position[2]-state.position[2]
+            ox = other.speed*SCALE*math.sin(other.yaw)-vx
+            oz = other.speed*SCALE*math.cos(other.yaw)-vz
+            t = min(25., max(0., -(dx*ox+dz*oz)/max(1.e-8,ox*ox+oz*oz)))
+            clearance = max(36.,state.collider.radius+other.collider.radius+12.)
+            if math.hypot(dx+ox*t,dz+oz*t)<clearance:
+                return False
+        return True
+
+    def course(self, now, state, contact, station, seen=()):
+        pos = state.position
+        gap = distance(pos, contact)
+        preferred = self.minimum + self.buffer
+        # Start the turn before the bow reaches the limit, allowing for rudder lag.
+        # Both ships can travel a turning radius during a head-on approach.
+        lead = state.turn / 15. * 1.85 + max(0., state.speed) * SCALE * state.response * .65
+        if gap > min(self.reach, preferred + lead + (22. if self.engaged else 0.)):
+            self.engaged = False
+            return None
+        if not self.engaged or now>=self.reconsider:
+            self.hold_course = self.rng.random()<.45
+            self.reconsider = now+self.rng.uniform(25.,40.)
+        self.engaged = True
+        if self.hold_course and seen:
+            point = shift(pos,state.yaw,90.)
+            if (self.safe_to_continue(state,seen) and state.clamp_to_map(point)==point
+                    and (not state.terrain or state.terrain.water(point,state.shore_clearance))):
+                return point,self.speed
+            # Finish the evasive turn before considering a straight run again.
+            self.hold_course = False
+            self.reconsider = now+25.
+        bearing = direction(pos, contact)
+        if station is not None and gap > preferred:
+            if math.cos(direction(pos, station) - bearing) <= 0.:
+                return None
+        # Keep a stable flank. Prefer the shorter turn, then progress towards
+        # the objective. Close contacts demand a wider turn away from the enemy.
+        angle = math.pi / 2 + max(-.18, min(1.18, (preferred-gap)/max(30., self.minimum*.32)))
+        best = None
+        for side in (self.side, -self.side):
+            yaw = bearing + side * angle
+            point = shift(pos, yaw, 90.)
+            score = math.cos(yaw-state.yaw) + (.38 if side == self.side else 0.)
+            if now < self.hold_side_until and side == self.side:
+                score += 1.5
+            if station is not None:
+                score += .55 * math.cos(yaw-direction(pos, station))
+            if state.clamp_to_map(point) != point:
+                score -= 4.
+            if state.terrain and not state.terrain.water(point, state.shore_clearance):
+                score -= 3.
+            if best is None or score > best[0]:
+                best = score, side, point
+        if self.hold_side_until == 0. or self.side != best[1]:
+            self.hold_side_until = now + 22.
+        self.side = best[1]
+        return best[2], self.speed
 
 
 class ShipState(object):
@@ -45,10 +151,14 @@ class ShipState(object):
         self.buff_heal = 0.
         self.killer = 0
         self.visible = team==0
+        # Stable per ship so the AI does not change course on every frame.
+        self.prefer_player = team==1 and random.random()<.30
+        self.ammo_roll = random.random()
         self.next_shot,self.salvos,self.last_seen = 12.+driver.identity%7,0,{}
         self.route_goal,self.route_waypoint,self.route_retry = None,None,0.
         self.shore_reverse = None
         self.navigation = Navigation(driver.identity) if driver.identity!=PLAYER else None
+        self.standoff = Standoff(ship, random.Random()) if self.navigation else None
         self.secondary_ready = [0.]*len(ship['secondaries'])
         self.secondary_targets = [0]*len(ship['secondaries'])
         self.fire = None
@@ -70,14 +180,14 @@ class ShipRegistry(object):
         self.hits,self.damage,self.kills = {},{},Counter()
 
     def living(self,team=None):
-        return [s for s in self.ships.values() if s.hp>0 and (team is None or s.team==team)]
+        return [s for s in self.ships.values() if s.hp>0 and not getattr(s,'reserve',False) and (team is None or s.team==team)]
 
     def hostiles(self,owner):
         return [s for s in self.living() if s.team!=self.ships[owner].team]
 
     def apply(self,owner,target,points,kind,source,count=1):
         attacker,victim = self.ships.get(owner),self.ships.get(target)
-        if not attacker or not victim or attacker.team==victim.team or points<=0 or victim.hp<=0:
+        if not attacker or not victim or getattr(victim,'reserve',False) or attacker.team==victim.team or points<=0 or victim.hp<=0:
             return 0,False
         actual = min(victim.hp,points)
         victim.hp -= actual
@@ -91,8 +201,10 @@ class ShipRegistry(object):
         return actual,killed
 
     def outcome(self,team=0):
+        if getattr(self,"mission_objectives",False):
+            return None
         own = bool(self.living(team))
-        enemy = any(s.team!=team for s in self.living())
+        enemy = any(s.team!=team and s.hp>0 for s in self.ships.values())
         return 'draw' if not own and not enemy else 'loss' if not own else 'win' if not enemy else None
 
 
@@ -102,6 +214,7 @@ class FleetVision(OceanVision):
         self.profiles = dict((key,state.ship['visibility']) for key,state in duel.fleet.ships.items())
         self.visible = {}
         self.wrecks = {}
+        self.marker_retry = {}
         self._contacts = {}
         self._visible_contacts = {}
         self._terrain_contacts = duel.player.terrain is not None
@@ -167,7 +280,7 @@ class FleetVision(OceanVision):
         return OceanVision.enemy_planes(self)
 
     def spotted(self,team,target):
-        if target.hp<=0:
+        if target.hp<=0 or getattr(target,'reserve',False):
             return 0
         if not self._terrain_contacts:
             return self._spotters(team,target)
@@ -242,13 +355,24 @@ class FleetVision(OceanVision):
         own = d.fleet.ships[PLAYER]
         out,contacts,changes = [select()],[],[]
         for key,state in sorted(d.fleet.ships.items()):
-            spotted = state.hp>0 and (state.team==0 or bool(self.spotted(0,state)))
+            spotted = state.hp>0 and not getattr(state,'reserve',False) and (state.team==0 or bool(self.spotted(0,state)))
             visible = spotted and (state.team==0 or self.in_view(own,state))
             state.visible = visible
             contacts.append(minimap(state) if spotted else dict(vehicleID=key,packedData=1<<31))
             # Only the first loss of visibility starts a wreck's lifetime.
             # A full vision refresh must never defer or re-arm its fade.
-            if key!=PLAYER and (self.visible.get(key)!=visible or (force and state.hp>0)):
+            # Native model fades and UI markers finish independently. Reconcile
+            # once after a transition, using only the current detection result.
+            changed = self.visible.get(key)!=visible
+            if not state.hp:
+                self.marker_retry.pop(key,None)
+            retry = key in self.marker_retry and d.clock>=self.marker_retry[key]
+            if changed and state.hp and state.team==1:
+                if visible or self.visible.get(key):
+                    self.marker_retry[key] = d.clock+2.
+            elif retry:
+                del self.marker_retry[key]
+            if key!=PLAYER and (changed or retry or (force and state.hp>0)):
                 changes.append((key,visible))
                 if d.trace_battle:
                     sys.stdout.write('ocean fleet vision %s %s %s\n'%(round(d.clock,2),key,int(visible)))
@@ -326,10 +450,14 @@ class FleetFires(object):
 
     def impact(self,owner,item):
         d,s = self.duel,self.state
+        if s.identity==PLAYER and d.consumables.protected():
+            return []
         if not s.hp or d.clock<self.immune_until:
             return []
         flooding = CATALOG['floodProjectiles'].get(str(item),0.)
         if flooding:
+            if owner==PLAYER:
+                flooding *= flood_factor(d.skills)
             self.flood_heat += min(1.,flooding*s.ship['flood'][0])
             if self.flood_heat<1.:
                 return []
@@ -423,6 +551,16 @@ class FleetDuel(Duel):
             driver = Driver(entry['ship']['motion'],entry['position'],entry['yaw'],entry['id'])
             states.append(ShipState(driver,entry['ship'],entry['team'],entry['avatar'],entry['account'],entry['name']))
         self.fleet = ShipRegistry(states)
+        self.trial=ship.get('sid')==3247355696
+        if self.trial:
+            self.barrier=20200
+            self.regen_at=self.shield_notice=0.
+            self.shield_dirty=False
+            self.notice_at=-1.
+            self.trial_ready=[0.,0.]
+            self.trial_queue=[]
+            self.trial_stops=[]
+            self.trial_last=None
         self.target_shift = {s.identity:s.ship.get('targetShift',1.) for s in states}
         self.fire_starts,self.armor_counts = Counter(),Counter()
         self.shots_by_owner = dict((s.identity,Counter()) for s in states)
@@ -458,7 +596,7 @@ class FleetDuel(Duel):
         return dict((key,dict(position=s.position,yaw=s.yaw,visible=s.visible,team=s.team,
                      full=s.full,alive=s.hp>0,aa=s.ship['aa'],
                      velocity=(s.speed*SCALE*math.sin(s.yaw),s.speed*SCALE*math.cos(s.yaw))))
-                    for key,s in self.fleet.ships.items())
+                    for key,s in self.fleet.ships.items() if not getattr(s,'reserve',False))
 
     def start_batteries(self):
         Duel.start_batteries(self)
@@ -514,7 +652,145 @@ class FleetDuel(Duel):
                 return []
             output = self.consumables.use(CONTROL,needs_damage=False)
             return output+fire.clear(self.consumables.ends[CONTROL]) if output else []
-        return Duel.handle(self,method,raw)
+        out=Duel.handle(self,method,raw)
+        if method==32 and getattr(self,'trial',False):
+            out+=self._trial_status(True)
+        return out
+
+    def _trial_message(self,text):
+        return [select(),self.w.method('Avatar','onChatMessage',[0,'offline_trial',text,''])]
+
+    def _trial_status(self,force=False):
+        missile=self.guns['ammoTypes'][self.ammo]=='AP'
+        left=max(0.,self.trial_ready[missile]-self.clock)
+        state=(missile,int(math.ceil(left)),self.barrier)
+        if not force and state==self.trial_last:
+            return []
+        self.trial_last=state
+        cycle=105. if missile else 15.
+        payload='%d|%.3f|%d'%(int(missile),left,self.barrier)
+        return [select(PLAYER),self.w.method('Vehicle','setModifierCoefArtilleryReload',
+                                              [cycle/max(.1,self.reload)]),
+                select(),self.w.method('Avatar','onChatMessage',[0,'offline_trial','',payload])]
+
+    def _trial_trace(self,victim,missile,barrel):
+        # Rendering only. No ordinary damage event is inserted into Effects.pending.
+        from arena_effects import packets
+        from arena_ballistics import native_time_left
+        item=3341796048 if missile else 3340747472
+        start=shift(self.player.position,self.player.yaw,4.13,.32 if barrel else -.32,1.45)
+        point=(victim.position[0],1.15,victim.position[2])
+        path=distance(start,point)
+        eta=max(.42,path/150.) if missile else .38
+        payload='FX|%d|%d|%d|%.4f|%.4f|%.4f'%(int(missile),barrel,victim.identity,
+                                              point[0],point[2],eta)
+        visual=[select(),self.w.method('Avatar','onChatMessage',[0,'offline_trial','',payload])]
+        if missile:
+            # The exhaust follows the tracked rocket, not a second straight shell.
+            return visual
+        speed=path*METRES_PER_UNIT/(eta*2.61)
+        heading=direction(start,point)
+        velocity=(speed*math.sin(heading),35. if missile else 0.,speed*math.cos(heading))
+        fx=self.effects
+        fx.serial=fx.serial%65535+1
+        shot=dict(paramsID=item,pos=start,dir=velocity,tarPos=point,ownerID=PLAYER,
+                  salvoID=-1,shotID=fx.serial,gunBarrelID=barrel<<5,
+                  serverTimeLeft=native_time_left(eta),shooterHeight=start[1],hitDistance=path)
+        self.trial_stops.append((self.clock+eta,fx.serial,victim.identity))
+        return visual+[select()]+packets(self.w,shots=[shot])
+
+    def click(self,salvo=False):
+        if not getattr(self,'trial',False):
+            return Duel.click(self,salvo)
+        self.held = False
+        if self.outcome or self.hp<=0:
+            return []
+        def reject(text):
+            if self.clock<self.notice_at:
+                return []
+            self.notice_at=self.clock+1.
+            return self._trial_message(text)
+        target=self.fleet.ships.get(self.goal)
+        if not target or not target.team or target.hp<=0 or not target.visible or getattr(target,'reserve',False):
+            return reject('Lock a visible enemy first [X]')
+        gap=distance(self.player.position,target.position)*METRES_PER_UNIT
+        missile=self.guns['ammoTypes'][self.ammo]=='AP'
+        label='MISSILE' if missile else 'LASER'
+        if missile and not 6000.<=gap<=20000.:
+            return reject('Missile range: 6-20 km')
+        if not missile and gap>15000.:
+            return reject('Laser range: 0-15 km')
+        if not missile and self.effects.terrain and self.effects.terrain.blocks(
+                (self.player.position[0],2.,self.player.position[2]),
+                (target.position[0],2.,target.position[2])):
+            return reject('Laser blocked by island')
+        remaining=self.trial_ready[missile]-self.clock
+        if remaining>0:
+            return reject('%s ready in %.1fs'%(label,remaining))
+        delay=105. if missile else 15.
+        self.trial_ready[missile]=self.clock+delay
+        self.sight.fired(PLAYER)
+        self.shots_by_owner[PLAYER]['ship']+=2
+        self.repeat_at=self.clock+.3
+        for i in range(2):
+            self.trial_queue.append((self.clock+(.5*i if missile else .1),target.identity,
+                                     self.player.position if missile else None))
+        out=[select(PLAYER),self.w.method('Vehicle','shootGuns',[1]),select()]
+        out+=self._trial_status(True)
+        out+=self._trial_trace(target,missile,0)
+        if not missile:
+            out+=self._trial_trace(target,False,1)
+        return out
+
+    def _trial_tick(self,previous):
+        now=self.clock
+        out=[]
+        from arena_effects import packets,HIT_ENTITY
+        for at,ident,key in self.trial_stops[:]:
+            if now>=at:
+                self.trial_stops.remove((at,ident,key))
+                v=self.fleet.ships[key]
+                out+=[select()]+packets(self.w,stops=[dict(pos=(v.position[0],1.,v.position[2]),
+                    ownerID=PLAYER,shotID=ident,hitType=HIT_ENTITY<<2)])
+        if self.notice_at<0:
+            out+=self._trial_message('X lock | HE laser 15 km | AP missiles 6-20 km | shield 20200')
+            self.notice_at=0.
+        if self.hp>0 and now>=self.regen_at and self.barrier<20200:
+            pulses=1+int(now-self.regen_at)
+            self.barrier=min(20200,self.barrier+808*pulses)
+            self.regen_at+=pulses
+            if self.barrier==20200:
+                out+=self._trial_message('Shield restored: 20200')
+        if self.hp>0:
+            out+=self._trial_status()
+        if self.shield_dirty and now>=self.shield_notice:
+            out+=self._trial_message('Shield %d / 20200'%self.barrier)
+            self.shield_notice=now+3.
+            self.shield_dirty=False
+        pending,self.trial_queue=self.trial_queue,[]
+        for launch,key,point in pending:
+            victim=self.fleet.ships[key]
+            if victim.hp<=0 or self.outcome:
+                continue
+            if launch>now:
+                self.trial_queue.append((launch,key,point))
+                continue
+            if point is not None:
+                if previous<launch<=now:
+                    out+=self._trial_trace(victim,True,1)
+                # Tracking stays independent of the native visual tracer.
+                travel=(now-max(previous,launch))*450.*10./METRES_PER_UNIT
+                if now-launch>10.:
+                    continue
+                if distance(point,victim.position)>travel:
+                    point=shift(point,direction(point,victim.position),travel)
+                    self.trial_queue.append((launch,key,point))
+                    continue
+            points=30000 if point is not None else 1680
+            out+=self.score(True,points,target=key,owner=PLAYER,
+                            source='mainAP' if point is not None else 'mainHE')
+
+        return out
 
     def score(self,mine,points,kind=MAIN,count=1,source='main',target=None,owner=None,settle=True):
         if not hasattr(self,'fleet'):
@@ -523,6 +799,16 @@ class FleetDuel(Duel):
         target = (BOT if mine else PLAYER) if target is None else target
         channel = ('airTorpedo' if kind==TORPEDO else 'bomb') if source=='air' else 'mainHE' if source=='main' else source
         channel = channel.replace('receivedSecondary','secondary')
+        if target==PLAYER and self.consumables.protected():
+            return []
+        if target==PLAYER and getattr(self,'trial',False) and points>0:
+            absorbed=min(self.barrier,int(points))
+            self.barrier-=absorbed
+            self.regen_at=self.clock+30.
+            self.shield_dirty=self.shield_dirty or bool(absorbed)
+            points-=absorbed
+            if points<=0:
+                return []
         value,killed = self.fleet.apply(owner,target,points,kind,channel,count)
         if not value:
             return []
@@ -596,32 +882,55 @@ class FleetDuel(Duel):
             return
         objectives = getattr(self,'objectives',None)
         station = objectives.npc_goal(state) if objectives else None
+        if getattr(objectives,'newport',False) and distance(state.position,station)>65.:
+            self._npc_steer(state,station,.92)
+            nav.steer(self.clock,state,self.fleet.living(state.team),known)
+            return
+        if getattr(objectives,'whale',False):
+            # Stay near the assigned station instead of switching back to random patrol.
+            self._npc_steer(state,station,.42,True)
+            nav.steer(self.clock,state,self.fleet.living(state.team),known)
+            return
         station = nav.patrol(self.clock,state.driver,station,
                              objectives.patrols.get(state.identity) if objectives else None)
-        if station is not None:
-            self._npc_steer(state,station,.68 if nav.leg else .84)
+        contact = target.position if target is not None else None
+        if contact is None and state.last_seen:
+            # Do not immediately drive back into a smoke screen after losing sight.
+            recent = [p for p,at in state.last_seen.values() if self.clock-at < 12.]
+            if recent:
+                contact = min(recent,key=lambda p:distance(state.position,p))
+        course = state.standoff.course(self.clock,state,contact,station,known) if contact is not None else None
+        if course is not None:
+            self._npc_steer(state,*course)
+        elif station is not None:
+            self._npc_steer(state,station,state.standoff.speed)
         elif target is None:
             point,at = max(state.last_seen.values(),key=lambda row:row[1]) if state.last_seen else ((0.,0.,0.),-100.)
             if self.clock-at>60. or distance(state.position,point)<45.:
                 point = shift((0.,0.,0.),state.identity*2.4+self.clock//90.*1.7,135.)
-            self._npc_steer(state,point,.4,brake=bool(state.terrain))
+            self._npc_steer(state,point,state.standoff.speed,brake=bool(state.terrain))
         else:
-            gap = distance(state.position,target.position)
-            point = target.position if gap>320. else shift(state.position,direction(state.position,target.position)+1.4,80.)
+            point = target.position
             if state.bounds is None and max(abs(state.position[0]),abs(state.position[2]))>OCEAN_HALF_SIZE-90.:
                 point = (0.,0.,0.)
-            self._npc_steer(state,point,.6 if gap>300. else .4,brake=bool(state.terrain))
+            self._npc_steer(state,point,state.standoff.speed,brake=bool(state.terrain))
         nav.steer(self.clock,state,self.fleet.living(state.team),known)
 
     def _npc(self,state,delta):
-        if self.passive_target:
+        operation=getattr(self,'objectives',None)
+        if self.passive_target or (getattr(operation,'newport',False) and operation.waiting(state)):
             state.driver.throttle = state.driver.steer = 0.
             return []
         known = [s for s in self.fleet.hostiles(state.identity)
                  if self.sight.is_spotted(state.team,s) and self.sight.in_view(state,s)]
         for contact in known:
             state.last_seen[contact.identity] = contact.position,self.clock
-        target = min(known,key=lambda s:distance(state.position,s.position)) if known else None
+        if getattr(operation,'newport',False) and state.identity==1008:
+            self._npc_steer(state,operation.npc_goal(state),.65,False)
+            return []
+        target = npc_target(state,known)
+        if getattr(operation,'newport',False) and state.identity in (2016,2017) and operation.success:
+            target=next((s for s in known if s.identity==1009),target)
         self._navigate(state,target,known)
         if target is None:
             return state.main_slots.update(self.w,state.driver,None,None,delta,self.clock)[0]
@@ -632,7 +941,12 @@ class FleetDuel(Duel):
         guns = state.ship['guns']
         if not guns:
             return out
-        aim = target.projected(gap*30./(guns['ammo'][0][1]*2.75))
+        ammo = npc_ammo(guns,target.ship['species'],direction(state.position,target.position),
+                        target.yaw,state.ammo_roll,state.ship['species'],gap,target.ship.get('armor'),
+                        target.ship['species']=='Destroyer' and any(
+                            s.ship['species']!='Destroyer' and 1.<distance(state.position,s.position)<=guns['distance']
+                            for s in known))
+        aim = target.projected(gap*30./(guns['ammo'][ammo][1]*2.75))
         aim = shift(aim,direction(state.position,aim),0.,(-3.,1.,5.,-1.)[(state.salvos+1)%4])
         updates,mounts = state.main_slots.update(self.w,state.driver,target.identity,aim,delta,self.clock)
         out += updates
@@ -642,14 +956,15 @@ class FleetDuel(Duel):
             return out
         state.next_shot = self.clock+guns['delay']*guns.get('reloadFactor',1.)*state.driver.reload_factor
         state.salvos += 1
+        state.ammo_roll = random.random()
         count = sum(barrel_counts(guns,mounts))
         total = sum(barrel_counts(guns,xrange(guns['count'])))
-        self.shots_by_owner[state.identity]['main'+guns['ammoTypes'][0]] += count
+        self.shots_by_owner[state.identity]['main'+guns['ammoTypes'][ammo]] += count
         self.sight.fired(state.identity)
         first = len(self.effects.pending)
         out += state.main_slots.fire(self.w,state.driver,mounts)+self.effects.shells(
-            self.clock,state.driver,aim,guns,0,mounts,max(1,int(target.full*.08/total)),
-            target_shift=self.target_shift[target.identity])
+            self.clock,state.driver,aim,guns,ammo,mounts,max(1,int(target.full*.08/total)),
+            target_shift=1.15*self.target_shift[target.identity])
         return out+self.incoming_alert(state.identity,gap,first) if target.identity==PLAYER else out
 
     def _plan_route(self,state,point):
@@ -671,7 +986,7 @@ class FleetDuel(Duel):
         if state.terrain:
             self._plan_route(state,point)
             if brake and state.route_waypoint!=state.route_goal:
-                throttle = min(throttle,.32)
+                throttle = min(throttle,.32 if state.ship.get('species')=='AirCarrier' else .68)
                 approach = 2.
             point = state.route_waypoint
         gap = distance(state.position,point)
@@ -691,9 +1006,18 @@ class FleetDuel(Duel):
                     state.driver.throttle = -.3
                     return
         state.shore_reverse = None
+        # A patrol waypoint is a turn, not a stop. Keep braking for tight
+        # passages and leave final collision avoidance to Navigation.steer.
+        open_water = state.ship.get('species') != 'AirCarrier' and (
+            not state.terrain or state.terrain.water(state.position,18.))
+        if open_water:
+            brake = brake and gap < 24.
         state.driver.throttle = min(throttle,max(.37,(gap-approach)/65.)) if brake else throttle
         if gap>approach or not brake:
+            old_helm = state.driver.steer
             state.driver.point_at(point)
+            if open_water and gap > 35. and state.shore_reverse is None:
+                state.driver.steer = .55*old_helm + .45*state.driver.steer
         else:
             state.driver.steer = 0.
 
@@ -701,6 +1025,10 @@ class FleetDuel(Duel):
         out = []
         spotted_by_team = {}
         for state in self.fleet.living():
+            if getattr(getattr(self,'objectives',None),'newport',False) and self.objectives.waiting(state):
+                continue
+            if state.team==1 and self.consumables.active(19):
+                continue
             enabled = self.aa if state.identity==PLAYER else not self.passive_target
             guns = state.ship['secondaries']
             if not guns:
@@ -722,7 +1050,7 @@ class FleetDuel(Duel):
             if state.identity==PLAYER and 26 in self.skills:
                 targets = [priority] if priority is not None and priority in targets else []
             reach = max(g['distance'] for g in guns)*mods.get('GSMaxDist',1.)
-            ranked = sorted((s is not priority,distance(state.position,s.position),s.identity,s) for s in targets)
+            ranked = sorted((((s.identity==PLAYER)!=state.prefer_player, s is not priority),distance(state.position,s.position),s.identity,s) for s in targets)
             target,gap = None,float('inf')
             for _,length,identity,candidate in ranked:
                 if length<=reach and (candidate is priority or secondary_clear(state,candidate.position,self.smoke)):
@@ -750,6 +1078,13 @@ class FleetDuel(Duel):
         return out
 
     def apply_objective_bonuses(self,delta,changed):
+        if getattr(self.objectives,'newport',False):
+            out=[]
+            for s in self.objectives.support(self.fleet,delta):
+                if s.identity==PLAYER:
+                    self.hp=s.hp
+                out.extend([select(s.identity),self.w.property('Vehicle','health',float(s.hp)),select()])
+            return out
         if self.objectives.mode!='arms_race':
             return []
         if not changed and not any(team.get('recovery') for team in self.objectives.buffs):
@@ -793,9 +1128,18 @@ class FleetDuel(Duel):
         self.clock = elapsed
         self.sight.invalidate_contacts()
         out = self.consumables.tick(previous) if self.hp>0 else []
+        out += self.sync_reloaded_tubes(previous)
         self.fleet.ships[PLAYER].hp = self.hp
+        if getattr(self,'trial',False):
+            out+=self._trial_tick(previous)
+            if self.outcome:
+                return out
+        if getattr(getattr(self,'objectives',None),'newport',False):
+            self.objectives.deploy_wave(elapsed,self.fleet.ships.values())
         previous_positions = dict((s.identity,s.position) for s in self.fleet.living())
         for state in sorted(self.fleet.ships.values(),key=lambda s:s.identity):
+            if getattr(state,'reserve',False):
+                continue
             out += state.fire.tick()
             if state.hp>0:
                 if state.modules.until:
@@ -804,7 +1148,10 @@ class FleetDuel(Duel):
                     if not self.passive_target and not self.outcome:
                         state.hp,repair = state.repair.tick(self.w,previous,elapsed,state.hp)
                         out += repair
-                    out += self._npc(state,delta)
+                    if state.team==1 and self.consumables.active(19):
+                        state.driver.throttle = state.driver.steer = 0.
+                    else:
+                        out += self._npc(state,delta)
                 state.driver.advance(delta)
         self.enemy_hp = self.fleet.ships[BOT].hp
         moving = sorted(self.fleet.living(),key=lambda s:s.identity)
@@ -842,7 +1189,8 @@ class FleetDuel(Duel):
             out += self.click()
         out += self._secondaries()
         health = dict((key,state.hp) for key,state in self.fleet.ships.iteritems())
-        packets,hits = self.effects.resolve_many(elapsed,self.fleet.ships.values(),health)
+        packets,hits = self.effects.resolve_many(elapsed,[s for s in self.fleet.ships.values()
+            if not getattr(s,'reserve',False)],health)
         out += packets
         out += self.armor_feedback()
         for contact in self.effects.armor_contacts:

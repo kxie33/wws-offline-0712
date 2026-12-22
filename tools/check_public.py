@@ -14,6 +14,7 @@ ALLOWED = re.compile(r"""(?x)
   | server/vendor/wg-toolkit-rs/(?:Cargo\.toml|LICENSE|README\.md|wg-toolkit/(?:Cargo\.toml|src/[\w./-]+\.rs))
   | tests/(?:[\w.-]+\.py|fixtures/hakuryu_orders\.json)
   | tools/(?:[\w.-]+\.(?:py|js|md|ps1)|supership_hud/[\w.-]+\.(?:py|as)
+      |trainer_flash/(?:Main\.hx|Main\.py|README\.md|check_hud\.py|finish\.py|lesta/api/ModBase\.hx|panel\.hxml)
       |release/[\w.-]+\.(?:cs|manifest|py|ps1|txt))
 """)
 RULES = {

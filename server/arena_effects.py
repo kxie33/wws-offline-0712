@@ -1,6 +1,8 @@
 """Ocean local game events, shared by the ship and air controllers (Python 2)."""
 import json
 import math
+from arena_balance import ARP_VISUAL_SHIPS, ARP_TRACER_ALIASES, ARP_TORPEDO_FX
+from arena_codec import select
 import random
 from arena_dispersion import ellipse, point as spread_point
 import os
@@ -11,6 +13,36 @@ from ship_extensions import extend
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'arena_battle.json'), 'rb') as f:
     CATALOG = json.load(f)
 extend(CATALOG, 'battle')
+from arena_balance import HIEI_SHELLS, hiei_shell, hiei_plates
+from arena_balance import KONGO
+for _hull in (h for sid in tuple(KONGO)+(3552523984,) for h in CATALOG['armor'][str(sid)].values()):
+    _hull['plates'] = hiei_plates(_hull['plates'])
+for _src, (_dst, _) in HIEI_SHELLS.items():
+    _base = CATALOG['shells'][str(_src)]
+    CATALOG['shells'][str(_dst)] = dict(_base, **hiei_shell(_base))
+    if str(_src) in CATALOG['projectiles']:
+        CATALOG['projectiles'][str(_dst)] = CATALOG['projectiles'][str(_src)]
+
+from arena_balance import TAKAO, STEALTH_TORP, ARP_AMMO, ARP_TORP, ARP_AP, cruiser_shell
+for _sid, _aliases in ARP_AMMO.items():
+    for _src, (_dst, _) in _aliases.items():
+        if _src==ARP_TORP:
+            for _table in ('torpedoDepth','torpedoVisibility','floodProjectiles'):
+                CATALOG[_table][str(_dst)] = CATALOG[_table][str(_src)]
+            if _sid==TAKAO:
+                CATALOG['torpedoVisibility'][str(_dst)] = 1.
+                for _table in ('torpedoDepth','floodProjectiles'):
+                    CATALOG[_table][str(STEALTH_TORP)] = CATALOG[_table][str(_dst)]
+                CATALOG['torpedoVisibility'][str(STEALTH_TORP)] = .8
+            continue
+        _base = CATALOG['shells'][str(_src)]
+        _new = dict(_base, **cruiser_shell(_sid,_src,_base))
+        CATALOG['shells'][str(_dst)] = _new
+        if 'burnProb' in _new:
+            CATALOG['projectiles'][str(_dst)] = _new['burnProb']
+HIEI_AP = frozenset([HIEI_SHELLS[k][0] for k in (4293903056,4258251472)] +
+                    [a[ARP_AP][0] for a in ARP_AMMO.values()])
+
 
 def bind_sections():
     """Bind data to the fitted module. One mesh can serve several ships."""
@@ -55,6 +87,31 @@ def bind_visual_slots():
                 slot['visualSlot'] = visual
 
 bind_visual_slots()
+from copy import deepcopy
+for _table in CATALOG.values():
+    if isinstance(_table, dict) and '3762206512' in _table:
+        _table['3247355696'] = deepcopy(_table['3762206512'])
+    if isinstance(_table, dict) and '4276041424' in _table:
+        _table['3559864016'] = deepcopy(_table['4276041424'])
+        _table['3560912592'] = deepcopy(_table['4276041424'])
+
+from arena_balance import YAMATO_SHELLS, yamato_plates, yamato_shell
+for _hull in (h for sid in ('3560912592','3559864016') for h in CATALOG['armor'][sid].values()):
+    _hull['plates'] = yamato_plates(_hull['plates'])
+for _src, (_dst, _) in YAMATO_SHELLS.items():
+    _base = CATALOG['shells'][str(_src)]
+    CATALOG['shells'][str(_dst)] = dict(_base, **yamato_shell(_base))
+    if _base['ammoType']=='AP':
+        CATALOG['shells'][str(_dst)].update(citadelDelayMetres=3.,bulletDetonator=.005)
+    if str(_src) in CATALOG['projectiles']:
+        CATALOG['projectiles'][str(_dst)] = CATALOG['projectiles'][str(_src)]
+from arena_balance import YAMATO_SECONDARY
+for _src, (_dst, _, _pen, _speed) in YAMATO_SECONDARY.items():
+    _base = CATALOG['shells'][str(_src)]
+    CATALOG['shells'][str(_dst)] = dict(_base,alphaPiercingHE=_pen,bulletSpeed=_speed or _base['bulletSpeed'])
+    if str(_src) in CATALOG['projectiles']:
+        CATALOG['projectiles'][str(_dst)] = CATALOG['projectiles'][str(_src)]
+HIEI_AP = HIEI_AP.union([YAMATO_SHELLS[4277125840][0]])
 
 PLAYER, BOT = 1001, 2001
 # CollisionMath in client 1219756. Only shot stops reserve two low flag bits.
@@ -222,6 +279,38 @@ def minimap(driver):
     return dict(vehicleID=driver.identity, packedData=packed)
 
 
+def shot_decal(plate, shell):
+    # Client ShotDecal.packPosDirSize: hull-local XYZ, yaw, pitch, size.
+    # DataPacker puts the first field in the least significant bits.
+    if not plate.get('local') or not plate.get('axis'):
+        return None
+    x,y,z = plate['local']
+    # Face the projector out of the struck surface, independent of mesh
+    # winding. Keep the incoming axis unchanged for damage resolution.
+    axis = plate['axis']
+    normal = plate.get('decalNormal',axis)
+    sign = -1. if sum(a*b for a,b in zip(axis,normal))>=0. else 1.
+    dx,dy,dz = (sign*v for v in normal)
+    size = min(.48,max(.09,shell.get('bulletDiametr',.2)*.85))
+    pi = math.pi+1.e-5
+    fields = ((x,-5.,5.,10),(y,-1.,4.,8),(z,-20.,20.,14),
+              (math.atan2(dx,dz),-pi,pi,12),
+              (math.atan2(dy,math.hypot(dx,dz)),-pi/2,pi/2,12),(size,0.,1.,8))
+    data = shift_bits = 0
+    for value,low,high,bits in fields:
+        if not low<=value<=high:
+            return None
+        data |= int(round((value-low)/(high-low)*((1<<bits)-1))) << shift_bits
+        shift_bits += bits
+    return data
+
+
+def gun_spread_factor(owner, guns):
+    if owner.identity==PLAYER:
+        return 1.
+    return .85 * (1.08*.92 if 7<=guns.get('shipTier',0)<=11 else 1.)
+
+
 def packets(w, shots=(), trails=(), stops=(), effects=()):
     # Keep each Variable8 receiveShotPack below 255 bytes, even for the
     # largest salvo. Multiple packets may be returned in a single tick.
@@ -299,10 +388,13 @@ class Effects(object):
         resistance = shell_air_resistance(ammunition) if ammunition else 0.
         mods = modifiers or {}
         spread = guns.get('radiusFactor',1.)*target_shift
+        spread *= gun_spread_factor(owner,guns)
         maximum = guns['distance']
         if secondary is None:
+            spread *= getattr(self,'trainer_spread',1.) if owner.identity==PLAYER else 1.
             spread *= self.main_dispersion.get(owner.identity,PLAYER_MAIN_DISPERSION)
             spread *= mods.get('GMIdealRadius',1.)
+            spread *= guns.get('ammoSpread',{}).get(guns['ammoTypes'][ammo],1.)
             maximum = mods.get('effectiveRange',maximum*mods.get('GMMaxDist',1.))
             if 'GMMaxDistAbsoluteCap' in mods:
                 maximum = min(maximum,mods['GMMaxDistAbsoluteCap']/BALLISTIC_METRES_PER_UNIT)
@@ -330,7 +422,13 @@ class Effects(object):
                     pos = shift(start,owner.yaw,along,across,1.3)
                 else:
                     pos = shift(start, owner.yaw, 3. - 2. * mount, .25 * (barrel - 1), 1.3)
-                across,vertical = spread_point(self.dispersion_rng,radii,profile,guns.get('sigmaFactor',1.))
+                sigma=guns.get('sigmaFactor',1.)
+                if owner.identity!=PLAYER and 7<=guns.get('shipTier',0)<=11:
+                    sigma*=1.10
+                across,vertical = spread_point(self.dispersion_rng,radii,profile,sigma)
+                if guns['ammoTypes'][ammo]=='AP':
+                    across *= guns.get('apHorizontalFactor',1.)
+                    vertical *= guns.get('apVerticalFactor',1.)
                 point = shift(aim,yaw,vertical*projection,across,aim[1]) if spread else aim
                 heading = direction(pos, point)
                 path = max(.5,distance(pos,point))
@@ -362,7 +460,10 @@ class Effects(object):
                 # The stock camera excludes negative salvo IDs from both
                 # Z cycling and automatic tracking. shotID still owns the
                 # individual tracer and its normal impact effect.
-                shots.append(dict(paramsID=item, pos=pos, dir=vector, tarPos=point, ownerID=owner.identity,
+                visual = item
+                if item in ARP_TRACER_ALIASES and getattr(getattr(owner,'collider',None),'ship_id',None) in ARP_VISUAL_SHIPS:
+                    visual = ARP_TRACER_ALIASES[item][0]
+                shots.append(dict(paramsID=visual, pos=pos, dir=vector, tarPos=point, ownerID=owner.identity,
                                   salvoID=self.volley if secondary is None else -1, shotID=key,
                                   gunBarrelID=(mount if secondary is None else secondary | 128) | (barrel << 5),
                                   serverTimeLeft=native_time_left(delay), shooterHeight=pos[1], hitDistance=path))
@@ -380,6 +481,10 @@ class Effects(object):
         def position(fraction):
             return flight.at(length*fraction)
 
+        # Keep the cheap coast grid as a broad phase. Recheck possible
+        # landfalls against the native client surface, only for shells.
+        fine = getattr(self.terrain,'shell_heights',None)
+        height = fine.height if fine else self.terrain.height
         previous = start
         for step in xrange(1,count+1):
             fraction = step/float(count)
@@ -389,22 +494,23 @@ class Effects(object):
                 # crossing on the rendered curve, then put the effect on
                 # the interpolated terrain rather than below a steep slope.
                 left = (step-1)/float(count)
-                probes = max(1,int(math.ceil(4.*length/(count*self.terrain.step))))
+                spacing = .19 if fine else self.terrain.step*.25
+                probes = max(1,int(math.ceil(length/(count*spacing))))
                 for i in xrange(1,probes+1):
                     right = (step-1+i/float(probes))/count
                     x,y,z = position(right)
-                    if self.terrain.height(x,z)<max(0.,y):
+                    if height(x,z)<max(0.,y):
                         left = right
                         continue
                     for _ in xrange(12):
                         mid = (left+right)*.5
                         x,y,z = position(mid)
-                        if self.terrain.height(x,z)>=max(0.,y):
+                        if height(x,z)>=max(0.,y):
                             right = mid
                         else:
                             left = mid
                     x,_,z = position(right)
-                    return right,(x,self.terrain.height(x,z),z)
+                    return right,(x,height(x,z),z)
             previous=sample
         return None
 
@@ -452,6 +558,18 @@ class Effects(object):
             self._add(owner, BOMB, power, 5.5, point, now + .01 + delay + i*interval, 'air',
                       item=item,origin=origin,land=land)
 
+    def _trace_main(self,event,now,kind,point,target=None,damage=0,result=None):
+        if not getattr(self,'trace_match',None) or event['owner']!=PLAYER or event['kind']!=MAIN:
+            return
+        import sys
+        result=result or {}
+        line=dict(match=self.trace_match,t=round(now,3),shot=event.get('shot'),
+                  salvo=event.get('salvoID'),ammo=event.get('item'),source=event['source'],
+                  fired=event.get('born'),origin=event.get('origin'),stop=point,
+                  kind=kind,target=target,damage=damage,near=event.get('near'),
+                  localEntry=result.get('entry'),plate=result.get('plate'),angle=result.get('angle'),material=result.get('material'))
+        sys.stdout.write('ocean shell '+json.dumps(line,separators=(',',':'))+'\n')
+
     def _shell_contact(self,event,now,other,segment):
         if not segment:
             return None
@@ -468,7 +586,10 @@ class Effects(object):
         # Project the swept bounding circle onto the trajectory. It can
         # discard distant candidates, never award damage or a ribbon.
         x,z = position[0]-flight.origin[0],position[2]-flight.origin[2]
-        margin = radius+distance(start,position)
+        ammo = event.get('boosted') or CATALOG['shells'].get(str(event.get('item')))
+        rim = (ammo.get('bulletDiametr',0.)*.5/BALLISTIC_METRES_PER_UNIT
+               if ammo and event.get('kind')==MAIN else 0.)
+        margin = radius+distance(start,position)+rim
         # Very short visual paths have a minimum timing distance of 0.5,
         # so their horizontal direction is not necessarily a unit vector.
         if flight.length>.5:
@@ -489,11 +610,34 @@ class Effects(object):
                 return position,other.yaw
             f = min(1.,max(0.,(born+seconds-previous)/(now-previous)))
             return tuple(a+(b-a)*f for a,b in zip(start,position)),yaw+turn*f
-        ammo = event.get('boosted') or CATALOG['shells'].get(str(event.get('item')))
         if self.armored and not ammo:
             return None
         interior = self.armored and ammo['ammoType']=='AP'
+        if interior and event.get('item') in HIEI_AP:
+            interior = 'hiei'
+        if getattr(self,'trace_match',None) and event['owner']==PLAYER and event['kind']==MAIN:
+            along=min(hi,max(lo,x*flight.dx+z*flight.dz))
+            pt=flight.at(along)
+            centre,heading=pose(flight.seconds(along))
+            gap=distance(pt,centre)
+            if 'near' not in event or gap<event['near']['gap']:
+                event['near']=dict(id=other.identity,gap=gap,point=pt,centre=centre,yaw=heading)
         entry = armor.flight_contact(flight,lo,hi,pose,interior)
+        if entry is None and rim>0.:
+            # Probe only the projectile rim. Keep the original time interval,
+            # moving plate geometry and normal armor resolution.
+            for lateral,vertical in ((rim,0.),(-rim,0.),(0.,rim),(0.,-rim)):
+                offset = (flight.dz*lateral,vertical,-flight.dx*lateral)
+                def shifted(seconds):
+                    centre,heading = pose(seconds)
+                    return tuple(p-d for p,d in zip(centre,offset)),heading
+                hit = armor.flight_contact(flight,lo,hi,shifted,interior)
+                if hit and (entry is None or hit[0]<entry[0]):
+                    face = hit[1][0]
+                    point = tuple(p+d for p,d in zip(face['point'],offset))
+                    if point[1]>=0.:
+                        face['point'] = point
+                        entry = hit
         if entry is None:
             return None
         travel,crossings = entry
@@ -512,6 +656,9 @@ class Effects(object):
         result = shell_result(ammunition,crossings,speed,(event['shot']*.61803398875)%1.,
                               bomb=event['kind']==BOMB,sections=other.armor.sections,
                               factor=self.damage_factors.get(event['owner'],1.))
+        if event['kind'] in (MAIN,SECONDARY):
+            result['moduleShell'] = ammunition
+            result['decal'] = shot_decal(plate,ammunition)
         result.update(owner=event['owner'],target=other.identity,item=event['item'],
                       speed=speed,source=event['source'],weapon=event['kind'])
         return plate['point'],result['kind']!='miss',result['damage'],result
@@ -610,6 +757,8 @@ class Effects(object):
         self.armor_contacts = []
         self.recovery = {}
         self.hit_order = {}
+        arp = set(a.identity for a in actors
+                  if getattr(getattr(a,'collider',None),'ship_id',None) in ARP_VISUAL_SHIPS)
         waiting, trails, stops, effects, landed = [], [], [], [], []
         bounds = {}
         for event in self.pending:
@@ -694,8 +843,14 @@ class Effects(object):
                 elif 'vector' in event:
                     vx,_,vz = event['vector']
                     when = event['born']+travel/max(1.e-9,math.hypot(vx,vz))
+                if event['kind']==MAIN and event['owner']==PLAYER:
+                    event['impact_point']=point
                 landed.append((when,identity,event,power,result))
                 material = HIT_ENTITY
+                if event['kind']==TORPEDO and (identity in arp or event['owner'] in arp):
+                    # One cosmetic explosion, even if both participants are ARP.
+                    effects.append(dict(pos=(point[0],max(0.,point[1]),point[2]),
+                                        paramsID=ARP_TORPEDO_FX,hitType=HIT_WATER))
             elif contacts:
                 # An unarmed contact stops quietly, even on a route to land.
                 material = NO_HIT
@@ -708,6 +863,9 @@ class Effects(object):
                 material = NO_HIT
             else:
                 material = HIT_WATER
+            if not inside and event['kind']==MAIN:
+                self._trace_main(event,now,'ground' if material==HIT_GROUND else
+                                 'water' if material==HIT_WATER else 'range',point)
             if event['graphic'] and event.get('published',True):
                 stops.append(dict(pos=point, ownerID=event['owner'], shotID=event['shot'],
                                   hitType=material << 2))
@@ -716,7 +874,12 @@ class Effects(object):
         self.pending = waiting
         self._poses = dict((a.identity,(now,tuple(a.position),a.yaw)) for a in actors)
         hits = self._settle_contacts(landed,many,health)
-        return packets(self.w, trails=trails, stops=stops, effects=effects), hits
+        decals = []
+        for contact in self.armor_contacts:
+            if contact.get('decal') is not None:
+                decals.extend([select(contact['target']),self.w.method('Vehicle','onShotDecal',
+                               [contact['decal']]),select()])
+        return packets(self.w, trails=trails, stops=stops, effects=effects)+decals, hits
 
     def _settle_contacts(self,landed,many,health):
         """Order actual arrivals within this frame, before spending location HP.
@@ -728,8 +891,9 @@ class Effects(object):
         hits = {}
         available = dict(health) if health is not None else None
         landed.sort(key=lambda row:row[0])
-        for index,(_,identity,event,power,result) in enumerate(landed):
+        for index,(impact_time,identity,event,power,result) in enumerate(landed):
             if available is not None and available[identity]<=0:
+                self._trace_main(event,impact_time,'already_sunk',event.get('impact_point'),identity)
                 continue
             owner,kind,source = event['owner'],event['kind'],event['source']
             batch = owner,identity,kind,source
@@ -738,8 +902,11 @@ class Effects(object):
             if available is not None:
                 power = min(available[identity],power)
                 available[identity] -= power
+            if not result and kind==MAIN:
+                self._trace_main(event,impact_time,'hit',event.get('impact_point'),identity,power)
             if result:
                 result['damage'] = power
+                self._trace_main(event,impact_time,result['kind'],event.get('impact_point'),identity,power,result)
                 if power and 'heal' in result:
                     points,budget = self.recovery.get(batch,(0,0.))
                     self.recovery[batch] = points+power,budget+power*result['heal']

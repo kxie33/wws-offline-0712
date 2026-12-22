@@ -28,6 +28,35 @@ class ObjectiveTests(unittest.TestCase):
     def inside(self,goal,point):
         return math.hypot(goal[0]-point['position'][0],goal[2]-point['position'][1])<point['radius']
 
+    def test_score_only_base_transfers_income_without_finishing(self):
+        o = Objectives(STANDARD,score_only=True)
+        self.ships[0][0].sail(o.snapshot()['zones'][1])
+        o.tick(180.,self.roster)
+        self.assertEqual(o.zones[1].owner,0)
+        self.assertEqual(o.scores,[360,300])
+        self.assertIsNone(o.outcome)
+        o.tick(186.,self.roster)
+        self.assertEqual(o.scores,[364,300])
+
+    def test_score_only_zero_does_not_end_but_target_time_and_elimination_do(self):
+        for mode in (STANDARD,DOMINATION,ARMS_RACE):
+            o = Objectives(mode,score_only=True)
+            o.scores = [500,0]
+            o.tick(.1,self.roster)
+            self.assertIsNone(o.outcome)
+            o.scores[0]=1000
+            o.tick(.2,self.roster)
+            self.assertEqual((o.outcome,o.reason),('win','score'))
+        o=Objectives(DOMINATION,duration=5.,score_only=True)
+        o.scores=[0,60]
+        o.tick(5.,self.roster)
+        self.assertEqual((o.outcome,o.reason),('loss','time'))
+        o=Objectives(STANDARD,score_only=True)
+        for ship in self.ships[1]:
+            ship.hp=0
+        o.tick(.5,self.roster)
+        self.assertEqual((o.outcome,o.reason),('win','elimination'))
+
     def test_standard_blocks_enemy_income_then_wins_by_base_capture(self):
         objectives = Objectives(STANDARD)
         objectives.tick(6.,self.roster)
@@ -144,6 +173,16 @@ class ObjectiveTests(unittest.TestCase):
         self.assertEqual(objectives.player_stats(ally.identity)['cp_capture_points'],1)
         self.assertEqual(objectives.player_stats(ally.identity)['team_captured_points'],100)
         self.assertEqual(objectives.player_stats(self.ships[0][2].identity)['team_captured_points'],100)
+
+    def test_score_only_standard_sends_both_teams_forward(self):
+        objectives = Objectives(STANDARD,score_only=True)
+        zones = objectives.snapshot()['zones']
+        for side in (0,1):
+            self.ships[1-side][0].sail(zones[side])
+        objectives.tick(.25,self.roster)
+        for side in (0,1):
+            for bot in self.ships[side][1:]:
+                self.assertTrue(self.inside(objectives.npc_goal(bot),zones[1-side]))
 
     def test_bots_attack_and_defend_standard_bases_using_separate_stations(self):
         objectives = Objectives(STANDARD)

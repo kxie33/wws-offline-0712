@@ -18,6 +18,38 @@ def _at(a,b,fraction):
     return tuple(x+(y-x)*fraction for x,y in zip(a,b))
 
 
+class ShellHeights(object):
+    """Decode only those native tiles reached by a possible shell impact."""
+    def __init__(self,path):
+        with open(path,'rb') as stream:
+            self.tiles = json.load(stream)
+        self.loaded = {}
+
+    def height(self,x,z):
+        tx,tz = int(math.floor(x/100.)),int(math.floor(z/100.))
+        key = tx,tz
+        if key not in self.loaded:
+            entry = self.tiles.get('%d,%d'%key)
+            if not entry:
+                return -2.
+            cells,encoded = entry
+            grid = array('h')
+            grid.fromstring(zlib.decompress(base64.b64decode(encoded)))
+            if sys.byteorder!='little':
+                grid.byteswap()
+            if len(grid)!=(cells+1)**2:
+                raise ValueError('Incorrect shell height tile')
+            self.loaded[key] = cells,grid
+        cells,grid = self.loaded[key]
+        u,v = (x-tx*100.)*cells/100.,(z-tz*100.)*cells/100.
+        i,j = min(int(u),cells-1),min(int(v),cells-1)
+        s,t = u-i,v-j
+        a = j*(cells+1)+i
+        b = a+cells+1
+        return ((grid[a]*(1.-s)+grid[a+1]*s)*(1.-t)+
+                (grid[b]*(1.-s)+grid[b+1]*s)*t)*.01
+
+
 class Terrain(object):
     def __init__(self,bounds,shape,step,grid):
         self.bounds = tuple(bounds)
@@ -303,5 +335,9 @@ def for_map(map_name):
     if map_name not in _MAPS:
         return None
     if not isinstance(_MAPS[map_name],Terrain):
-        _MAPS[map_name] = Terrain.from_catalog(_MAPS[map_name])
+        terrain = Terrain.from_catalog(_MAPS[map_name])
+        path = os.path.join(os.path.dirname(CATALOG_PATH),'shell_heights',map_name.split('/')[-1]+'.json')
+        if os.path.isfile(path):
+            terrain.shell_heights = ShellHeights(path)
+        _MAPS[map_name] = terrain
     return _MAPS[map_name]

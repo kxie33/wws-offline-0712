@@ -1,6 +1,7 @@
 """Commander effects in the 1219756 battle, including combined and negative cases."""
 import copy
 import unittest
+import arena_balance
 
 from test_arena_duel import (ArenaCodec, AirWing, SHIMAKAZE, MIDWAY, MUSASHI, PLAYER, BOT,
                              SHIPS, native_ship, opponent, cell, _unfitted)
@@ -51,21 +52,21 @@ class CommanderTests(unittest.TestCase):
         boosted = equipped(SHIMAKAZE,[28,3,25,1,9,4,24])
         self.assertEqual(normal,saved)
         self.assertEqual(equipped(SHIMAKAZE),saved)
-        self.assertEqual(boosted['hp']-normal['hp'],3500)
-        self.assertEqual(boosted['guns']['distance'],normal['guns']['distance']*1.2)
-        self.assertAlmostEqual(boosted['guns']['mainSlots'][0][3]-normal['guns']['mainSlots'][0][3],2.5)
-        self.assertAlmostEqual(boosted['guns']['reloadFactor'],.9)
-        self.assertAlmostEqual(boosted['aa'][0]['strength'],normal['aa'][0]['strength']*1.2)
-        self.assertAlmostEqual(boosted['aa'][0]['range'],normal['aa'][0]['range']*1.2)
-        self.assertAlmostEqual(boosted['tubes']['ammo'][0][1],normal['tubes']['ammo'][0][1]+5.)
-        self.assertAlmostEqual(boosted['tubes']['ammo'][0][2],normal['tubes']['ammo'][0][2]*.8)
+        self.assertEqual(boosted['hp']-normal['hp'],5250)
+        self.assertEqual(boosted['guns']['distance'],normal['guns']['distance']*1.3)
+        self.assertAlmostEqual(boosted['guns']['mainSlots'][0][3]-normal['guns']['mainSlots'][0][3],3.75)
+        self.assertAlmostEqual(boosted['guns']['reloadFactor'],.85)
+        self.assertAlmostEqual(boosted['aa'][0]['strength'],normal['aa'][0]['strength']*1.3)
+        self.assertAlmostEqual(boosted['aa'][0]['range'],normal['aa'][0]['range']*1.3)
+        self.assertAlmostEqual(boosted['tubes']['ammo'][0][1],normal['tubes']['ammo'][0][1]+8.)
+        self.assertAlmostEqual(boosted['tubes']['ammo'][0][2],normal['tubes']['ammo'][0][2]*1.2)
 
     def test_retraining_only_scales_enabled_skills(self):
         ship = equipped(SHIMAKAZE,[28,3,25,14,23,4],True)
         self.assertEqual(set(ship['skills']),{3,25,4})
-        self.assertAlmostEqual(ship['skills'][3]['bigGunBonus'],.35)
-        self.assertAlmostEqual(ship['tubes']['reloadFactor'],.95)
-        self.assertEqual(ship['hp'],17900+1750)
+        self.assertAlmostEqual(ship['skills'][3]['bigGunBonus'],.525)
+        self.assertAlmostEqual(ship['tubes']['reloadFactor'],.875)
+        self.assertEqual(ship['hp'],17900+2625)
         self.assertEqual(ship['crewModifiers']['effectiveness'],.5)
         # A premium ship accepts a commander in retraining.
         self.assertIn(28,equipped(MUSASHI,[28],True)['skills'])
@@ -76,13 +77,13 @@ class CommanderTests(unittest.TestCase):
             self.assertNotIn(28,ship['skills'])
             self.assertEqual(ship['crewModifiers']['learnedSkills'],
                              sum(1<<(s-1) for s in (28,3,8,33)))
-            self.assertAlmostEqual(ship['guns']['heFactor'],1.15)
-            for size,pct in (('Big',-.015),('Small',-.005)):
-                self.assertAlmostEqual(ship['skills'][33]['thresholdPenetrationCoefficient'+size],1.15)
+            self.assertAlmostEqual(ship['guns']['heFactor'],1.225)
+            for size,pct in (('Big',-.0075),('Small',-.0025)):
+                self.assertAlmostEqual(ship['skills'][33]['thresholdPenetrationCoefficient'+size],1.225)
                 self.assertAlmostEqual(ship['skills'][33]['chanceToSetOnFireBonus'+size],pct)
 
     def test_concealment_matches_the_assigned_ship_class_in_both_channels(self):
-        for sid,factor in ((SHIMAKAZE,.90),(HINDENBURG,.88),(FUSO,.86),(MIDWAY,.84)):
+        for sid,factor in ((SHIMAKAZE,.85),(HINDENBURG,.82),(FUSO,.79),(MIDWAY,.76)):
             ordinary=equipped(sid,[28,13,25])
             for training,ratio in ((False,factor),(True,(1.+factor)*.5)):
                 skill=equipped(sid,[28,13,25,12],training)
@@ -95,12 +96,12 @@ class CommanderTests(unittest.TestCase):
             for skill,row in changes.items():
                 for field,value in row.items():
                     if field not in ('isEpic','turnOffOnRetraining'):
-                        self.assertEqual(chosen[int(skill)][field],value)
-        self.assertEqual(equipped(SHIMAKAZE,[28,13])['skills'][13]['reloadCoefficient'],.95)
+                        self.assertEqual(chosen[int(skill)][field],arena_balance.skill(field,value))
+        self.assertAlmostEqual(equipped(SHIMAKAZE,[28,13])['skills'][13]['reloadCoefficient'],.925)
 
     def test_opening_launcher_deadline_matches_native_reload_then_samples_hp_again(self):
         for sid in (SHIMAKAZE,4179507152):
-            for skills,scale in (([],1.),([28,23,4],.9)):
+            for skills,scale in (([],1.),([28,23,4],.75)):
                 d = fleet(sid,skills)
                 d.start_batteries()
                 wait = d.tubes['delay']*scale
@@ -112,7 +113,7 @@ class CommanderTests(unittest.TestCase):
                 self.assertEqual(d.shots['ship'],0)
                 d.clock = wait
                 self.assertTrue(d.handle(40,cell('IB',1,1)))
-                self.assertAlmostEqual(d.tube_ready[0]-d.clock,wait*(.9 if skills else 1.))
+                self.assertAlmostEqual(d.tube_ready[0]-d.clock,wait*(.85 if skills else 1.))
                 self.assertEqual(d.tube_ready[1],wait)
                 self.assertFalse(d.handle(40,cell('IB',1,1)))
 
@@ -122,18 +123,18 @@ class CommanderTests(unittest.TestCase):
         d.clock = 1.
         d.gun_ready[0] = 0.
         d.handle(32,cell('I',1))
-        self.assertAlmostEqual(d.gun_ready[0]-d.clock,5.166)
+        self.assertAlmostEqual(d.gun_ready[0]-d.clock,4.879)
         d.clock = max(d.gun_ready)
         d.hp = d.full//2
         d.handle(32,cell('I',0))
-        self.assertAlmostEqual(d.gun_ready[0]-d.clock,5.166*.5*.9)
+        self.assertAlmostEqual(d.gun_ready[0]-d.clock,4.879*.25*.85)
         self.assertEqual(d.reload_modifiers(1.),[d.w.method('Vehicle',name,[1.])
                          for name in ('setModifierCoefArtilleryReload','setModifierCoefTorpedoesReload')])
 
     def test_vision_concealment_and_hydro(self):
         ship = equipped(SHIMAKAZE,[28,3,7,12])
         for attr in ('ship','plane'):
-            self.assertAlmostEqual(ship['visibility'][attr],equipped(SHIMAKAZE)['visibility'][attr]*.9)
+            self.assertAlmostEqual(ship['visibility'][attr],equipped(SHIMAKAZE)['visibility'][attr]*.85)
         for active in (False,True):
             d = fleet(HINDENBURG,[28,3,7] if active else [])
             reach = CATALOG['torpedoVisibility'][str(TORP)]*33.3333
@@ -143,21 +144,21 @@ class CommanderTests(unittest.TestCase):
             base = equipped(HINDENBURG)['consumables'][SONAR]
             self.assertAlmostEqual(d.consumables.ship_search_range(SONAR),base['distShip'])
             self.assertAlmostEqual(d.consumables.ship_search_range(SONAR,'distTorpedo'),
-                                   base['distTorpedo']*(1.25 if active else 1.))
+                                   base['distTorpedo']*(1.375 if active else 1.))
 
     def test_crash_crew_cooldowns_smoke_and_charges(self):
         d = fleet(SHIMAKAZE,[28,5,13,30,17])
         cons = d.consumables
         self.assertEqual(cons.charges[CONTROL],-1)
-        self.assertEqual(cons.charges[SMOKE],3)
+        self.assertEqual(cons.charges[SMOKE],4)
         self.assertTrue(d.handle(21,cell('B',SMOKE)))
         self.assertFalse(d.handle(21,cell('B',SMOKE)))
-        self.assertEqual(cons.charges[SMOKE],2)
-        self.assertAlmostEqual(cons.ready[SMOKE]-cons.ends[SMOKE],240*.95)
+        self.assertEqual(cons.charges[SMOKE],3)
+        self.assertAlmostEqual(cons.ready[SMOKE]-cons.ends[SMOKE],240*.925)
         d.tick(1.)
-        self.assertAlmostEqual(d.smoke.puffs[0].radius,18.)
+        self.assertAlmostEqual(d.smoke.puffs[0].radius,19.5)
         self.assertTrue(cons.use(CONTROL,needs_damage=False))
-        self.assertAlmostEqual(cons.ready[CONTROL]-cons.ends[CONTROL],60*.9*.95)
+        self.assertAlmostEqual(cons.ready[CONTROL]-cons.ends[CONTROL],60*.85*.925)
         self.assertEqual(cons.charges[CONTROL],-1)
 
     def test_engine_rudder_and_prevention_require_confirmed_damage(self):
@@ -177,10 +178,10 @@ class CommanderTests(unittest.TestCase):
                     m.contact(d.w,0.,hit)
                     if key in m.until:
                         break
-                self.assertAlmostEqual(m.until[key],part['time']*(.85 if skills else 1.))
+                self.assertAlmostEqual(m.until[key],part['time']*(.775 if skills else 1.))
                 count.append(n)
             results.append(count)
-            self.assertEqual(d.player.rudder_factor,.5 if skills else 0.)
+            self.assertEqual(d.player.rudder_factor,1./1.5 if skills else 0.)
             self.assertEqual(d.player.power_factor>0.,bool(skills))
             self.assertTrue(d.handle(21,cell('B',CONTROL)))
             self.assertFalse(m.until)
@@ -193,9 +194,9 @@ class CommanderTests(unittest.TestCase):
             f = d.fleet.ships[PLAYER].fire
             for i in range(150):
                 f.impact(BOT,HE)
-            self.assertEqual(f.until,[25.5,25.5,0.,25.5] if skills else [30.]*4)
+            self.assertEqual([round(t,2) for t in f.until],[23.25,23.25,0.,23.25] if skills else [30.]*4)
             self.assertTrue(f.impact(BOT,TORP))
-            self.assertAlmostEqual(f.flood_until,76.5 if skills else 90.)
+            self.assertAlmostEqual(f.flood_until,69.75 if skills else 90.)
             self.assertTrue(d.handle(21,cell('B',CONTROL)))
             self.assertFalse(f.has_damage_over_time())
 
@@ -204,18 +205,18 @@ class CommanderTests(unittest.TestCase):
         e = d.effects
         item = str(HE)
         before = copy.deepcopy(CATALOG['shells'][item])
-        self.assertAlmostEqual(fire_probability(d.skills,HE,CATALOG),.10)
+        self.assertAlmostEqual(fire_probability(d.skills,HE,CATALOG),.125)
         self.assertEqual(fire_probability(d.skills,TORP,CATALOG),0.)
         idx = d.guns['ammoTypes'].index('HE')
         d.fire_group([0],d.bot.position,d.guns,idx,{})
-        self.assertAlmostEqual(e.pending[0]['boosted']['alphaPiercingHE'],before['alphaPiercingHE']*1.3)
+        self.assertAlmostEqual(e.pending[0]['boosted']['alphaPiercingHE'],before['alphaPiercingHE']*1.45)
         self.assertEqual(CATALOG['shells'][item],before)
         big = equipped(HINDENBURG,[28,3,8,33])
         item = str(big['guns']['ammo'][big['guns']['ammoTypes'].index('HE')][0])
-        self.assertAlmostEqual(fire_probability(big['skills'],item,CATALOG),CATALOG['projectiles'][item]-.01)
+        self.assertAlmostEqual(fire_probability(big['skills'],item,CATALOG),CATALOG['projectiles'][item]+.025)
 
     def test_manual_secondary_needs_designation_at_both_tier_bands(self):
-        for sid,factor in ((FUSO,.85),(MUSASHI,.4)):
+        for sid,factor in ((FUSO,.775),(MUSASHI,.1)):
             d = fleet(sid,[28,3,25,26])
             x,y,z = d.player.position
             d.bot.position = (x+90.,0.,z)
@@ -237,8 +238,8 @@ class CommanderTests(unittest.TestCase):
         self.assertTrue(any(a['manual']>1. for a in zone))
         self.assertTrue(any(a['manual']==1. for a in zone))
         for old,new in zip(equipped(MUSASHI)['aa'],zone):
-            self.assertAlmostEqual(new['strength'],old['strength']*1.2)
-            self.assertTrue(1.<=new['manual']<=2.)
+            self.assertAlmostEqual(new['strength'],old['strength']*1.3)
+            self.assertTrue(1.<=new['manual']<=2.5)
 
     def test_sensors_publish_only_changes_and_ignore_carrier_direction(self):
         d = fleet(SHIMAKAZE,[28,19,3,25,34])
@@ -261,7 +262,7 @@ class CommanderTests(unittest.TestCase):
         slots = d.air.catapults
         self.assertEqual(len(slots),2)
         base = fleet(MUSASHI).air.catapults[0]
-        self.assertAlmostEqual(slots[0].group['params']['move'],base.group['params']['move']*.8)
+        self.assertAlmostEqual(slots[0].group['params']['move'],base.group['params']['move']*.9)
         self.assertNotEqual(slots[0].group['plane_id'],slots[1].group['plane_id'])
         charges = d.consumables.charges[SCOUT]
         self.assertTrue(d.handle(21,cell('B',SCOUT)))
@@ -279,11 +280,11 @@ class CommanderTests(unittest.TestCase):
             torp = g['kind']=='Bomber'
             self.assertEqual(g['count'],base['count']+(0 if torp else 1))
             p,q = g['params'],base['params']
-            self.assertAlmostEqual(p['service'],q['service']*(.72 if torp else .9))
-            self.assertAlmostEqual(p['vitality'],q['vitality']*1.05)
+            self.assertAlmostEqual(p['service'],q['service']*(.5525 if torp else .85))
+            self.assertAlmostEqual(p['vitality'],q['vitality']*1.075)
             if torp:
-                self.assertAlmostEqual(p['range'],q['range']*.8)
-                self.assertAlmostEqual(p['speed'],q['speed']+5.)
+                self.assertAlmostEqual(p['range'],q['range']*1.2)
+                self.assertAlmostEqual(p['speed'],q['speed']+8.)
         self.assertEqual(fleet(MIDWAY).air.groups,stock.groups)
 
     def test_burning_deck_rescales_remaining_service_once(self):
@@ -296,31 +297,31 @@ class CommanderTests(unittest.TestCase):
             ac.deck_fire(True)
             ac.deck_fire(True)
             self.assertEqual(ac.deck_closed,not skills)
-            self.assertEqual(group['ready_at'],55. if skills else 30.)
+            self.assertEqual(group['ready_at'],42.5 if skills else 30.)
             ac.clock = 15.
             ac.deck_fire(False)
-            self.assertEqual(group['ready_at'],35. if skills else 30.)
+            self.assertEqual(group['ready_at'],15.+27.5/1.5 if skills else 30.)
 
     def test_dogfight_and_passive_credits_are_applied_per_attacker(self):
         stock = fleet(MIDWAY).air
         ac = fleet(MIDWAY,[11,16]).air
         fighter,torp,dive = ac.groups[::2]
-        self.assertAlmostEqual(fighter['ammo'],stock.groups[0]['ammo']*1.1)
-        self.assertAlmostEqual(fighter_factor(fighter,dive),1.1)
+        self.assertAlmostEqual(fighter['ammo'],stock.groups[0]['ammo']*1.15)
+        self.assertAlmostEqual(fighter_factor(fighter,dive),1.15)
         self.assertEqual(fighter_factor(fighter,torp),1.)
         _return_fire(torp,fighter,.5)
         _return_fire(stock.groups[2],stock.groups[0],.5)
-        self.assertAlmostEqual(fighter['passive_credit'],stock.groups[0]['passive_credit']*1.1)
+        self.assertAlmostEqual(fighter['passive_credit'],stock.groups[0]['passive_credit']*1.15)
         self.assertEqual(_return_fire(fighter,dive,10.),0)
 
     def test_return_bonus_stops_after_landing(self):
         ac = fleet(MIDWAY,[10,32]).air
         for g in ac.groups:
             g.update(state=FLY,route=[])
-            self.assertAlmostEqual(vitality_factor(g),1.05)
+            self.assertAlmostEqual(vitality_factor(g),1.075)
             g['route'].append(dict(id=LAND))
             strike = g['kind']!='Fighter'
             self.assertEqual(returning(g),strike)
-            self.assertAlmostEqual(vitality_factor(g),1.05*(1.75 if strike else 1.))
+            self.assertAlmostEqual(vitality_factor(g),1.075*(2.125 if strike else 1.))
             g.update(state=READY,route=[])
-            self.assertAlmostEqual(vitality_factor(g),1.05)
+            self.assertAlmostEqual(vitality_factor(g),1.075)

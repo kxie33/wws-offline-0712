@@ -8,7 +8,75 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'ship
     SHIPS = {int(k): v for k, v in json.load(f).items()}
 SHIPS.update((int(sid), ship) for sid, ship in PACKAGE.get('port', {}).items())
 
+import copy
+SIEGFRIED_E = 3247355696
+if SIEGFRIED_E in SHIPS:
+    raise ValueError('Event cruiser ID collision')
+SHIPS[SIEGFRIED_E] = copy.deepcopy(SHIPS[3762206512])
+SHIPS[SIEGFRIED_E].update(name='PGSC999_Siegfried_E',index='PGSC999',level=11,
+                          group='special',costGold=1,costCR=0,costXP=0)
+ARP_YAMATO = 3560912592
+if ARP_YAMATO in SHIPS:
+    raise ValueError('ARP Yamato already registered')
+SHIPS[ARP_YAMATO] = copy.deepcopy(SHIPS[4276041424])
+SHIPS[ARP_YAMATO].update(name='PJSB700_ARP_Yamato', index='PJSB700', group='special',
+                        costGold=0, costCR=0, costXP=0, permoflages=[4168642480])
+
 SUPERSHIPS = {int(sid): row for sid, row in PACKAGE.get('superShips', {}).items()}
+HIEI = 3552523984
+from arena_balance import KLEIN_ID as HIEI_SHIELD
+from arena_balance import NANO, NANO_PREMIUM, HIEI_RADAR
+from arena_balance import REBUILD, REBUILD_PREMIUM
+SHIPS[HIEI]['abilities'][1] = [REBUILD, REBUILD_PREMIUM]
+SHIPS[HIEI]['level'] = 8
+from arena_balance import MAYA, MAYA_DEFENSE
+SHIPS[MAYA]['abilities'][1][0] = MAYA_DEFENSE
+ARP_FIGHTERS = {}
+SHIPS[HIEI]['costGold'] = 50000
+SHIPS[3761190608].update(group='special',costGold=50000,costXP=0)
+for _arp in (3552491216,3542005456):
+    SHIPS[_arp]['costGold'] = 0
+    SHIPS[_arp]['level'] = 9
+    ARP_FIGHTERS[_arp] = tuple(SHIPS[_arp]['abilities'][2])
+    SHIPS[_arp]['abilities'][2] = [HIEI_RADAR]
+    SHIPS[_arp]['abilities'][4] = [HIEI_SHIELD]
+SHIPS[HIEI]['abilities'][0] = [NANO,NANO_PREMIUM]
+SHIPS[HIEI]['abilities'][2] = [HIEI_RADAR]
+SHIPS[HIEI]['abilities'][3] = [HIEI_SHIELD]
+YAMATO_OLD = SHIPS[ARP_YAMATO]['abilities']
+SHIPS[ARP_YAMATO]['abilities'] = [[NANO,NANO_PREMIUM],[REBUILD,REBUILD_PREMIUM],
+                                  [HIEI_RADAR],[HIEI_SHIELD],[]]
+
+def yamato_abilities(ids):
+    result = list(ids)
+    for slot, key in enumerate(ids[:3]):
+        if key in YAMATO_OLD[slot]:
+            options = SHIPS[ARP_YAMATO]['abilities'][slot]
+            result[slot] = options[int(slot<2 and key!=YAMATO_OLD[slot][0])]
+    return result
+
+MAYA_SHIP = 3542005456
+ARP_CREWS = {ARP_YAMATO: {'id': 3855787728}, MAYA_SHIP: {'id': 3857884880}, 3552523984: {'id': 4283606736}, 3552491216: {'id': 4278363856}}
+# Verified against the two local client versions by tools/arp_roster.py.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'arp-roster.json'), 'rb') as f:
+    ARP_ROSTER = {int(sid): pair for sid,pair in json.load(f).items()}
+for _sid,_pair in ARP_ROSTER.items():
+    if _sid in ARP_CREWS or SHIPS[_sid]['name'] != _pair['name'] or SHIPS[_sid]['permoflages']:
+        raise ValueError('ARP roster mismatch: %s' % _sid)
+    ARP_CREWS[_sid] = {'id': _pair['captain']}
+from arena_balance import KONGO, MYOKO, MUSASHI, MUSASHI_NAME, MUSASHI_CAPTAIN, RED_TAKAO
+if MUSASHI in SHIPS:
+    raise ValueError('Musashi ID collision')
+SHIPS[MUSASHI] = copy.deepcopy(SHIPS[ARP_YAMATO])
+SHIPS[MUSASHI].update(name=MUSASHI_NAME,index='PJSB701')
+ARP_CREWS[MUSASHI] = {'id': MUSASHI_CAPTAIN}
+SHIPS[3552491216]['permoflages'] = [RED_TAKAO]
+for _sid in KONGO:
+    SHIPS[_sid].update(level=8,costGold=50000,abilities=copy.deepcopy(SHIPS[HIEI]['abilities']))
+SHIPS[3555669712]['abilities'][4] = [4287798544]
+for _sid in MYOKO:
+    ARP_FIGHTERS[_sid] = tuple(SHIPS[_sid]['abilities'][2])
+    SHIPS[_sid].update(level=8,abilities=copy.deepcopy(SHIPS[3552491216]['abilities']))
 AZUR_CREWS = {int(sid): row for sid, row in PACKAGE.get('azurCrews', {}).items()}
 
 ROOT_GROUPS = ('start', 'upgradeableExclusive')
@@ -122,18 +190,32 @@ def seed_premium(state):
     return state
 
 
+ARP_TAKAO = 3552491216
+ARP_HIEI = 3552523984
+ARP_FINISHLESS = (ARP_TAKAO, ARP_HIEI) + tuple(sorted(ARP_ROSTER))
+ARP_SHOP_NAMES = frozenset(SHIPS[sid]['name'] for sid in ARP_FINISHLESS)
+
+
+def shop_eligible(ship):
+    return bool(ship and ship['costGold'] > 0 and
+                (ship['group'] == 'special' or ship['name'] in ARP_SHOP_NAMES))
+
+
 def buy_special(state, sid):
     """Purchase a catalog special ship from the local shop or NA premium tree."""
     _require(type(sid) in (int, long), 'Invalid ship ID')
     ship = SHIPS.get(sid)
-    _require(ship and ship['group'] == 'special' and ship['costGold'] > 0,
+    _require(shop_eligible(ship),
              'Not a purchasable special ship')
     _require(state['slots'] > 0, 'No free ship slot')
     _require(state['wallet']['gold'] >= ship['costGold'], 'Insufficient gold')
     # In this build the native finish is first, except HSF Harekaze where
     # PJES508 is second. Permanent finishes are held separately per ship.
-    camo = ship['permoflages'][1 if ship['index'] == 'PJSD708' else 0]
+    camo = None if sid in ARP_FINISHLESS else ship['permoflages'][1 if ship['index'] == 'PJSD708' else 0]
     grant_bundle_ship(state, sid, camo)
+    if sid in ARP_CREWS:
+        import port_crew
+        port_crew.deliver_arp(state, sid)
     if sid in AZUR_CREWS:
         import port_crew
         port_crew.deliver_azur(state, sid)
@@ -145,14 +227,15 @@ def buy_special(state, sid):
 def grant_bundle_ship(state, sid, camo):
     """Deliver the ship and its finish. The caller accounts for cost and berth."""
     ship = SHIPS.get(sid)
-    _require(ship and camo in ship['permoflages'], 'Invalid ship finish')
+    _require(ship and (camo in ship['permoflages'] or (sid in ARP_FINISHLESS and camo is None)), 'Invalid ship finish')
     old = dict(state['ships']).get(sid)
     _require(not old or not old[0], 'Ship already owned')
     _require(sid not in state.get('locked', {}) and sid not in state.get('battleLocked', {})
              and sid not in state.get('rents', {}), 'Ship locked or rented')
     data = _unfitted(True, old[1] if old else 0)
-    data[3][1][0].append(camo)
-    state.setdefault('hold', {}).setdefault(sid, {})[camo] = 1
+    if camo is not None:
+        data[3][1][0].append(camo)
+        state.setdefault('hold', {}).setdefault(sid, {})[camo] = 1
     for key, module in ship['modules'].items():
         mid = int(key)
         # Free alternate configurations are included with a special ship.

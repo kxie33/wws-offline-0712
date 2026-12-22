@@ -1,0 +1,124 @@
+# coding: utf-8
+"""Operations browser for the offline port. Queue requests run on the game worker."""
+from __future__ import unicode_literals, print_function
+import sqlite3
+import struct
+import threading
+import time
+import traceback
+
+import port_store
+import port_ships
+
+MISSIONS = (
+    ('newport','防守纽波特海军基地','基地防御',20,'在外围拦截三波敌舰，守住基地。防线未破时，接应罗密欧。靠近维修船可每秒恢复 0.5% 耐久。'),
+    ('whale','杀人鲸','港口突袭',25,'突入港湾，歼灭两批守军。清港后向西北撤离，无需追击增援。'),
+    ('raptor','营救猛禽','航路护送',25,'护送猛禽号驶向东侧撤离区。拦截侧翼来敌，确保它在时限内安全抵达。'),
+    ('frontier','终极前沿','机场防御',25,'挡住四波来袭舰队，优先拦截进入南方机场防区的敌舰。守到超时或全歼敌军。'),
+)
+KEYS = tuple(row[0] for row in MISSIONS)
+
+
+def active(db):
+    state = port_store.read(db)
+    port_store.select_ship(state)
+    sid = state['activeShip']
+    if sid not in port_ships.SHIPS or not dict(state['ships']).get(sid,(False,))[0] or sid in state.get('locked',{}):
+        return None
+    return sid
+
+
+class Launch(object):
+    def __init__(self, mode, sid):
+        self.mode, self.sid = mode, sid
+        self.done = threading.Event()
+        self.deadline = time.time()+3
+        self.message = '未能进入排队，请返回港口再试。'
+
+    def submit(self, arena):
+        import port_web
+        from BattleDefinitions import RANDOM_QUEUE
+        try:
+            if not arena or arena.phase!='port' or time.time()>self.deadline:
+                return {}
+            if self.sid != active(arena.db):
+                self.message = '出战舰船已变更，请核对下方舰船后重新确认。'
+                return {}
+            with port_web._mode_lock:
+                port_web.select_asymmetric(self.mode)
+                raw = b'\x02\x01'+struct.pack(b'<qqii',self.sid,RANDOM_QUEUE,0,-1)
+                result = arena.enqueue(raw)
+            if arena.phase=='queued':
+                self.message = '已加入排队。若简报仍在显示，按 Esc 返回游戏。'
+            print('operation launch',self.mode,self.sid,arena.phase)
+            return result or {}
+        except Exception:
+            traceback.print_exc()
+            return {}
+        finally:
+            self.done.set()
+
+
+def page(server,params):
+    import port_web
+    message = ''
+    if params is not None:
+        mode = params.get('choice',[])
+        token = params.get('form',[])
+        with server.writer:
+            record = server.forms.pop(token[0],None) if len(token)==1 else None
+        if not (isinstance(record,tuple) and record[0]=='operations' and record[1]
+                and len(mode)==1 and mode[0] in KEYS):
+            message = '请求已失效，请重新选择行动。'
+        elif params.get('intent') == ['save']:
+            port_web.select_asymmetric(mode[0])
+            message = '已保存。按 Esc 返回港口，选择随机战并点击战斗！'
+        elif params.get('intent') != ['launch']:
+            message = '请选择出战方式。'
+        else:
+            job = Launch(mode[0],record[1])
+            server.notify(job)
+            job.done.wait(4)
+            message = job.message if job.done.is_set() else '尚未收到排队确认，请按 Esc 检查港口状态。'
+    db = sqlite3.connect(server.database)
+    try:
+        sid = active(db)
+    finally:
+        db.close()
+    ship = port_web.title(port_ships.SHIPS[sid]) if sid else '请在港口选择可出战的舰船'
+    current = port_web.selected_mode()
+    checked = current if current in KEYS else KEYS[0]
+    cards = []
+    for key,name,kind,minutes,description in MISSIONS:
+        cards.append('''<label><input type="radio" name="choice" value="%s" %s>
+<article><div class="art"><img src="/art/operation-%s.png"><i>✓</i></div>
+<div class="copy"><small>%s　·　%d 分钟</small><h2>%s</h2><p>%s</p></div></article></label>''' %
+                     (key,'checked' if checked==key else '',key,kind,minutes,name,description))
+    return (HTML % (server.new_form(('operations',sid)),''.join(cards),ship,
+                    message or '选择行动后直接出战。下次随机战将沿用此选择，可按 F8 更改。',
+                    '' if sid else 'disabled')).encode('utf8')
+
+
+HTML = """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>行动简报</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#082232;color:#f6fbff;font:16px "Microsoft YaHei",sans-serif}
+body:before{content:"";position:fixed;inset:0;top:0;bottom:0;left:0;right:0;z-index:-1;background:linear-gradient(145deg,rgba(5,27,42,.78),#061926),url(/art/bg-naval.jpg) center/cover}
+main{width:94%%;max-width:1580px;margin:auto;padding:4vh 0}header,footer,.cards{display:flex;align-items:center}
+header,footer{justify-content:space-between;border-bottom:1px solid #497481;padding:16px 0}
+h1{font-size:32px;margin:0;letter-spacing:4px}a,small{color:#81e7e5;text-decoration:none}
+a:hover{color:white}.cards{align-items:stretch;margin:3vh -7px}label{width:25%%;padding:0 7px;cursor:pointer;position:relative}
+input{position:absolute;opacity:0}article{height:100%%;background:rgba(9,39,53,.94);border:2px solid #365d6c;transition:.16s}
+label:hover article,input:focus+article{border-color:#8cd4da}input:checked+article{background:#104552;border-color:#60f5ea;box-shadow:0 0 20px #093a46}
+.art{text-align:center;position:relative;background:linear-gradient(#1b4356,#0f2b3a)}
+img{display:block;max-width:100%%;width:34vh;height:auto;margin:auto}
+i{position:absolute;top:12px;right:12px;background:#61eee3;color:#08323a;font:bold 21px Arial;padding:5px 9px;display:none}input:checked+article i{display:block}
+.copy{padding:18px}h2{font-size:21px;margin:9px 0}p{line-height:1.65;margin:0;color:#c2d8df;font-size:15px}
+footer{border:0;border-top:1px solid #497481}footer p{margin-top:6px}button{cursor:pointer;border:1px solid #ffd79d;background:linear-gradient(#f69f41,#ce5218);color:white;padding:14px 46px;font:bold 22px "Microsoft YaHei";white-space:nowrap}
+.actions{display:flex;align-items:center}.save{padding:14px 20px;color:#affff9;border:0;background:transparent;font-size:16px}button:hover{filter:brightness(1.15)}button:disabled{opacity:.6}strong{font-size:20px}
+@media(max-width:980px){.cards{flex-wrap:wrap}label{width:50%%;margin-bottom:10px}img{width:21vh}.copy{padding:10px}}
+@media(max-height:780px){main{padding:1vh 0}.cards{margin:2vh -7px}img{width:29vh}.copy{padding:12px}h2{font-size:18px}}
+</style><main><header><h1>行动简报</h1><a href="/asymmetric">返回战斗模式　›</a></header>
+<form action="/newport" method="post">
+<input type="hidden" name="form" value="%s"><div class="cards">%s</div>
+<footer><div><small>出战舰船　</small><strong>%s</strong><p>%s</p></div><div class="actions"><button class="save" name="intent" value="save">仅选择</button><button name="intent" value="launch" %s>进入行动</button></div></footer>
+</form></main></html>"""

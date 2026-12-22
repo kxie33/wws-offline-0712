@@ -63,10 +63,104 @@ def _waterline(spec,armor):
     return _waterlines[key]
 
 
+def _shore_offsets(collider, yaw):
+    # Cache local waterline samples. Long straight edges also need samples
+    # between vertices so that a narrow headland cannot slip past the beam.
+    if not hasattr(collider, '_shore_points'):
+        hull = _waterline(collider.armor,getattr(collider.driver,'armor',None))
+        if len(hull)<3:
+            return []
+        points = [(0.,0.)]
+        for (x,z),(u,v) in zip(hull,hull[1:]+hull[:1]):
+            n = max(1,int(math.ceil(math.hypot(u-x,v-z)/.6)))
+            points.extend((x+(u-x)*i/n,z+(v-z)*i/n) for i in xrange(n))
+        collider._shore_points = points
+    s,c = math.sin(yaw),math.cos(yaw)
+    return [(x*c+z*s,z*c-x*s) for x,z in collider._shore_points]
+
+
+def coast_move(driver, start, goal, old_yaw=None):
+    """Clip the fitted hull, keeping the tangential part of glancing movement."""
+    t = driver.terrain
+    body = getattr(driver,'collider',None)
+    def fallback():
+        p = t.clip_water(start,goal,driver.shore_clearance)
+        return p,1. if p==goal else 0.
+    if not getattr(body,'radius',0.) or not hasattr(t,'_open_box'):
+        return fallback()
+    if t._open_box(start[0],start[2],goal[0],goal[2],body.radius):
+        return goal,1.
+    offsets = _shore_offsets(body,driver.yaw)
+    if not offsets:
+        return fallback()
+
+    def contact(p):
+        for x,z in offsets:
+            u,v = p[0]+x,p[2]+z
+            if t.height(u,v)>=0.:
+                return u,v
+        return None
+
+    if contact(start):
+        # A turn can swing the stern onto land before the centre moves.
+        if old_yaw is not None and old_yaw!=driver.yaw:
+            driver.yaw = old_yaw
+            offsets = _shore_offsets(body,old_yaw)
+        if contact(start):
+            # Allow a previously overlapping spawn to back clear.
+            def depth(p):
+                return sum(max(0.,t.height(p[0]+x,p[2]+z)) for x,z in offsets)
+            if t.water(goal) and depth(goal)<depth(start):
+                return goal,1.
+            return start,0.
+
+    def sweep(a,b):
+        dx,dz = b[0]-a[0],b[2]-a[2]
+        n = max(1,int(math.ceil(math.hypot(dx,dz)/.5)))
+        def at(f):
+            return a[0]+dx*f,a[1],a[2]+dz*f
+        for i in xrange(1,n+1):
+            hi = float(i)/n
+            hit = contact(at(hi))
+            if hit:
+                lo = float(i-1)/n
+                for _ in xrange(8):
+                    mid = (lo+hi)*.5
+                    wall = contact(at(mid))
+                    if wall:
+                        hi,hit = mid,wall
+                    else:
+                        lo = mid
+                return at(lo),hit
+        return b,None
+
+    p,hit = sweep(start,goal)
+    if not hit:
+        return goal,1.
+    x,z = hit
+    nx = t.height(x+.02,z)-t.height(x-.02,z)
+    nz = t.height(x,z+.02)-t.height(x,z-.02)
+    size = math.hypot(nx,nz)
+    if size<1.e-8:
+        return p,0.
+    nx,nz = nx/size,nz/size
+    dx,dz = goal[0]-p[0],goal[2]-p[2]
+    tangent = dz*nx-dx*nz
+    if abs(tangent)<.15*math.hypot(dx,dz):
+        return p,0.
+    # Small outward bias avoids sticking to a curved shore. Sweep again
+    # so a second bank or corner can still block the slide.
+    pad = abs(tangent)*.025
+    slide = driver.clamp_to_map((p[0]-nz*tangent-nx*pad,p[1],p[2]+nx*tangent-nz*pad))
+    end,blocked = sweep(p,slide)
+    return end,0. if blocked else 1.
+
+
 class HullCollider(object):
     def __init__(self,driver,ship,team):
         self.driver,self.team,self.full = driver,team,ship['hp']
         self.armor = ship.get('armor')
+        self.ship_id = ship.get('sid')
         self.radius = _radius(self.armor)
 
     def polygon(self):
@@ -205,7 +299,7 @@ class ShipContacts(object):
                 x,z = movement[d.identity]
                 point = d.clamp_to_map((old[0]+x,old[1],old[2]+z))
                 if d.terrain is not None:
-                    point = d.terrain.clip_water(old,point,d.shore_clearance)
+                    point,_ = coast_move(d,old,point)
                 d.position = point
                 loss = math.hypot(*initial[d.identity])-math.hypot(point[0]-old[0],point[2]-old[2])
                 d.travelled = max(0.,d.travelled-max(0.,loss)*.03)

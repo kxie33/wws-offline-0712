@@ -103,6 +103,32 @@ def fleet_scene(sid=MUSASHI):
 
 
 class FleetController(unittest.TestCase):
+    def test_ai_ammo_follows_angle_and_available_shells(self):
+        from arena_duel import npc_ammo
+        guns = dict(ammoTypes=['HE','AP'])
+        self.assertEqual(npc_ammo(guns,'Battleship',1.57,0.,.5),1)
+        self.assertEqual(npc_ammo(guns,'Battleship',0.,0.,.5),0)
+        self.assertEqual(npc_ammo(guns,'Destroyer',1.57,0.,.5),0)
+        self.assertEqual(npc_ammo(dict(ammoTypes=['AP']),'Cruiser',0.,0.,.5),0)
+
+    def test_marker_retry_follows_latest_visibility_only_once(self):
+        d = fleet_scene()
+        d.initial()
+        d.sight.spotted = lambda team,s: 0
+        d.clock = .5
+        d.vision()
+        d.clock = 2.6
+        hidden = d.w.method('Avatar','startDissapearing',[2002])
+        self.assertIn(hidden,d.vision())
+        self.assertNotIn(hidden,d.vision())
+        d.sight.spotted = lambda team,s: 1
+        d.vision()
+        d.clock += 2.5
+        packets = d.vision()
+        self.assertIn(d.w.method('Avatar','startAppearing',[2002]),packets)
+        self.assertNotIn(hidden,packets)
+        self.assertTrue(d.fleet.ships[2002].visible)
+
     def test_player_damage_control_clears_fire_and_flood_in_one_use(self):
         from arena_consumables import CONTROL
         d = fleet_scene()

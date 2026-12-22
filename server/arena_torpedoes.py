@@ -1,5 +1,6 @@
 """Offline NPC torpedo aim from the 1219756 launcher and ammo parameters."""
 import math
+import random
 
 from arena_codec import select
 from arena_effects import SCALE, direction
@@ -29,7 +30,9 @@ def _intercept(position,target,speed):
 
 
 class NpcTorpedoes(object):
-    def __init__(self,tubes):
+    def __init__(self,tubes,rng=None):
+        self.rng = rng or random.Random()
+        self.lead = {}
         self.launchers = (tubes or {}).get('launchers',())
         self.ready = [launcher['delay'] for launcher in self.launchers]
         self.yaws = [0. if _in_sector(0.,row['sector']) else _angle_delta(row['sector'][0])
@@ -47,7 +50,13 @@ class NpcTorpedoes(object):
             time = _intercept(driver.position,target,speed)
             if time is None or not ammo['arming']<time<=ammo['range']/speed:
                 continue
-            goal = driver.clamp_to_map(target.projected(time))
+            # Keep the same speed estimate while tracking. Rolling every
+            # frame would shake the launcher and bias shots toward easy hits.
+            estimate = self.lead.get(index)
+            if estimate is None or estimate[0] != target.identity:
+                estimate = target.identity, self.rng.uniform(.47, .90)
+                self.lead[index] = estimate
+            goal = driver.clamp_to_map(target.projected(time * estimate[1]))
             yaw = direction(driver.position,goal)
             local_yaw = _angle_delta(math.degrees(yaw-driver.yaw))
             # Hull attachment transforms are not available for every mount.
@@ -71,6 +80,7 @@ class NpcTorpedoes(object):
             if abs(difference)>traverse or duel.clock<self.ready[index]:
                 continue
             self.ready[index] = duel.clock+launcher['delay']*driver.reload_factor
+            del self.lead[index]
             count = launcher['barrels']
             reload = duel.w.method('Vehicle','startTorpedoTubeReload',[index])
             trails = duel.effects.trails(duel.clock,driver.identity,driver.position,yaw,ammo['id'],
