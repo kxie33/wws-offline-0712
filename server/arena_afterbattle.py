@@ -92,7 +92,7 @@ def _campaign_progress(arena,report):
             continue
         if old[tid][0] != port_campaigns.ACTIVATED or new[tid][0] != port_campaigns.ACTIVATED:
             continue
-        goal,single = TASKS[tid][2:4]
+        goal,single = TASKS[tid][1:3]
         previous,current = old[tid][2],new[tid][2]
         if not 0 < current < goal or current==previous or (current<previous and not single):
             continue

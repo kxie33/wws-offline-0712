@@ -124,8 +124,14 @@ class OceanVision(object):
         hydro = d.consumables.ship_search_range(SONAR,field='distTorpedo')
         if d.consumables.active(RADAR):
             hydro = max(hydro,d.consumables.items[RADAR].get('distTorpedo',0.))
-        return any(distance(ship.position,position)<=
-                   max(reach*getattr(ship,'observation',(1.,1.))[0],hydro if ship.identity==PLAYER else 0.) for ship in observers)
+        # Called only until the first publication of each enemy torpedo.
+        for ship in observers:
+            if distance(ship.position,position)<=max(reach*getattr(ship,'observation',(1.,1.))[0],
+                                                   hydro if ship.identity==PLAYER else 0.):
+                if ship.identity==PLAYER and hasattr(d,'effects'):
+                    d.effects.detected_torps = getattr(d.effects,'detected_torps',0)+1
+                return True
+        return False
 
     def plane_visible(self,target,ships=None,planes=None):
         params = FLIGHT_DATA['planes'].get(str(target['icon']),

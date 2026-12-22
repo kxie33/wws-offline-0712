@@ -2,6 +2,8 @@
 """Local co-op scoring. The caller owns the transaction and dock refresh."""
 import time
 
+import arena_campaign
+from campaign_rules import RULES as TASKS
 import port_boxes
 import port_campaigns
 import port_clan
@@ -21,38 +23,6 @@ DETAILS = (('received', u'承受伤害'), ('restored', u'恢复生命'), ('mainH
            ('secondaryHits', u'副炮命中'), ('secondaryDamage', u'副炮伤害'),
            ('floods', u'引发进水'), ('floodDamage', u'进水伤害'))
 
-# 1219756 GameParams PCQT tasks allowing COOPERATIVE, with an observable
-# condition and an award the local inventory can represent. Tier range ends
-# at X. The two ship-specific conditions are checked below. Do not infer
-# PVP, target, hit or weapon statistics from total damage or give substitutes
-# for unsupported historical containers and unique commanders.
-# task ID: minimum tier, metric, goal, single battle, stars, grant, quantity
-TASKS = {
-    4286988208: (3, 'kills', 5, False, 2, 'freeXP', 200),
-    4285939632: (3, 'xp', 2000, True, 4, 4284653488, 10),
-    4274405296: (4, 'freeXP', 500, True, 5, 4289556400, 10),
-    4252385200: (4, 'freeXP', 1000, False, 4, 4276973488, 10),
-    4237705136: (4, 'crewXP', 25000, False, 5, 4289556400, 10),
-    4227219376: (4, 'kills', 2, True, 2, 'credits', 50000),
-    4220927920: (4, 'crewXP', 2500, True, 5, 4276973488, 10),
-    4204150704: (5, 'credits', 500000, False, 5, 4284313520, 10),
-    4187373488: (5, 'credits', 300000, True, 5, 4289556400, 10),
-    4172693424: (5, 'xp', 20000, False, 5, 4276973488, 10),
-    4154867632: (5, 'freeXP', 1500, False, 5, 4284313520, 10),
-    3768991664: (8, 'crewXP', 50000, False, 1, 4279070640, 20),
-    3767943088: (8, 'credits', 2500000, False, 1, 'credits', 1000000),
-    3759554480: (8, 'crewXP', 60000, False, 1, 4279070640, 25),
-    3758505904: (8, 'credits', 3000000, False, 1, 'credits', 1250000),
-    3750117296: (8, 'crewXP', 75000, False, 1, 4279070640, 30),
-    3749068720: (8, 'credits', 4000000, False, 1, 'credits', 1500000),
-    3739631536: (8, 'crewXP', 85000, False, 1, 4279070640, 40),
-    3738582960: (8, 'credits', 4500000, False, 1, 'credits', 1750000),
-    3729145776: (8, 'crewXP', 100000, False, 1, 4279070640, 50),
-    3728097200: (8, 'credits', 5000000, False, 1, 'credits', 2000000),
-    3720757168: (10, 'credits', 10000000, False, 3, 4293750704, 30),
-}
-
-
 def _add(target, key, amount):
     old = target.get(key, 0)
     actual = min(amount, LIMIT - old)
@@ -60,7 +30,7 @@ def _add(target, key, amount):
     return actual
 
 
-def _campaigns(state, result, ship):
+def _campaigns(state, result, ship, duel=None):
     saved = state.get('campaigns', {})
     active = saved.get('activeTasks', [])
     if not active:
@@ -68,18 +38,17 @@ def _campaigns(state, result, ship):
     snapshot = port_campaigns.initial(state)[4]
     # A campaign reward must not itself count as battle income.
     income = result.copy()
+    stats = arena_campaign.statistics(duel) if getattr(duel,'fleet',None) else {}
     for tid in list(active):
         if tid not in TASKS or snapshot[tid][0] != port_campaigns.ACTIVATED:
             continue
-        level, key, goal, single, stars, grant, count = TASKS[tid]
-        if ship['level'] < level:
-            continue
-        if tid in (4227219376, 3720757168) and ship['species'] != 'AirCarrier':
-            continue
-        if tid == 3720757168 and ship['nation'] != 'USA':
+        rule = TASKS[tid]
+        goal, single, stars, _, prizes = rule[1:]
+        earned = arena_campaign.value(rule, ship, income, stats, state)
+        if earned is None:
             continue
         progress = saved.setdefault('taskProgress', {})
-        value = income[key] + (0 if single else progress.get(tid, 0))
+        value = int(earned) + (0 if single else progress.get(tid, 0))
         if value < goal:
             progress[tid] = value
             continue
@@ -95,10 +64,8 @@ def _campaigns(state, result, ship):
         looted = saved.setdefault('lootedTasks', [])
         if tid not in looted:
             looted.append(tid)
-            if isinstance(grant, str):
-                result[grant] += _add(state['wallet'], grant, count)
-            else:
-                _add(state['storage'], grant, count)
+            for prize in prizes:
+                arena_campaign.grant(state,result,prize,_add)
 
 
 def _monthly(state, now):
@@ -151,7 +118,7 @@ def _commander(state, result, xp):
         return
 
 
-def _score(state, result, index, row):
+def _score(state, result, index, row, duel=None):
     sid = result['sid']
     ship = port_ships.SHIPS[sid]
     level = ship['level']
@@ -183,10 +150,10 @@ def _score(state, result, index, row):
     state['ships'][index] = (sid, (row[0], row[1] + result['xp']) + row[2:])
     _commander(state, result, crew)
     _advance(state, result, int(time.time()))
-    _campaigns(state, result, ship)
+    _campaigns(state, result, ship, duel)
 
 
-def settle(state, result):
+def settle(state, result, duel=None):
     """Apply one finished local match. IDs must increase across restarts.
 
     A stale ID returns a zero grant, including after history truncation.
@@ -224,7 +191,7 @@ def settle(state, result):
     for index, (key, row) in enumerate(state['ships']):
         if key == sid and row[0] and sid in port_ships.SHIPS:
             if summary['outcome'] != 'left':
-                _score(state, summary, index, row)
+                _score(state, summary, index, row, duel)
             state['arenaHistory'] = [summary] + history[:HISTORY - 1]
             return dict(summary, completed=list(summary['completed']))
     raise ValueError('Arena ship not owned')

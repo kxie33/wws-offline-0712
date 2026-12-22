@@ -93,6 +93,8 @@ class Modules(object):
             chance = (first+(last-first)*at)*self.skills.get(18,{}).get('critProbCoefficient',1.)
             chance *= self.factors.get(family+'CritProb',1.)
             maximum = part['hp']*self.factors.get(family+'MaxHP',1.)
+            if hit.get('owner') is not None:
+                hit.setdefault('moduleHits',[]).append(family)
             self.health[key] = max(.001,hp-hit['damage']/float(maximum))
             # Same deterministic fractional progression as fire and AA.
             self.credit[key] = self.credit.get(key,0.)+max(0.,min(1.,chance))
@@ -101,6 +103,7 @@ class Modules(object):
             self.credit[key] -= 1.
             duration = part['time']*self.skills.get(2,{}).get('critTimeCoefficient',1.)
             duration *= self.factors.get(family+'RepairTime',1.)
+            hit.setdefault('disabled',[]).append(family)
             self.until[key] = now+duration
             changes.append((key,duration))
         return self.publish(w,changes)

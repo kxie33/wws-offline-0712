@@ -168,15 +168,23 @@ class ArenaResultsTests(unittest.TestCase):
             self.assertIn(text, html)
         self.assertEqual(self.state, before)
 
-    def test_all_supported_grants_are_reachable_without_premium(self):
+    def test_coop_income_and_kill_grants_are_reachable_without_premium(self):
         # Start with each preceding mission cleared. Check every rule in
         # isolation using the US tier X starter to satisfy both ship filters.
         unlocked = [m['main'] for c in port_campaigns.CAMPAIGNS for m in c['missions']]
+        checked = 0
         for tid, task in results.TASKS.items():
+            metric, target, single, stars, filters, prizes = task
+            if ('COOPERATIVE' not in filters['isBattleType']['battleTypes'] or
+                    not (metric.startswith('isTotal') or metric == 'isKillShips') or
+                    prizes[0][0] not in ('item','FREE_XP','CREDITS')):
+                continue
+            checked += 1
+            amount = prizes[0][-1]
+            grant = prizes[0][1] if prizes[0][0]=='item' else {'FREE_XP':'freeXP','CREDITS':'credits'}[prizes[0][0]]
             self.state = native_bootstrap.starter(qa=True)
             self.state['campaigns'] = dict(lootedTasks=list(unlocked))
             self.activate(tid)
-            minimum, metric, target, single, stars, grant, amount = task
             for i in range(1 if single else 25):
                 before = copy.deepcopy(self.state)
                 summary = self.finish(i, sid=native_bootstrap.SHIPS[2], damage=400000, kills=6)
@@ -189,6 +197,7 @@ class ArenaResultsTests(unittest.TestCase):
             else:
                 self.assertEqual(self.state['storage'][grant], amount, tid)
             self.assertTrue(port_changes.updates(before, self.state), tid)
+        self.assertEqual(checked,22)
 
 
 if __name__ == '__main__':

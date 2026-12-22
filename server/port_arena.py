@@ -846,7 +846,7 @@ class Arena(object):
             wallet=before['wallet']
             self.premium_type=2 if wallet.get('wowsPremiumLeft') else 1 if wallet.get('premiumLeft') else 0
             state=copy.deepcopy(before)
-            report=arena_results.settle(state,result)
+            report=arena_results.settle(state,result,self.duel)
             self.campaign_before=before.get('campaigns',{})
             self.campaign_after=state.get('campaigns',{})
             delta=port_changes.updates(before,state)

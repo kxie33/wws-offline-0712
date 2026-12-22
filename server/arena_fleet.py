@@ -180,6 +180,8 @@ class ShipRegistry(object):
         if len(set(ship.avatar for ship in ships))!=len(ships):
             raise ValueError('Duplicate fleet avatar identity')
         self.hits,self.damage,self.kills = {},{},Counter()
+        self.contacts,self.finisher,self.discovered = {},{},set()
+        self.scouting,self.first_kill,self.devastating = 0,None,False
 
     def living(self,team=None):
         return [s for s in self.ships.values() if s.hp>0 and not getattr(s,'reserve',False) and (team is None or s.team==team)]
@@ -198,6 +200,11 @@ class ShipRegistry(object):
         self.damage.setdefault(pair,Counter())[source] += actual
         killed = not victim.hp
         if killed:
+            if self.first_kill is None:
+                self.first_kill = owner
+            self.finisher[target] = source
+            if owner == PLAYER and actual >= victim.full*.5:
+                self.devastating = True
             victim.killer = owner
             self.kills[owner] += 1
         return actual,killed
@@ -362,6 +369,9 @@ class FleetVision(OceanVision):
             spotted = state.hp>0 and not getattr(state,'reserve',False) and (state.team==0 or bool(self.spotted(0,state)))
             if d.clock<getattr(state,'marker_after',0.):
                 spotted=False
+            if spotted and state.team and own.hp>0 and key not in d.fleet.discovered:
+                if self.flags(state,own,self.own_planes()):
+                    d.fleet.discovered.add(key)
             visible = spotted and (state.team==0 or self.in_view(own,state))
             state.visible = visible
             contacts.append(minimap(state) if spotted else dict(vehicleID=key,packedData=1<<31))
@@ -570,6 +580,7 @@ class FleetDuel(Duel):
         self.target_shift = {s.identity:s.ship.get('targetShift',1.) for s in states}
         self.fire_starts,self.armor_counts = Counter(),Counter()
         self.shots_by_owner = dict((s.identity,Counter()) for s in states)
+        self.effects.track_potential = True
         self.effects.armored = armored
         self.effects.terrain = terrain
         preloaded_armor = preloaded_armor or {}
@@ -863,6 +874,11 @@ class FleetDuel(Duel):
             if points<=0:
                 return []
         value,killed = self.fleet.apply(owner,target,points,kind,channel,count)
+        if value and owner!=PLAYER and self.fleet.ships[owner].team==0 and self.hp>0:
+            victim = self.fleet.ships[target]
+            if (self.sight.flags(victim,self.fleet.ships[PLAYER],self.sight.own_planes()) and
+                    not self.sight.flags(victim,self.fleet.ships[owner],())):
+                self.fleet.scouting += value
         if not value:
             return []
         if getattr(self,'objectives',None):
@@ -1259,6 +1275,26 @@ class FleetDuel(Duel):
         out += packets
         out += self.armor_feedback()
         for contact in self.effects.armor_contacts:
+            if contact['owner']==PLAYER:
+                row = self.fleet.contacts.setdefault(contact['target'],Counter())
+                row['citadel'] += int(contact['kind']=='citadel')
+                for category in ('moduleHits','disabled'):
+                    field = 'modules' if category=='moduleHits' else category
+                    for family in contact.get(category,()):
+                        row[field] += 1
+                        row[field,{'GM':'main','SG':'steering','GT':'torps'}.get(family,family)] += 1
+                # No individual AA/secondary mounts in the old collision mesh.
+                # Count damaging superstructure hits on equipped targets locally.
+                if contact.get('section') in ('SS','SSC') and contact['damage']:
+                    ship = self.fleet.ships[contact['target']].ship
+                    if ship.get('secondaries'):
+                        row['modules','atba'] += 1
+                        row['modules'] += 1
+                    if ship.get('auras'):
+                        row['aaHits'] += 1
+                        if row['aaHits']%3==0:
+                            row['disabled','air_defense'] += 1
+                            row['disabled'] += 1
             self.armor_counts[(contact['owner'],contact['target'],contact['kind'],contact['weapon'])] += 1
             if not contact['damage']:
                 pair = contact['owner'],contact['target']

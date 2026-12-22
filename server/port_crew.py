@@ -13,6 +13,8 @@ DEFAULT_CREW = {
 }
 AZUR_NATION = {info['id']: DEFAULT_CREW[SHIPS[sid]['nation']]
                for sid, info in AZUR_CREWS.items()}
+# Permanent campaign commanders retain their nation when reassigned.
+AZUR_NATION.update({4275218128: DEFAULT_CREW['Japan'], 4187138032: DEFAULT_CREW['USA']})
 PHOTO_COUNTS = dict(zip(
     ('Japan', 'Russia', 'USA', 'Germany', 'United_Kingdom', 'Poland', 'Pan_Asia',
      'France', 'Italy', 'Commonwealth', 'Events', 'Pan_America'),
