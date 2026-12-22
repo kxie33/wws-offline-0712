@@ -56,6 +56,24 @@ class NativeOrders(unittest.TestCase):
     def post(self,*args,**kwargs):
         return self.a.handle(self.w,ASSIGN_ORDER,order(*args,**kwargs))
 
+    def test_repeated_clicks_preserve_motion_during_reversal(self):
+        self.a.patrol_at=999.
+        g=self.a.groups[2]
+        self.assertTrue(self.post(2,LAUNCH))
+        self.advance(18.,lambda:g['state']==FLY)
+        target=shift(g['pos'],g['yaw'],-140.)
+        start_yaw=g['yaw']
+        for i in range(14):
+            start,heading=g['pos'],g['yaw']
+            for click in range(2):
+                self.assertTrue(self.post(2,MOVE_TO,POINT,0,target[0],target[2]))
+                self.advance(.125)
+            self.assertGreater(distance(start,g['pos']),1.)
+            self.assertLess(abs(g['yaw']-heading),.35)
+        self.assertLess(math.cos(g['yaw']-start_yaw),-.7)
+        self.advance(25.,lambda:not g['route'])
+        self.assertFalse(g['route'])
+
     def test_automatic_strike_return_service_and_relaunch(self):
         a,d = self.a,self.d
         a.patrol_at = 999.  # This case exercises a surviving group and deck service.
@@ -252,11 +270,21 @@ class NativeOrders(unittest.TestCase):
             self.assertLess(trail[6],0.)
             self.assertAlmostEqual(math.hypot(trail[4],trail[6]),g['params']['speed']*SCALE,places=5)
         self.assertEqual(self.d.damage,0)
+        dropped=g['pos']
+        released=self.d.clock
         ending = self.advance(9.,lambda:not g['lock'])
         self.assertFalse(g['lock'])
         self.assertEqual(g['route'][0]['id'],LAND)
-        self.assertAlmostEqual(g['pos'][1],g['params']['exitHeight'][1])
-        self.assertAlmostEqual(distance(g['pos'],release),g['params']['exitDistance'][1]-12.26)
+        self.assertGreater(g['pos'][1],dropped[1])
+        self.assertLessEqual(self.d.clock-released,.75)
+        rate=g['params']['move']*SCALE
+        self.assertAlmostEqual(distance(g['pos'],dropped),rate*(self.d.clock-released))
+        for i in range(14):
+            start,heading=g['pos'],g['yaw']
+            self.advance(.25)
+            self.assertGreater(distance(start,g['pos']),rate*.25*.60)
+            self.assertLess(abs(g['yaw']-heading),.35)
+        self.assertLess(math.cos(g['yaw']-yaw),-.7)
         self.assertNotIn(133,[m['id'] for m in ending])
 
     def test_contact_notices_and_defensive_effect_only_during_attack(self):

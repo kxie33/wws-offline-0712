@@ -8,7 +8,7 @@ import struct
 from collections import Counter
 
 from arena_codec import message, select
-from arena_effects import (CATALOG as FLIGHT_DATA, SCALE, direction, distance as _distance,
+from arena_effects import (CATALOG as FLIGHT_DATA, PLAYER, SCALE, direction, distance as _distance,
                            shift, inside_ocean, spawn_positions)
 from port_ships import SHIPS, _installed
 from ship_extensions import PACKAGE
@@ -405,7 +405,7 @@ class AirWing(object):
         self.command = None
         self.aa_goal = 0
         self.threat = None
-        self.owner = 1001
+        self.owner = PLAYER
         self.team = 0
         self.fleet_air = None
         self.groups = []
@@ -769,10 +769,9 @@ class AirWing(object):
             # The 1219756 UI permits a launch or attack during service. Keep
             # the crew timer running and defer joining the launch queue.
             group['order'] = self._order(w,out,group,LAUNCH,None)['uniqueID']
+        # Keep the last flight sample: repeated clicks must not postpone movement.
         if command != LAUNCH:
             route.append(self._order(w, out, group, command, goal))
-            if state == FLY and len(route) == 1:
-                group['sample'] = self.clock
         return out
 
     def _loops_back(self, group, key):
@@ -1239,9 +1238,9 @@ class AirWing(object):
             return False
         if group.get('intercept') and group['intercept']!=patrol['plane_id']:
             self._stop_fight(w,out,group)
-        pos, _ = _advance(group,shift(patrol['pos'],self.clock,5.),group['params']['move']*SCALE*dt,
-                          group['height'])
-        _path(w,out,group,pos,min(dt,.5))
+        self._navigate(w,out,group,shift(patrol['pos'],self.clock,5.),
+                       group['params']['move']*SCALE,dt,group['height'])
+        pos=group['pos']
         if _distance(pos,patrol['pos'])>16.:
             self._stop_fight(w,out,group)
             return True
@@ -1421,6 +1420,15 @@ class AirWing(object):
                 self._release(w,out,group)
             return
         if s['phase']=='exit':
+            if self.owner==PLAYER and group['kind']=='Bomber':
+                # The torpedoes already have independent tracks. Clear the
+                # last drop without flying the full legacy 100-unit runout.
+                height=min(params['exitHeight'][manual],group['pos'][1]+5.*dt)
+                pos=_ahead(group['pos'],yaw,dt*params['move']*SCALE,height)
+                _path(w,out,group,pos,min(dt,.5),yaw)
+                if self.clock>=s['until']:
+                    self._after_attack(w,out,group)
+                return
             length = min(s['remaining'],dt*params['move']*SCALE)
             if length:
                 height = group['pos'][1]+(params['exitHeight'][manual]-group['pos'][1])*length/s['remaining']
@@ -1460,9 +1468,7 @@ class AirWing(object):
         # Offset the full final leg, keeping the actual drop on the overlay.
         origin = FORMATION_ORIGIN if group['kind']=='Bomber' else 0.
         entry = shift(target,yaw,-params['entry'][manual]-origin)
-        pos,arrived = _advance(group,entry,rate*dt,group['height'])
-        if pos!=group['pos']:
-            _path(w,out,group,pos,min(dt,.5))
+        arrived = self._navigate(w,out,group,entry,rate,dt,group['height'])
         if not arrived:
             return
         group['lock'] = plan
@@ -1488,6 +1494,44 @@ class AirWing(object):
         form = FORM_STRAFE_ENTRY if fighter else (FORM_MANUAL if manual else FORM_DROP)
         out += [w.method('Avatar','receive_squadronNotify',[index,LOCK_ATTACK]),
                 w.method('Avatar','receive_squadronFormation',[key,form])]
+
+    def _navigate(self,w,out,group,target,rate,dt,height):
+        """Steer player squadrons before commitment. Keep deck and drop paths native."""
+        if self.owner!=PLAYER or not self.effects:
+            pos,arrived=_advance(group,target,rate*dt,height)
+            if pos!=group['pos']:
+                _path(w,out,group,pos,min(dt,.5))
+            return arrived
+        start,yaw=group['pos'],group['yaw']
+        gap=_distance(start,target)
+        if gap<1.e-6:
+            return True
+        error=(direction(start,target)-yaw+math.pi)%(2.*math.pi)-math.pi
+        # Faster groups have a larger turning circle. Bank at cruise speed
+        # on small corrections and retain at least 70% on a reversal.
+        angular=max(.85,min(1.35,1.1*math.sqrt(15./rate)))
+        limit=angular*min(dt,.5)
+        speed=rate*(1.-.30*min(1.,abs(error)/(math.pi*.5)))
+        turn=max(-limit,min(limit,error))
+        # Capture a moving approach gate as we fly through it, even if
+        # its bearing swings past the nose between adjacent samples.
+        passing=(gap<=rate*dt and group['route'] and
+                 group['route'][0]['id'] in (ATTACK_GROUND,ATTACK_SHIP))
+        if returning(group):
+            cruise=min(group['height'],height+max(0.,gap-rate)*.12)
+            height=start[1]+max(-5.*dt,min(5.*dt,cruise-start[1]))
+        if abs(error)<=limit:
+            pos,arrived=_advance(group,target,speed*dt,height)
+        else:
+            # A point inside the turn circle cannot be reached by circling it.
+            # Fly through until a tangent is available, then turn back in.
+            if gap<2.*speed/angular*abs(math.sin(error)):
+                turn=0.
+            climb=max(-5.*dt,min(5.*dt,height-start[1]))
+            pos=_ahead(start,yaw+turn*.5,speed*dt,start[1]+climb)
+            arrived=bool(passing)
+        _path(w,out,group,pos,min(dt,.5),yaw+turn)
+        return arrived
 
     def _move(self, w, out, group):
         """Keep the scene path and minimap in sync, including idle orbits."""
@@ -1556,9 +1600,7 @@ class AirWing(object):
         else:
             rate = FLIGHT_RATE
         height = target[1] if order['id'] == LAND else group['height']
-        pos,arrived = _advance(group,target,rate*dt,height)
-        if pos != group['pos']:
-            _path(w, out, group, pos, min(dt, .5))
+        arrived = self._navigate(w,out,group,target,rate,dt,height)
         if not arrived or escort and len(route)==1:
             return
         if order['id'] == LAND:

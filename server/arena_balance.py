@@ -408,7 +408,8 @@ def kongo_ap(sid,shell):
     if sid not in KONGO and sid!=3552523984:
         return shell
     factor=1.58 if sid==3555669712 else 1.38
-    return dict(shell,bulletKrupp=shell['bulletKrupp']*factor,
+    return dict(shell,alphaDamage=shell['alphaDamage']+(1000 if sid==3555669712 else 0),
+                bulletKrupp=shell['bulletKrupp']*factor,
                 bulletDetonator=.006,citadelDelayMetres=2.5,kongoDive=True)
 
 

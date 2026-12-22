@@ -34,7 +34,7 @@ class ArpTuning(unittest.TestCase):
             flagship=sid==3555669712
             self.assertAlmostEqual(ap['bulletKrupp']/base['bulletKrupp'],1.58 if flagship else 1.38)
             self.assertEqual(base,original)
-            self.assertEqual(ap['alphaDamage'],base['alphaDamage'])
+            self.assertEqual(ap['alphaDamage'],11200 if flagship else 10200)
             target=self.cruiser(4181669680 if flagship else 4182718256,0,[])
             hull=HullArmor(target['armor'])
             for km in (5,10,15):
