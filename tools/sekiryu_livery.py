@@ -98,21 +98,58 @@ def paint(part, xyz):
     def emit(mask,strength=1.):
         light[mask] = np.maximum(light[mask],strength)
 
-    # Broad staggered facets, with a continuous circuit wrapping both cheeks.
-    t = (z+12.3)%3.45
-    rail = .28+.18*np.clip((t-.62)*2.8,0,1)-.18*np.clip((t-2.52)*2.8,0,1)
-    h = y-rail
-    col[y<.04] = ink
-    col[(h<-.12)&(y>.04)] = shadow
-    col[(t+.7*y<.64)&(y>.08)] = white
-    col[(abs(h)<.119)|(abs(y-.8)<.066)] = ink
-    col[(abs(h+.16)<.018)|(abs(y-.68)<.016)] = gold
-    emit(abs(h)<.041)
-    emit((abs(h-.079)<.009)&(t<2.12),.6)
-    emit((abs(y-.8)<.018)&(z%1.25<1.16))
-    emit((abs(y-.045)<.018),.68)
-    emit((abs(t-.36)+abs(h)*1.65<.18)&(abs(t-.36)+abs(h)*1.65>.115))
-    emit((abs(h+.205)<.018)&(t<.78)&((t+y)% .13<.075),.78)
+    # Paired wing crests. Work in ship coordinates so each brush stroke
+    # continues across plating, mirrored UV islands and separate submeshes.
+    side = (y>.012)&(y<.94)
+    col[y<=.012] = ink
+    col[side] = [187,196,207]
+    col[side&(y>.32+.07*np.cos(z*1.7))] = white
+    col[side&(y<.087)] = shadow
+    col[side&(abs(y-.082)<.01)] = gold
+    col[side&(abs(y-.805)<.048)] = ink
+    emit(side&(abs(y-.805)<.012)&(z%1.25<1.16),.48)
+
+    # Width and offsets for the four control points of a cubic stroke.
+    # Keep the gold bevel visible even where the emissive core blooms.
+    edge = np.full(len(z),2.,dtype='f')
+    def stroke(start,end,heights,widths):
+        i = np.flatnonzero(side&(z>min(start,end))&(z<max(start,end)))
+        t = (z[i]-start)/(end-start)
+        s = 1-t
+        def cubic(a,b,c,d):
+            return s*s*s*a+3*t*s*s*b+3*s*t*t*c+t*t*t*d
+        edge[i] = np.minimum(edge[i],abs(y[i]-cubic(*heights))-cubic(*widths))
+
+    # One long, shallow spine with two feathered, curling ends.
+    stroke(-10.6,10.8,(.49,.23,.34,.57),(.002,.029,.025,.003))
+    stroke(-9.3,6.8,(.367,.184,.305,.415),(.0,.022,.009,.0))
+    for origin,scale in ((6.88,1.),(-5.48,-1.14)):
+        def wing(a,b,h,w):
+            stroke(origin+scale*a,origin+scale*b,h,w)
+        wing(-3.9,.03,(.22,.18,.65,.43),(0,.016,.066,.022))
+        wing(-2.7,-.15,(.32,.57,.8,.49),(0,.017,.044,.004))
+        wing(-1.64,-.63,(.58,.73,.71,.65),(0,.018,.013,0))
+        wing(-1.82,.04,(.08,.41,.48,.42),(0,.041,.027,.019))
+        wing(-1.03,.01,(.053,.286,.39,.406),(0,.018,.034,.003))
+        wing(-.12,3.7,(.435,.14,.39,.69),(.02,.05,.016,0))
+        wing(.38,3.18,(.329,-.005,.224,.5),(.004,.04,.021,0))
+        wing(.72,2.23,(.282,.058,.069,.129),(0,.028,.015,0))
+        wing(.39,2.89,(.476,.7,.51,.49),(0,.039,.012,0))
+        wing(1.54,3.18,(.594,.667,.581,.734),(0,.018,.01,0))
+        # Split diamond pendants and narrow engraved inner facets.
+        for loc,h,radius in ((.035,.235,.117),(-2.92,.463,.078),(2.53,.59,.055)):
+            dist = abs((z-origin)/scale-loc)*.68+abs(y-h)
+            edge = np.minimum(edge,abs(dist-radius)-.014)
+            edge = np.minimum(edge,dist-radius*.32)
+    stroke(-3.3,.82,(.35,.75,.64,.35),(0,.02,.04,.01))
+    stroke(-1.64,1.3,(.65,.81,.29,.27),(0,.013,.034,0))
+    stroke(-1.51,.98,(.09,.41,.42,.30),(0,.032,.017,0))
+    stroke(.29,3.86,(.41,.04,.13,.5),(.003,.033,.048,0))
+    stroke(1.06,3.1,(.19,.032,.06,.29),(0,.023,.023,0))
+    col[side&(edge<.023)] = shadow
+    col[side&(edge<.014)] = gold
+    emit(side&(edge<.004),.42)
+    emit(side&(edge<-.007),.74)
     # Island tiers, antenna caps, flight tower window band.
     col[island] = white
     col[island&((y>1.82)|((y+.22*z)% .68<.19))] = ink
