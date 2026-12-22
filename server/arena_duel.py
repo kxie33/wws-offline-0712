@@ -785,6 +785,7 @@ class Duel(object):
         self.air.position, self.air.enemy_position = self.player.position, self.bot.position
         self.air.yaw = self.player.yaw
         self.air.enemy_yaw = self.bot.yaw
+        self.air.enemy_yaw_rate = self.bot.rudder*self.bot.speed*SCALE*15./self.bot.turn
         self.air.enemy_velocity = (self.bot.speed * SCALE * math.sin(self.bot.yaw),
                                    self.bot.speed * SCALE * math.cos(self.bot.yaw))
         self.air.aa = self.aa

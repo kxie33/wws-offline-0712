@@ -37,6 +37,7 @@ class NativeOrders(unittest.TestCase):
     def start(self,sid=HAKURYU):
         self.d = Duel(self.w,*scene(sid))
         self.a = self.d.air
+        self.a.bomb_rng.seed(42)
         self.a.initial(self.w)
         self.d.initial()
 
@@ -153,6 +154,44 @@ class NativeOrders(unittest.TestCase):
         self.assertFalse(g['spent'])
         self.assertTrue(self.post(5,LAND))
 
+    def test_bomb_spread_randomness_and_disruption(self):
+        from arena_air import _bomb_ellipse,_dive_pattern
+        p=self.a.groups[5]['params']
+        for item,scale in ((4293870288,.55),(4292822000,.65)):
+            spec=dict(p,item=item)
+            for manual in (False,True):
+                factor=.85 if manual else scale
+                for i,(base,wide) in enumerate(zip(p['ellipse'][manual],p['disruptedEllipse'][manual])):
+                    self.assertAlmostEqual(_bomb_ellipse(spec,manual,False)[i],base*factor)
+                    self.assertAlmostEqual(_bomb_ellipse(spec,manual,True)[i],factor*(base+.7*(wide-base)))
+                def sample():
+                    return _dive_pattern((0.,0.,0.),0.,spec,manual,500,rng=self.a.bomb_rng)
+                points=sample()
+                self.assertNotEqual(points,sample())
+                w,h=_bomb_ellipse(spec,manual,False)
+                radii=[math.hypot(x/w,z/h) for x,_,z in points]
+                self.assertLessEqual(max(radii),1.)
+                self.assertTrue(.43<sum(radii)/len(radii)<.57)
+
+    def test_dive_lead_tracks_turn_and_respects_custom_heading(self):
+        from arena_air import _bomb_prediction
+        ship=dict(position=(0.,0.,0.),yaw=0.,velocity=(0.,2.),yaw_rate=.1,visible=True,alive=True)
+        point,angle=_bomb_prediction(ship,math.pi*5.)
+        self.assertAlmostEqual(point[0],20.)
+        self.assertAlmostEqual(point[2],20.)
+        self.assertAlmostEqual(angle,math.pi/2.)
+        g=self.a.groups[5]
+        g['pos']=(0.,0.,-100.)
+        self.a.ship_contacts=lambda:{2001:ship}
+        goal=dict(type=ENEMY_SHIP,id=2001,angle=255)
+        _,point,yaw,_=self.a._lead(g,goal)
+        self.assertGreater(point[0],0.)
+        self.assertGreater(yaw,0.)
+        self.assertAlmostEqual(point[0],20.*(1.-math.cos(yaw)))
+        self.assertAlmostEqual(self.a._lead(g,dict(goal,angle=0))[2],math.pi)
+        manual=dict(type=POINT,position=(25.,0.,40.),angle=0)
+        self.assertEqual(self.a._lead(g,manual)[1],manual['position'])
+
     def test_manual_drop_at_empty_point_is_a_miss(self):
         self.assertTrue(self.post(5,ATTACK_GROUND,POINT,0,100.,110.,0))
         packets = self.advance(40.)
@@ -194,13 +233,14 @@ class NativeOrders(unittest.TestCase):
             args = raw(next(m for m in after if m['id']==148))
             key,flag,manual,count = struct.unpack_from('<qBBB',args)
             self.assertEqual((key,flag,manual,count),(g['plane_id'],defended,0,g['count']))
-            width,length = g['params']['disruptedEllipse' if defended else 'ellipse'][0]
+            from arena_air import _bomb_ellipse
+            width,length = _bomb_ellipse(g['params'],False,defended)
             for i in xrange(count):
                 x,y,z = struct.unpack_from('<3f',args,11+12*i)
                 dx,dz = x-center[0],z-center[2]
                 across = (dx*math.cos(yaw)-dz*math.sin(yaw))/width
                 along = (dx*math.sin(yaw)+dz*math.cos(yaw))/length
-                self.assertAlmostEqual(across**2+along**2,(i+.5)/count,4)
+                self.assertLessEqual(across**2+along**2,1.00001)
             packet = next(raw(m) for m in after if m['id']==133)
             index,x,y,z,vx,vy,vz = struct.unpack('<B6f',packet)
             self.assertLess(distance((x,y,z),center),.0001)
@@ -588,6 +628,7 @@ class NativeOrders(unittest.TestCase):
         row = row[:2]+(struct.pack('<I',3337498608),row[3])
         self.a = AirWing(MIDWAY,row)
         self.d = d = Duel(self.w,scene(MIDWAY)[0],scene(MUSASHI)[0],self.a)
+        self.a.bomb_rng.seed(42)
         self.a.initial(self.w)
         d.initial()
         self.a.patrol_at = d.next_bot = 999.
@@ -595,14 +636,16 @@ class NativeOrders(unittest.TestCase):
         d.bot.position = (0.,0.,50.)
         self.assertTrue(self.post(4,ATTACK_GROUND,POINT,0,0.,50.,0))
         packets = self.advance(50.,lambda:d.stats['bombHits']>0)
-        self.assertEqual(d.hit_counts['armorBombpenetration'],6)
+        # Seed 42 places five bombs through the casemate and one on
+        # armor it cannot penetrate. No automatic citadel or double credit.
+        self.assertEqual(d.hit_counts['armorBombpenetration'],5)
+        self.assertEqual(d.hit_counts['armorBombshatter'],1)
+        self.assertEqual(d.hit_counts['armorBombcitadel'],0)
         self.assertEqual(d.stats['bombHits'],6)
-        # Six hits each take 1320 from the hull, with at most 7700 more
-        # available in Musashi's fitted casemate.
-        self.assertEqual(d.damage,6*1320+7700)
-        self.assertEqual(d.effects.section_hp[2001]['Cas'],0)
-        self.assertEqual(packets.count(self.w.method('Avatar','onRibbon',[21])),6)
-        self.assertNotIn(self.w.method('Avatar','onRibbon',[22]),packets)
+        self.assertEqual(d.damage,5*2640)
+        self.assertEqual(d.effects.section_hp[2001]['Cas'],1100)
+        self.assertEqual(packets.count(self.w.method('Avatar','onRibbon',[21])),5)
+        self.assertEqual(packets.count(self.w.method('Avatar','onRibbon',[22])),1)
 
     def test_bow_on_ship_can_pass_between_manual_torpedo_lanes(self):
         self.a.patrol_at = self.d.next_bot = 999.

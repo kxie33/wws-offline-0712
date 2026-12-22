@@ -602,6 +602,7 @@ class FleetDuel(Duel):
     def air_contacts(self):
         return dict((key,dict(position=s.position,yaw=s.yaw,visible=s.visible,team=s.team,
                      full=s.full,alive=s.hp>0,aa=s.ship['aa'],
+                     yaw_rate=s.rudder*s.speed*SCALE*15./s.turn,
                      velocity=(s.speed*SCALE*math.sin(s.yaw),s.speed*SCALE*math.cos(s.yaw))))
                     for key,s in self.fleet.ships.items() if not getattr(s,'reserve',False))
 

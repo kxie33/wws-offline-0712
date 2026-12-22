@@ -4,6 +4,7 @@ import json
 import math
 import os
 import pickle
+import random
 import struct
 from collections import Counter
 
@@ -205,15 +206,41 @@ def _strafe_exposure(start, yaw, target, advance, seconds, area):
     return max(0.,end-begin)*seconds
 
 
-def _dive_pattern(target,yaw,params,manual,count,disrupted=False):
-    """Repeatable pattern inside the aircraft's own displayed ellipse."""
-    width,length = params['disruptedEllipse' if disrupted else 'ellipse'][manual]
-    points = []
+def _bomb_ellipse(params,manual,disrupted):
+    normal=params['ellipse'][manual]
+    wide=params['disruptedEllipse'][manual] if disrupted else normal
+    bomb=FLIGHT_DATA['bombs'][str(params['item'])]
+    scale=.85 if manual else (.65 if bomb['ammoType']=='AP' else .55)
+    return tuple(scale*(base+.70*(outer-base)) for base,outer in zip(normal,wide))
+
+
+def _dive_pattern(target,yaw,params,manual,count,disrupted=False,rng=None,player=True):
+    if player:
+        width,length=_bomb_ellipse(params,manual,disrupted)
+    else:
+        width,length=params['disruptedEllipse' if disrupted else 'ellipse'][manual]
+    rng=rng or random
+    points=[]
     for i in xrange(count):
-        radius = math.sqrt((i+.5)/count)
-        angle = i*2.39996323
+        # Uniform radius concentrates player drops near the centre. Keep
+        # uniform area coverage for AI rather than boosting its accuracy.
+        radius=rng.random()
+        if not player:
+            radius=math.sqrt(radius)
+        angle=rng.random()*2.*math.pi
         points.append(shift(target,yaw,length*radius*math.sin(angle),width*radius*math.cos(angle)))
     return points
+
+
+def _bomb_prediction(ship,seconds):
+    # Integrate the observed velocity around a constant-rate turn.
+    angle=ship.get('yaw_rate',0.)*seconds
+    half=.5*angle
+    dt=seconds*math.sin(half)/half if abs(half)>1.e-6 else seconds
+    vx,vz=ship['velocity']
+    x,_,z=ship['position']
+    c,s=math.cos(half),math.sin(half)
+    return (x+dt*(vx*c+vz*s),0.,z+dt*(vz*c-vx*s)),ship['yaw']+angle
 
 
 def _torpedo_pattern(release,yaw,params,manual,count,disrupted=False):
@@ -406,6 +433,7 @@ class AirWing(object):
         self.aa_goal = 0
         self.threat = None
         self.owner = PLAYER
+        self.bomb_rng = random.Random()
         self.team = 0
         self.fleet_air = None
         self.groups = []
@@ -636,7 +664,8 @@ class AirWing(object):
             return dict(position=self.position,yaw=self.yaw,team=0,visible=True,alive=True,full=0,velocity=(0.,0.))
         if key==self.enemy_id and self.enemy_position is not None:
             return dict(position=self.enemy_position,yaw=self.enemy_yaw,team=1,visible=self.enemy_visible,
-                        alive=True,full=self.enemy_full,velocity=self.enemy_velocity)
+                        alive=True,full=self.enemy_full,velocity=self.enemy_velocity,
+                        yaw_rate=getattr(self,'enemy_yaw_rate',0.))
         return None
 
     def _goal(self, raw):
@@ -1283,6 +1312,20 @@ class AirWing(object):
             delay = offset / (params['speed']*SCALE)
         else:
             delay = (params['manual'] if manual else None) or params['delay']
+        if not manual and group['kind']=='Dive' and self.owner==PLAYER:
+            travel=max(0.,params['entry'][0]-offset)/(params['attack']*SCALE)
+            lead=travel+params['releaseTime'][0]+delay+.01+params['interval'][0]*(group['count']-1)*.5
+            center,axis=_bomb_prediction(ship,lead)
+            center=self._inside_map(center)
+            if goal['angle']!=255:
+                yaw=goal['angle']*2.*math.pi/255.+math.pi
+            else:
+                # Pick the nearer end once. Re-evaluating it each tick can
+                # cause the approach to flip when the carrier crosses abeam.
+                if 'side' not in group:
+                    group['side']=1 if math.cos(direction(group['pos'],center)-axis)>=0. else -1
+                yaw=axis if group['side']>0 else axis+math.pi
+            return shift(center,yaw,-offset),center,yaw,delay
         if goal['angle']!=255:
             yaw = goal['angle']*2.*math.pi/255.+math.pi
         elif not manual and torpedo:
@@ -1334,7 +1377,8 @@ class AirWing(object):
         disrupted = s.get('disrupted',self.threat is group or bool(group.get('attackers')))
         s['disrupted'] = disrupted
         if kind=='Dive':
-            points = _dive_pattern(target,yaw,params,manual,count,disrupted)
+            points = _dive_pattern(target,yaw,params,manual,count,disrupted,
+                                   self.bomb_rng,self.owner==PLAYER)
             out.append(w.method('Avatar','receive_prepareBombing',[key,disrupted,manual,points]))
         else:
             points,s['aims'] = _torpedo_pattern(release,yaw,params,manual,count,disrupted)
