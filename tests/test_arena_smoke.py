@@ -13,6 +13,35 @@ SPEC = dict(workTime=6., startDelayTime=2., lifeTime=10., radius=15., height=15.
 
 
 class SmokeFieldTest(unittest.TestCase):
+    def test_npc_exposure_smoke_and_cooldown(self):
+        from arena_consumables import NpcSmoke
+        class Fake(object):
+            def is_spotted(self,team,ship):
+                return team==1-ship.team and self.detected
+            def method(self,*args):
+                return args
+        for team in (0,1):
+            d=Fake()
+            d.sight=d.w=d
+            d.smoke=SmokeField()
+            d.identity,d.team,d.hp,d.full=1005+1000*team,team,80,100
+            d.position=(0.,0.,0.)
+            ai=NpcSmoke(dict(SPEC,numConsumables=2,reloadTime=30.))
+            def step(now,detected=True):
+                d.clock,d.detected=now,detected
+                return ai.tick(d,d)
+            self.assertFalse(step(0))
+            self.assertFalse(step(2,False))
+            self.assertFalse(step(3))
+            self.assertTrue(step(5))
+            self.assertIn(d.identity,d.smoke.generators)
+            self.assertFalse(step(40))
+            d.smoke.tick(41,{d.identity:d.position})
+            self.assertFalse(step(41))
+            self.assertTrue(step(43))
+            self.assertEqual(ai.charges,0)
+            self.assertFalse(step(120))
+
     def test_moving_ship_emits_stationary_puffs_and_short_cycle_final_puff(self):
         field = SmokeField()
         self.assertTrue(field.start(1001, 10., (0.,0.,0.), SPEC))

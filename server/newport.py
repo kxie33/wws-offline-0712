@@ -166,7 +166,7 @@ class Newport(Objectives):
         if repair.hp<=0:
             return
         for s in fleet.living(0):
-            if s.identity==REPAIR or s.hp>=s.full:
+            if s.identity==REPAIR or s.hp>=s.full or (getattr(self,'raptor',False) and s.identity==ROMEO):
                 continue
             if math.hypot(s.position[0]-repair.position[0],s.position[2]-repair.position[2])<=100.:
                 s.buff_heal+=min(dt,2.)*s.full*.005

@@ -66,6 +66,37 @@ def fitted(sid, row, modules=None):
     return active
 
 
+class NpcSmoke(object):
+    """React to sustained detection or damage, using the fitted generator."""
+    def __init__(self, spec):
+        self.spec = spec
+        self.charges = spec['numConsumables']
+        self.ready = 0.
+        self.exposed = None
+
+    def tick(self, duel, ship):
+        now = duel.clock
+        if not self.charges or now < self.ready or ship.hp <= 0:
+            return []
+        if not duel.sight.is_spotted(1-ship.team,ship) or duel.smoke.contains(ship.position):
+            self.exposed = None
+            return []
+        if self.exposed is None:
+            self.exposed = now
+        if now-self.exposed < (2. if ship.hp < ship.full*.95 else 6.+ship.identity%6):
+            return []
+        if not duel.smoke.start(ship.identity,now,ship.position,self.spec):
+            return []
+        self.exposed = None
+        if self.charges > 0:
+            self.charges -= 1
+        duration = float(self.spec['workTime'])
+        self.ready = now+duration+self.spec['reloadTime']
+        print('npc smoke ship=%d team=%d time=%.1f remaining=%d' %
+              (ship.identity,ship.team,now,self.charges))
+        return [select(ship.identity),duel.w.method('Vehicle','consumableUsed',[SMOKE,duration]),select()]
+
+
 class NpcRepairParty(object):
     def __init__(self, identity, ship):
         self.identity = identity

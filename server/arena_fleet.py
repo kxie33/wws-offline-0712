@@ -10,7 +10,7 @@ from collections import Counter
 from arena_codec import select
 from arena_ballistics import METRES_PER_UNIT
 from arena_collision import HullCollider
-from arena_consumables import CONTROL,RADAR,SONAR,NpcRepairParty
+from arena_consumables import CONTROL,RADAR,SONAR,SMOKE,NpcRepairParty,NpcSmoke
 from arena_duel import npc_ammo,Duel,Driver,HIT_RIBBONS,SINK_SECONDS,ship_loss
 from arena_effects import PLAYER,BOT,MAIN,TORPEDO,BOMB,SECONDARY,FRAG,PLANE,SCALE
 from arena_effects import barrel_counts,distance,direction,shift,minimap,CATALOG,OCEAN_HALF_SIZE
@@ -163,6 +163,8 @@ class ShipState(object):
         self.secondary_targets = [0]*len(ship['secondaries'])
         self.fire = None
         self.repair = NpcRepairParty(driver.identity,ship) if driver.identity!=PLAYER else None
+        smoke = ship.get('consumables',{}).get(SMOKE)
+        self.smoke_ai = NpcSmoke(smoke) if smoke and self.navigation else None
         self.torpedoes = NpcTorpedoes(ship['tubes']) if driver.identity!=PLAYER else None
         self.main_slots = MainSlots(ship['guns']) if driver.identity!=PLAYER else None
 
@@ -584,7 +586,8 @@ class FleetDuel(Duel):
         for state in states:
             self.air.aa_zones[state.identity] = state.ship['auras']
             self.air.aa_tracking[state.identity] = 0
-        carriers = [s for s in states if s.identity!=PLAYER and s.ship.get('species')=='AirCarrier']
+        carriers = [s for s in states if s.identity!=PLAYER and s.ship.get('species')=='AirCarrier'
+                    and not s.ship.get('escort_only')]
         if carriers:
             self.fleet_air = FleetAir(self,carriers)
 
@@ -925,6 +928,14 @@ class FleetDuel(Duel):
                  if self.sight.is_spotted(state.team,s) and self.sight.in_view(state,s)]
         for contact in known:
             state.last_seen[contact.identity] = contact.position,self.clock
+        if getattr(operation,'raptor',False) and state.identity in (1008,1009):
+            goal = operation.npc_goal(state)
+            if (state.identity==1009 and not operation.underway) or (
+                    state.identity==1008 and distance(state.position,goal)<55.):
+                state.driver.throttle = state.driver.steer = 0.
+            else:
+                self._npc_steer(state,goal,.55 if state.identity==1009 else .90)
+            return []
         if getattr(operation,'newport',False) and state.identity==1008:
             self._npc_steer(state,operation.npc_goal(state),.65,False)
             return []
@@ -1151,6 +1162,8 @@ class FleetDuel(Duel):
                     if state.team==1 and self.consumables.active(19):
                         state.driver.throttle = state.driver.steer = 0.
                     else:
+                        if state.smoke_ai and not self.passive_target and not self.outcome:
+                            out += state.smoke_ai.tick(self,state)
                         out += self._npc(state,delta)
                 state.driver.advance(delta)
         self.enemy_hp = self.fleet.ships[BOT].hp

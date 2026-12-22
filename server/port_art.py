@@ -68,6 +68,12 @@ if '/art/s3762206512.png' in ART:
 # Only fixed, catalogued filenames may be served outside gui_0001.pkg.
 def _loose_art():
     root=os.path.join(ROOT,'client/bin/1219756/res_mods/0.7.12.0/gui')
+    for key,item in ITEMS.items():
+        if item['kind']!='Modernization' or not item['name'].replace('_','').isalnum():
+            continue
+        icon=os.path.join(root,'modernization_icons','icon_modernization_'+item['name']+'.png')
+        if os.path.isfile(icon):
+            ART['/art/i%d.png'%key]=icon
     for sid in [3560912592,3559864016,3247355696] + [int(key) for key in PACKAGE.get('port', {})]:
         code=SHIPS[sid]['index']
         if len(code)!=7 or not code.isalnum():

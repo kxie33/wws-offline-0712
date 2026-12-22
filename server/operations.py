@@ -25,8 +25,13 @@ class Operation(object):
         for e in extras:
             if e['id']==n.ROMEO:
                 e['name']=':Vanguard:'
-            if self is RAPTOR and e['id']==n.REPAIR:
-                e['name']=':Raptor:'
+            if self is RAPTOR and e['id']==n.ROMEO:
+                import port_arena,port_ships
+                sid=4267685872  # Independence, escort objective without an AI air wing
+                ship=port_arena.native_ship(dict(ships=[(sid,port_ships._unfitted(True))],
+                                                 crews=(0,[],({},{}))),sid)
+                ship['escort_only']=True
+                e.update(name=':Raptor:',ship=ship)
         return bot,extras,None
 
     def deploy(self,spec,sea,extras,lanes=None):
@@ -48,6 +53,8 @@ class Operation(object):
                     center=self.fronts[self.times.index(self.schedule[i])]
                 else:
                     center=self.start
+                    if self is RAPTOR and row and row['id']==n.ROMEO:
+                        center=STRANDED
                 p=spawn(center)
                 aim=self.goal if not team or self is FRONTIER else self.start
                 yaw=math.atan2(aim[0]-p[0],aim[2]-p[2])
@@ -68,9 +75,10 @@ WHALE=Operation('s01_NavalBase',(-350.,0.,350.),(200.,0.,0.),
                  ('JB006','JC007'),('GB105','GC105','GD105'),
                  ('GB107','GC107','GD107'),('GB108','GC108','GD108')],
                 [0,180,780,945,1020,1110,1275,1395])
-RAPTOR=Operation('s03_Labyrinth',(-200.,0.,0.),(300.,0.,0.),
+STRANDED=(-65.,0.,-85.)
+RAPTOR=Operation('s03_Labyrinth',(-320.,0.,-85.),(415.,0.,-85.),
                  [(0.,0.,-350.),(300.,0.,350.),(500.,0.,-350.)],
-                 ['CDCC','BDCCD','BCBBC'],[0,120,250])
+                 ['CDCC','BDCCD','BCBBC'],[0,180,330])
 FRONTIER=Operation('s06_Atoll',(0.,0.,-500.),(0.,0.,-400.),
                    [(-500.,0.,100.),(500.,0.,100.),(0.,0.,400.),(500.,0.,-300.)],
                    ['CCCDD','BCBCD','BBCCDD','BBBCDC'],[0,180,360,570])
@@ -88,6 +96,16 @@ class Mission(n.Newport):
             dict(position=op.goal,radius=110.,team=0 if op is FRONTIER else 1,captureTime=90.)])
         self.zones[0].income=0
         self.whale = op is WHALE
+        self.raptor = op is RAPTOR
+        if self.raptor:
+            self.escort=STRANDED
+            self.underway=False
+            self.repaired=0.
+            self.next_hint=30.
+            self.initialized=False
+            self.departed=None
+            self.heal_due=0
+            self.tender_lost=False
         if self.whale:
             # Control point coordinates are immutable on the client. Register both at match start.
             from arena_objectives import CaptureZone
@@ -124,6 +142,11 @@ class Mission(n.Newport):
             self.stage_times[2:] = [t-advance for t in self.stage_times[2:]]
 
     def deploy_wave(self,elapsed,ships):
+        if self.raptor and not self.initialized:
+            ships=list(ships)
+            carrier=next(s for s in ships if s.identity==n.ROMEO)
+            carrier.hp=int(carrier.full*.55)
+            self.initialized=True
         if self.whale:
             ships=list(ships)
             self.whale_phase(elapsed,ships)
@@ -145,10 +168,54 @@ class Mission(n.Newport):
             # Hold the harbor; spread the two groups across its entrances.
             return self.op.fronts[int(state.identity>=2001+len(self.op.waves[0]))]
         if self.op is RAPTOR:
-            if state.identity==n.REPAIR:
+            if state.identity==n.ROMEO and self.underway:
                 return self.op.goal
             return self.escort
         return self.op.start if self.returning and not state.team else self.op.goal
+
+    def support(self,fleet,dt):
+        if self.raptor and self.heal_due:
+            carrier=fleet.ships[n.ROMEO]
+            if carrier.hp>0:
+                carrier.hp=min(carrier.full,carrier.hp+self.heal_due)
+                yield carrier
+            self.heal_due=0
+        for ship in n.Newport.support(self,fleet,dt):
+            yield ship
+
+    def rescue(self,roster,dt,events):
+        tender,carrier=roster[n.REPAIR],roster[n.ROMEO]
+        self.escort=carrier.position
+        self.lost=carrier.hp<=0
+        if tender.hp<=0:
+            self.repair_center=None
+            if not self.tender_lost:
+                self.tender_lost=True
+                events.append(dict(kind='newport',voice='repair',text='Repair ship sunk. Cover Raptor!'))
+        if self.lost or self.underway:
+            return
+        nearby=any(not s.team and s.identity not in (n.ROMEO,n.REPAIR) and s.hp>0
+                   and gap(s.position,self.escort)<=100. for s in roster.values())
+        docked=tender.hp>0 and gap(tender.position,self.escort)<=100.
+        # Friendly crews can take over if the tender sinks or runs aground.
+        rate=1. if docked else .5 if nearby and (self.tender_lost or self.clock>=180.) else 0.
+        old=self.repaired
+        self.repaired=min(90.,old+dt*rate)
+        self.heal_due+=int(carrier.full*.45*self.repaired/90.)-int(carrier.full*.45*old/90.)
+        if self.repaired>=90.:
+            self.underway=True
+            self.departed=self.clock
+            events.append(dict(kind='newport',voice='r15',text='Repairs complete. Escort Raptor east!'))
+        elif self.clock>=self.next_hint or (not old and rate):
+            self.next_hint=self.clock+30.
+            text=('Raptor repairs: %d%%'%int(self.repaired*100/90.) if rate else
+                  'Move within 3 km of Raptor to assist' if self.tender_lost or self.clock>=180.
+                  else 'Protect the repair ship en route to Raptor')
+            events.append(dict(kind='newport',text=text))
+        else:
+            return
+        print('raptor time=%.1f tender_range=%.1f repair=%.1f hp=%d' %
+              (self.clock,gap(tender.position,self.escort)*.03,self.repaired,carrier.hp))
 
     def tick(self,elapsed,ships):
         if self.outcome:
@@ -170,7 +237,7 @@ class Mission(n.Newport):
         if wave!=self.wave:
             self.wave=wave
             first={WHALE:'Destroy the harbor defenders, then withdraw',
-                   RAPTOR:'Protect Raptor on the route east',
+                   RAPTOR:'Raptor disabled. Escort the repair ship to the carrier.',
                    FRONTIER:'Defend the airfield perimeter'}
             voice = {WHALE:('whale_start',)+(None,)*(len(WHALE.times)-1), RAPTOR:('r14',None,None),
                      FRONTIER:(None,None,None,None)}[op][wave]
@@ -211,12 +278,12 @@ class Mission(n.Newport):
                     text='Harbor defenders left: %d. Interceptors optional.'%defenders
                 events.append(dict(kind='newport',text=text))
         elif op is RAPTOR:
+            self.rescue(roster,self.clock-before,events)
+            allies=[s for s in allies if s.identity!=n.ROMEO]
             lose=self.lost
-            if not lose:
-                for at,key,msg in ((7,'r15','Raptor is underway'),(18,'r19','Approach Raptor for repairs')):
-                    if before<at<=self.clock:
-                        events.append(dict(kind='newport',voice=key,text=msg))
-            win=gap(self.escort,op.goal)<=110
+            if self.underway and not lose and not self.tender_lost and before<self.departed+18<=self.clock:
+                events.append(dict(kind='newport',voice='r19',text='Approach the repair ship for repairs'))
+            win=self.underway and gap(self.escort,op.goal)<=110
         else:
             zone.tick(before,self.clock,[s for s in alive if not self.waiting(s)])
             lose=zone.owner==1

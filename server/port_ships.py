@@ -14,7 +14,7 @@ if SIEGFRIED_E in SHIPS:
     raise ValueError('Event cruiser ID collision')
 SHIPS[SIEGFRIED_E] = copy.deepcopy(SHIPS[3762206512])
 SHIPS[SIEGFRIED_E].update(name='PGSC999_Siegfried_E',index='PGSC999',level=11,
-                          group='special',costGold=1,costCR=0,costXP=0)
+                          group='retired',costGold=0,costCR=0,costXP=0)
 ARP_YAMATO = 3560912592
 if ARP_YAMATO in SHIPS:
     raise ValueError('ARP Yamato already registered')

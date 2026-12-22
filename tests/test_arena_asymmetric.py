@@ -27,6 +27,49 @@ class Asymmetric(unittest.TestCase):
         self.assertTrue(a.enqueue(raw))
         return a
 
+    def test_raptor_rescue(self):
+        port_web.select_asymmetric('raptor')
+        a=self.launch(9)
+        for i in range(1,int(a.queue_duration*10)):
+            a.queue_update(i/10.)
+        a.queue_update(a.queue_duration)
+        for _ in range(2):
+            a.at-=1
+            a.tick()
+        a.begin()
+        op=a.objectives
+        fleet=a.duel.fleet
+        c,tender=fleet.ships[1009],fleet.ships[1008]
+        self.assertEqual(c.ship['species'],'AirCarrier')
+        self.assertFalse(a.duel.fleet_air)
+        self.assertEqual(c.hp,int(c.full*.55))
+        def advance(dt):
+            events=op.tick(op.clock+dt,fleet.ships.values())
+            a.duel.apply_objective_bonuses(dt,False)
+            return [e.get('voice') for e in events]
+        self.assertNotIn('r15',advance(20))
+        self.assertEqual(op.repaired,0.)
+        tender.driver.position=c.position
+        advance(45)
+        self.assertFalse(op.underway)
+        self.assertGreater(c.hp,c.full*.75)
+        tender.driver.position=op.op.start
+        advance(10)
+        self.assertEqual(op.repaired,45.)
+        tender.hp=0
+        fleet.ships[1001].driver.position=c.position
+        self.assertIn('r15',advance(90))
+        self.assertTrue(op.underway)
+        self.assertIsNone(op.repair_center)
+        c.driver.position=op.op.goal
+        advance(1)
+        self.assertEqual(op.outcome,'win')
+        import operations
+        op=operations.Mission(operations.RAPTOR)
+        c.hp=0
+        self.assertIn('raptor_sunk',advance(1))
+        self.assertEqual(op.outcome,'loss')
+
     def test_newport(self):
         port_web.select_asymmetric('newport')
         a=self.launch(6)

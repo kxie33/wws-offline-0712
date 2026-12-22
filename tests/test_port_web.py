@@ -151,10 +151,11 @@ class PortWebTests(unittest.TestCase):
                 self.assertIn('href="/%s"' % dest, html)
             images.update(re.findall(r'src="(/art/[^"]+)"', html))
             if page == 'shop':
-                self.assertEqual(html.count('data-group="premium"'), 120)
+                self.assertEqual(html.count('data-group="premium"'), 126)
+                self.assertNotIn('3247355696', html)
                 self.assertIn('data-price="2500"', self.tile(html, ISHIZUCHI))
             if page == 'armory':
-                self.assertEqual(len(re.findall(r'<article [^>]*data-group="bundle"', html)), 56)
+                self.assertEqual(len(re.findall(r'<article [^>]*data-group="bundle"', html)), 59)
                 self.assertIn(u'弗林特', self.tile(html, 201))
                 self.assertIn(u'常规补给', html)
             if page == 'inventory':
