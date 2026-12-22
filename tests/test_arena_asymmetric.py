@@ -91,6 +91,15 @@ class Asymmetric(unittest.TestCase):
             for row in rows:
                 fields=dict((PLAYER_FIELDS[k],v) for k,v in row)
                 self.assertEqual(fields['isHidden'],hidden and fields['teamId']==1)
+        from port_arena import pack
+        participants=a.extras+[op.reinforcements[k] for k in sorted(op.reinforcements)]
+        players=roster(a.ship,a.bot,participants,True)
+        self.assertEqual(len(players),81)
+        self.assertIn(pack(players).encode('hex'),a.scene[1]['data'])
+        self.assertEqual(sum(frame['id']==12 for frame in a.scene),18)  # logic + 9 allies + 8 enemies
+        for row in players:
+            fields=dict((PLAYER_FIELDS[k],v) for k,v in row)
+            self.assertEqual(a.public_roster[fields['shipId']][0],fields['id'])
         last={}
         for wave in range(9):
             self.assertEqual(len(d.fleet.ships),max(33,9+8*(wave+1)))

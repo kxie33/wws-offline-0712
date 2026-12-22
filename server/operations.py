@@ -345,13 +345,29 @@ class Annihilation(n.Newport):
         self.next_at=0.
         self.pending=[]
         self.detached_at=None
-        self.entries=[]
+        self.reinforcements={}
         self.announced=0
 
     def npc_goal(self,state):
         if state.identity==n.REPAIR:
             return self.op.start
         return self.op.start if state.team else self.op.goal
+
+    def prepare_roster(self,bot,extras):
+        # Vehicle.onEnterWorld needs an owner from the initial arena snapshot.
+        # Room deltas alone do not register new players in the 1219756 client.
+        hulls={e['id']:e['ship'] for e in extras if e['team']==1}
+        hulls[2001]=bot
+        entries=[]
+        for wave in range(3,self.waves):
+            for i in range(self.size):
+                key=2001+wave*self.size+i
+                source=2001+((wave+i)%3)*self.size+(i+wave//3)%self.size
+                entry=dict(id=key,avatar=40+key-2025,account=-key,
+                           name=':Ocean-%02d:'%(key-2000),team=1,ship=hulls[source])
+                entries.append(entry)
+                self.reinforcements[key]=entry
+        return entries
 
     def deferred_vehicle(self,key):
         return key>=2001+self.size
@@ -394,21 +410,15 @@ class Annihilation(n.Newport):
                               duel.sight.firing_until,duel.smoke.generators):
                     table.pop(old,None)
                 out.append(message(18,struct.pack('<I',old)))
-                # Change the formation between rotations using preloaded hulls.
-                source=2001+((self.wave+i)%3)*self.size+(i+self.wave//3)%self.size
-                self.entries.append(dict(id=key,avatar=40+key-2025,account=-key,
-                    name=':Ocean-%02d:'%(key-2000),team=1,ship=duel.fleet.ships[source].ship))
-            out.extend(duel.register_wave(self.entries))
             self.detached_at=duel.clock
-            print('annihilation register wave=%d first=%d' % (self.wave+1,first))
+            print('annihilation retire before wave=%d first=%d' % (self.wave+1,first))
         if self.pending:
-            for i,key in enumerate(self.pending):
-                if self.entries:
+            for key in self.pending:
+                if key in self.reinforcements:
                     slot=2001+(key-2001)%(3*self.size)
-                    duel.add_enemy(self.entries[i],*self.spawns[slot])
+                    duel.add_enemy(self.reinforcements[key],*self.spawns[slot])
                 out.extend(duel.enter_enemy(key))
             self.pending=[]
-            self.entries=[]
             self.detached_at=None
         return out
 
