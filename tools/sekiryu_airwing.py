@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 from packages import package_files
+from ship_asset_builder import primitive_file
 from sekiryu_livery import ROOT, NAME, buffers, raster, dds
 from hiei_ui import mo_read, mo_write
 
@@ -107,8 +108,7 @@ def element(parent,name,text):
 
 
 def model(stage,kind,mesh,path,raw):
-    # The vertices stay in the local package. Only the ARP plane definitions
-    # select these materials, leaving stock models and the aircraft pool alone.
+    # Only the ARP plane definitions select the Solar material and mesh.
     stock = Path(path).with_suffix('')
     assert stock.name==mesh and stock.parent.parent.name==kind
     key = mesh+'_Solar'
@@ -147,6 +147,9 @@ def model(stage,kind,mesh,path,raw):
     bb = ET.SubElement(visual,'boundingBox')
     element(bb,'min','-.50 -.02 -.59')
     element(bb,'max','.50 .32 .24')
+    # 1219756 resolves each section against the visual's own .primitives.
+    # A full resource path here gets appended to the Solar filename.
+    bindings = {}
     for part in PARTS:
         if part!='hull':
             node(body,part)
@@ -154,12 +157,14 @@ def model(stage,kind,mesh,path,raw):
         element(rs,'treatAsWorldSpaceObject','false')
         element(rs,'node',part)
         geo = ET.SubElement(rs,'geometry')
-        prefix = path+'/'+part+'Shape.'
-        element(geo,'vertices',prefix+'vertices')
-        element(geo,'primitive',prefix+'indices')
+        for tag,suffix in (('vertices','vertices'),('primitive','indices')):
+            section = part+'Shape.'+suffix
+            bindings[section] = sections[section]
+            element(geo,tag,section)
         mat = ET.SubElement(element(geo,'primitiveGroup',0),'material')
         element(mat,'identifier','SHIPMAT_EMISSIVE_PBS_Hull')
         element(mat,'mfm',(folder/(key+'.mfm')).as_posix())
+    (dest/(key+'.primitives')).write_bytes(primitive_file(bindings))
     ET.ElementTree(visual).write(dest/(key+'.visual'),encoding='utf-8')
 
 

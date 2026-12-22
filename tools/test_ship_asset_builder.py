@@ -4,13 +4,16 @@ Run from the project root with python tools/test_ship_asset_builder.py.
 The optional resource test reads staged models only, never a running client.
 """
 from collections import Counter
+from pathlib import Path
 import struct
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 import numpy as np
 
-from ship_asset_builder import CACHE, skin_batches, wire_bind_pose, vertex_buffer
+from ship_asset_builder import CACHE, primitive_file, skin_batches, wire_bind_pose, vertex_buffer
 
 
 def vertices(n, stride=36):
@@ -104,6 +107,32 @@ class SkinPalettes(unittest.TestCase):
         v = vertices(10, 32)
         out = wire_bind_pose(v, ['root'], {'root': np.eye(4)})
         np.testing.assert_array_equal(out, np.column_stack([v[:, :20], v[:, 28:]]))
+
+
+class SolarAircraft(unittest.TestCase):
+    def test_visual_resolves_all_parts_in_its_own_mesh(self):
+        import sekiryu_airwing as wing
+        sections = {part+'Shape.'+suffix: (part+suffix).encode('ascii')
+                    for part in wing.PARTS for suffix in ('vertices', 'indices')}
+        source = primitive_file(dict(sections, unused=b'not rendered'))
+        atlas = np.zeros((8, 8, 6), dtype='uint8')
+        with TemporaryDirectory() as folder, patch.object(wing, 'atlas', return_value=atlas), \
+                patch.object(wing, 'dds', return_value=b'texture'):
+            stage = Path(folder)
+            for kind in ('fighter', 'bomber'):
+                wing.model(stage, kind, 'Plane', kind+'/Plane/Plane.primitives', source)
+                model = stage / kind / 'Plane_Solar' / 'Plane_Solar.model'
+                stem = stage / ET.parse(model).findtext('nodefullVisual')
+                visual = ET.parse(stem.with_suffix('.visual'))
+                local = wing.buffers(stem.with_suffix('.primitives'))
+                self.assertEqual(local, sections)
+                refs = []
+                for geo in visual.iter('geometry'):
+                    refs.extend(geo.findtext(tag) for tag in ('vertices', 'primitive'))
+                    material = geo.findtext('primitiveGroup/material/mfm')
+                    self.assertEqual(stage / material, stem.with_suffix('.mfm'))
+                self.assertCountEqual(refs, local.keys())
+                self.assertFalse((stage / kind / 'Plane').exists())
 
 
 @unittest.skipUnless((CACHE / 'resources/content/gameplay').is_dir(), 'needs staged models')
