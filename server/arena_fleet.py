@@ -357,6 +357,8 @@ class FleetVision(OceanVision):
         own = d.fleet.ships[PLAYER]
         out,contacts,changes = [select()],[],[]
         for key,state in sorted(d.fleet.ships.items()):
+            if getattr(state,'reserve',False) and hasattr(getattr(d,'objectives',None),'deferred_vehicle'):
+                continue
             spotted = state.hp>0 and not getattr(state,'reserve',False) and (state.team==0 or bool(self.spotted(0,state)))
             if d.clock<getattr(state,'marker_after',0.):
                 spotted=False
@@ -613,50 +615,51 @@ class FleetDuel(Duel):
     def initial(self):
         out = Duel.initial(self)
         for key,state in sorted(self.fleet.ships.items()):
+            if getattr(state,'reserve',False) and hasattr(getattr(self,'objectives',None),'deferred_vehicle'):
+                continue
             if key not in (PLAYER,BOT):
                 out.append(state.driver.update())
         return out
 
-    def replace_enemy(self,key,position,yaw):
-        """After wreck expiry, recreate one vehicle while retaining its roster owner."""
-        old=self.fleet.ships[key]
-        if old.hp or not old.team:
-            raise ValueError('Only a sunk enemy may be replaced')
-        ship=old.ship
+    def add_enemy(self,entry,position,yaw):
+        key,ship=entry['id'],entry['ship']
+        if key in self.fleet.ships:
+            raise ValueError('Duplicate reinforcement ID')
         # Avoid materializing on a ship that sailed to the previous wave's spawn.
         if any(distance(s.position,position)<48. for s in self.fleet.living()):
             points=[(x,0.,z) for x in range(-510,511,85) for z in range(85,511,85)]
             position=min((p for p in points if all(distance(p,s.position)>=48. for s in self.fleet.living())),
                          key=lambda p:distance(position,p))
         driver=Driver(ship['motion'],position,yaw,key)
-        driver.bounds,driver.terrain=old.driver.bounds,None
-        state=ShipState(driver,ship,1,old.avatar,old.account,old.name)
+        driver.bounds,driver.terrain=self.player.bounds,None
+        state=ShipState(driver,ship,1,entry['avatar'],entry['account'],entry['name'])
         if self.effects.armored:
             driver.armor=HullArmor(ship['armor'])
         self.modules[key]=Modules(ship,driver)
         state.fire=FleetFires(self,state)
         state.next_shot=self.clock+8.+key%5
         self.fleet.ships[key]=state
-        if key==BOT:
-            self.bot=driver
-            self.enemy_hp=state.hp
-        for table in (self.sight.wrecks,self.sight.marker_retry,self.sight.visible,
-                      self.sight.firing_until,self.smoke.generators):
-            table.pop(key,None)
-        self.sight.invalidate_contacts()
-        for other in self.fleet.living():
-            other.last_seen.pop(key,None)
+        self.sight.profiles[key]=ship['visibility']
+        self.target_shift[key]=ship.get('targetShift',1.)
+        self.shots_by_owner[key]=Counter()
+        self.air.aa_zones[key]=ship['auras']
         self.air.aa_tracking[key]=0
+        self.effects.damage_factors[key]=.70
+        self.effects.main_dispersion[key]=self.effects.main_dispersion.get(key,1.)*1.35
+
+    def enter_enemy(self,key):
+        state=self.fleet.ships[key]
+        ship=state.ship
+        self.sight.invalidate_contacts()
         self.map_at=self.clock
-        props=dict(owner=old.avatar,shipConfig=dict(shipId=ship['sid'],cd=ship['cd']),
+        props=dict(owner=state.avatar,shipConfig=dict(shipId=ship['sid'],cd=ship['cd']),
                    teamId=1,isBot=1,isAlive=1,uiEnabled=0,health=float(state.hp),speedSignDir=1,
                    airDefenseTargetId=[0]*len(ship['auras']),targetLocalPos=0xffff,
                    crewModifiersCompactParams=ship['crewModifiers'])
-        print('annihilation recreate',key,position)
-        # Let the roster revive and the new model load before discovery.
+        print('annihilation enter',key,state.avatar,state.name,ship['sid'])
         state.marker_after=self.clock+1.
         return [select()]+self.w.entity(
-            'Vehicle',key,old.avatar,position,yaw,props)+[select()]
+            'Vehicle',key,state.avatar,state.position,state.yaw,props)+[select()]
 
     def prepare_initial_routes(self):
         if self.passive_target or not getattr(self,'objectives',None):

@@ -327,7 +327,7 @@ class Mission(n.Newport):
 
 
 class Annihilation(n.Newport):
-    """Recycle three groups of eight hulls behind a fixed 1219756 scoreboard."""
+    """Rotate three spawn areas, giving every reinforcement a unique identity."""
     op=OCEAN
     hide_enemy_roster=True
     success=False
@@ -345,6 +345,7 @@ class Annihilation(n.Newport):
         self.next_at=0.
         self.pending=[]
         self.detached_at=None
+        self.entries=[]
         self.announced=0
 
     def npc_goal(self,state):
@@ -352,10 +353,12 @@ class Annihilation(n.Newport):
             return self.op.start
         return self.op.start if state.team else self.op.goal
 
+    def deferred_vehicle(self,key):
+        return key>=2001+self.size
+
     def deploy_wave(self,elapsed,ships):
         if self.outcome or self.next_at is None or elapsed<self.next_at:
             return
-        # Do not reuse IDs in the same response as the leave-world messages.
         if self.wave>=3 and (self.detached_at is None or elapsed-self.detached_at<1.):
             return
         rows={s.identity:s for s in ships if s.team}
@@ -363,39 +366,50 @@ class Annihilation(n.Newport):
             for key,s in rows.items():
                 self.spawns[key]=(s.position,s.yaw)
                 s.reserve=True
-        first=2001+(self.wave%3)*self.size
+        first=2001+self.wave*self.size
         for key in range(first,first+self.size):
-            if key in self.dead:
-                self.pending.append(key)
-            else:
+            if key in rows:
                 rows[key].reserve=False
-                if self.wave:
-                    rows[key].marker_after=elapsed+1.
+            if self.wave:
+                self.pending.append(key)
         self.wave+=1
         self.next_at=None
 
     def reinforce(self,duel):
+        from arena_codec import message,select
+        import struct
         out=[]
         if (self.wave>=3 and self.next_at is not None and self.detached_at is None
                 and duel.clock>=self.next_at-1.):
-            from arena_codec import message,select
-            import struct
-            first=2001+(self.wave%3)*self.size
+            first=2001+self.wave*self.size
             out.append(select())
-            for key in range(first,first+self.size):
-                assert key in self.dead and not duel.fleet.ships[key].hp
-                duel.sight.wrecks.pop(key,None)
-                duel.sight.marker_retry.pop(key,None)
-                duel.sight.visible[key]=False
-                out.append(message(18,struct.pack('<I',key)))
+            for i in range(self.size):
+                key=first+i
+                old=key-3*self.size
+                state=duel.fleet.ships[old]
+                if old not in self.dead or state.hp:
+                    raise ValueError('Cannot retire a living enemy')
+                state.reserve=True
+                for table in (duel.sight.wrecks,duel.sight.marker_retry,duel.sight.visible,
+                              duel.sight.firing_until,duel.smoke.generators):
+                    table.pop(old,None)
+                out.append(message(18,struct.pack('<I',old)))
+                # Change the formation between rotations using preloaded hulls.
+                source=2001+((self.wave+i)%3)*self.size+(i+self.wave//3)%self.size
+                self.entries.append(dict(id=key,avatar=40+key-2025,account=-key,
+                    name=':Ocean-%02d:'%(key-2000),team=1,ship=duel.fleet.ships[source].ship))
+            out.extend(duel.register_wave(self.entries))
             self.detached_at=duel.clock
-            print('annihilation detach wave=%d first=%d' % (self.wave+1,first))
+            print('annihilation register wave=%d first=%d' % (self.wave+1,first))
         if self.pending:
+            for i,key in enumerate(self.pending):
+                if self.entries:
+                    slot=2001+(key-2001)%(3*self.size)
+                    duel.add_enemy(self.entries[i],*self.spawns[slot])
+                out.extend(duel.enter_enemy(key))
+            self.pending=[]
+            self.entries=[]
             self.detached_at=None
-        for key in self.pending:
-            out.extend(duel.replace_enemy(key,*self.spawns[key]))
-            del self.dead[key]
-        self.pending=[]
         return out
 
     def tick(self,elapsed,ships):
@@ -430,7 +444,7 @@ class Annihilation(n.Newport):
         elif self.clock>=self.duration:
             self._finish(1,'time_limit')
         elif not enemies and self.next_at is None:
-            first=2001+(self.wave%3)*self.size
+            first=2001+(self.wave-3)*self.size
             ready=[self.dead[k]+WRECK_LIFETIME+2. for k in range(first,first+self.size) if k in self.dead]
             self.next_at=max([self.clock+15.]+ready)
             events.append(dict(kind='newport',text='Wave clear. Next wave in %ds' % int(self.next_at-self.clock)))

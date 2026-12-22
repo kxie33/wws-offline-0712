@@ -70,7 +70,7 @@ class Asymmetric(unittest.TestCase):
         self.assertIn('raptor_sunk',advance(1))
         self.assertEqual(op.outcome,'loss')
 
-    def test_open_sea_recycles_only_expired_wrecks(self):
+    def test_open_sea_registers_unique_reinforcements(self):
         port_web.select_asymmetric('annihilation')
         a=self.launch(9)
         self.assertEqual(a.map_key,'00_CO_ocean')
@@ -93,14 +93,13 @@ class Asymmetric(unittest.TestCase):
                 self.assertEqual(fields['isHidden'],hidden and fields['teamId']==1)
         last={}
         for wave in range(9):
-            self.assertEqual(len(d.fleet.ships),33)
+            self.assertEqual(len(d.fleet.ships),max(33,9+8*(wave+1)))
             self.assertEqual(len(d.fleet.living(1)),8)
             for s in d.fleet.living(1):
-                if s.identity in last:
-                    prior,at=last[s.identity]
-                    self.assertIsNot(s,prior)
-                    self.assertGreater(d.clock-at,WRECK_LIFETIME)
-                    self.assertEqual(s.hp,s.full)
+                self.assertNotIn(s.identity,last)
+                self.assertEqual(s.hp,s.full)
+                self.assertIn(s.identity,a.public_roster)
+                self.assertIn(s.identity,d.sight.profiles)
                 d.score(True,s.hp+1,target=s.identity,owner=1001)
                 last[s.identity]=s,d.clock
             d.tick(d.clock+1.)
@@ -109,14 +108,16 @@ class Asymmetric(unittest.TestCase):
                 self.assertFalse(op.outcome)
                 a.roster_updates()
                 if wave>=2:
-                    first=2001+((wave+1)%3)*8
+                    first=2001+(wave-2)*8
+                    self.assertGreater(op.next_at-1.-last[first][1],WRECK_LIFETIME)
                     leave=message(18,struct.pack('<I',first))
                     self.assertIn(leave,d.tick(op.next_at-1.))
                     self.assertFalse(d.fleet.living(1))
+                    self.assertFalse(a.roster_updates())
                 frames=d.tick(op.next_at+.1)
                 if wave>=2:
                     self.assertNotIn(leave,frames)
-                    self.assertTrue(a.roster_updates())
+                    self.assertFalse(a.roster_updates())
                 enemy=d.fleet.living(1)[0]
                 self.assertFalse(enemy.visible)
                 x,y,z=d.player.position
@@ -127,7 +128,11 @@ class Asymmetric(unittest.TestCase):
                 d.handle(44,raw)
                 self.assertEqual(d.goal,enemy.identity)
                 op.tick(d.clock,d.fleet.ships.values())
+        for attr in ('account','name','avatar'):
+            self.assertEqual(len(set(getattr(s,attr) for s in d.fleet.ships.values())),81)
         self.assertEqual((op.outcome,op.sunk,d.kills),('win',72,72))
+        from arena_afterbattle import _fleet_players
+        self.assertEqual(len(_fleet_players(a,dict(seconds=int(d.clock),xp=0))),81)
 
     def test_ocean_rotation(self):
         import BattleDefinitions as bd

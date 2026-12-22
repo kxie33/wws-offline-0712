@@ -492,12 +492,16 @@ def roster(ship,bot,extras=None,hide_enemies=False):
             item['isHidden']=item['teamId']==1
     return [[(i,item[name]) for i,name in enumerate(PLAYER_FIELDS) if name in item] for item in players]
 
+def hide_enemy_roster(objectives):
+    return (getattr(objectives,'hide_enemy_roster',False) and
+            os.environ.get('WWS0712_SHOW_OCEAN_ENEMIES')!='1')
+
+
 def world(w,ship,bot,arena_id,queue=1,extras=None,spawns=None,battle_type=0,objectives=None,
           map_spec=None,spawn_headings=None,forecast=None):
     pos,opposite=(spawns or spawn_positions())[:2]
     own_yaw,enemy_yaw=spawn_headings or spawn_yaws()
-    hide_enemies=(getattr(objectives,'hide_enemy_roster',False) and
-                  os.environ.get('WWS0712_SHOW_OCEAN_ENEMIES')!='1')
+    hide_enemies=hide_enemy_roster(objectives)
     state=dict(arenaUniqueId=arena_id,teamBuildTypeId=2 if queue==2 else 0,playersStates=pack(roster(ship,bot,extras,hide_enemies)),buildingsInfo=pack([]))
     weather=arena_weather.params(w)
     avatar=dict(ownShipId=SELF,teamId=0,vehiclePosition=pos,isBattleStopped=0,
@@ -525,6 +529,8 @@ def world(w,ship,bot,arena_id,queue=1,extras=None,spawns=None,battle_type=0,obje
         crewModifiersCompactParams=bot['crewModifiers'])
     result+=w.entity('Vehicle',ENEMY,3,opposite,enemy_yaw,enemy)
     for extra in extras or []:
+        if getattr(objectives,'deferred_vehicle',lambda key:False)(extra['id']):
+            continue
         spec=extra['ship']
         props=dict(enemy,owner=extra['avatar'],teamId=extra['team'],health=float(spec['hp']),
                    shipConfig=dict(shipId=spec['sid'],cd=spec['cd']),airDefenseTargetId=[0]*len(spec['auras']),
@@ -956,6 +962,8 @@ class Arena(object):
             identities = [SELF,ENEMY]+[extra['id'] for extra in self.extras]
             self.public_roster = dict((key,(idx,0,True,self.duel.fleet.ships[key].full))
                                       for idx,key in enumerate(identities,1))
+        if hasattr(self.objectives,'deferred_vehicle'):
+            self.duel.register_wave=self.register_wave
         # The native chat waits for both the UI and the history snapshot.
         # Each offline battle starts with an empty team chat.
         initial=[select(),self.w.method('Avatar','onWorldStateReceived',[]),
@@ -969,10 +977,23 @@ class Arena(object):
             messages.append(self.w.property('BattleLogic','battleStage',stage))
         return messages+[select()]
 
+    def register_wave(self,entries):
+        # Register players before their vehicles enter the world. Previous
+        # players keep their IDs for late hits, ribbons and the final report.
+        rows=roster(self.ship,self.bot,entries,hide_enemy_roster(self.objectives))[2:]
+        for row,entry in zip(rows,entries):
+            index=len(self.public_roster)+1
+            row[:]=[(field,index if field==PLAYER_ID else value) for field,value in row]
+            self.public_roster[entry['id']]=(index,0,True,entry['ship']['hp'])
+        return [select(),self.w.method('Avatar','onGameRoomStateChanged',[pack(rows)])]
+
     def roster_updates(self):
         registry=self.duel.fleet
         rows=[]
         for identity,(index,old_kills,old_alive,old_max_hp) in sorted(self.public_roster.items()):
+            # New players are registered one second before entity creation.
+            if identity not in registry.ships:
+                continue
             ship=registry.ships[identity]
             kills,alive,max_hp=registry.kills[identity],bool(ship.hp),ship.full
             row=[(PLAYER_ID,index)]
