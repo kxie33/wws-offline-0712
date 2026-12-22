@@ -472,7 +472,7 @@ def arms_race_water_pairs(spec,terrain,spawns,extras):
     return pairs
 
 
-def roster(ship,bot,extras=None):
+def roster(ship,bot,extras=None,hide_enemies=False):
     player=dict(id=1,accountDBID=1,avatarId=LOCAL_AVATAR_ID,name=ship.get('playerName',DEFAULT_PLAYER_NAME.encode('ascii')),realm='na',shipId=SELF,
         shipParamsId=ship['sid'],skinId=ship['sid'],shipComponents=None,teamId=0,isAlive=True,
         crewParams=(ship['crew'],[False]*4),isBot=False,isConnected=True,isClientLoaded=True,
@@ -487,13 +487,18 @@ def roster(ship,bot,extras=None):
         players.append(dict(enemy,id=index+3,accountDBID=extra['account'],avatarId=extra['avatar'],
                        name=extra['name'],shipId=extra['id'],shipParamsId=spec['sid'],skinId=spec['sid'],
                        teamId=extra['team'],maxHealth=spec['hp']))
+    if hide_enemies:
+        for item in players:
+            item['isHidden']=item['teamId']==1
     return [[(i,item[name]) for i,name in enumerate(PLAYER_FIELDS) if name in item] for item in players]
 
 def world(w,ship,bot,arena_id,queue=1,extras=None,spawns=None,battle_type=0,objectives=None,
           map_spec=None,spawn_headings=None,forecast=None):
     pos,opposite=(spawns or spawn_positions())[:2]
     own_yaw,enemy_yaw=spawn_headings or spawn_yaws()
-    state=dict(arenaUniqueId=arena_id,teamBuildTypeId=2 if queue==2 else 0,playersStates=pack(roster(ship,bot,extras)),buildingsInfo=pack([]))
+    hide_enemies=(getattr(objectives,'hide_enemy_roster',False) and
+                  os.environ.get('WWS0712_SHOW_OCEAN_ENEMIES')!='1')
+    state=dict(arenaUniqueId=arena_id,teamBuildTypeId=2 if queue==2 else 0,playersStates=pack(roster(ship,bot,extras,hide_enemies)),buildingsInfo=pack([]))
     weather=arena_weather.params(w)
     avatar=dict(ownShipId=SELF,teamId=0,vehiclePosition=pos,isBattleStopped=0,
        weatherParams=weather,visibilityDistances=dict(byShip=2000.,byPlane=2000.,bySmoke=2000.))

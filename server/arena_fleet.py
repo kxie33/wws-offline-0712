@@ -358,6 +358,8 @@ class FleetVision(OceanVision):
         out,contacts,changes = [select()],[],[]
         for key,state in sorted(d.fleet.ships.items()):
             spotted = state.hp>0 and not getattr(state,'reserve',False) and (state.team==0 or bool(self.spotted(0,state)))
+            if d.clock<getattr(state,'marker_after',0.):
+                spotted=False
             visible = spotted and (state.team==0 or self.in_view(own,state))
             state.visible = visible
             contacts.append(minimap(state) if spotted else dict(vehicleID=key,packedData=1<<31))
@@ -376,7 +378,7 @@ class FleetVision(OceanVision):
                 del self.marker_retry[key]
             if key!=PLAYER and (changed or retry or (force and state.hp>0)):
                 changes.append((key,visible))
-                if d.trace_battle:
+                if d.trace_battle or hasattr(state,'marker_after'):
                     sys.stdout.write('ocean fleet vision %s %s %s\n'%(round(d.clock,2),key,int(visible)))
             self.visible[key] = visible
         # Discovery must precede ShipMarker.show; hidden markers must be closed
@@ -617,7 +619,6 @@ class FleetDuel(Duel):
 
     def replace_enemy(self,key,position,yaw):
         """After wreck expiry, recreate one vehicle while retaining its roster owner."""
-        from arena_codec import message
         old=self.fleet.ships[key]
         if old.hp or not old.team:
             raise ValueError('Only a sunk enemy may be replaced')
@@ -652,7 +653,9 @@ class FleetDuel(Duel):
                    airDefenseTargetId=[0]*len(ship['auras']),targetLocalPos=0xffff,
                    crewModifiersCompactParams=ship['crewModifiers'])
         print('annihilation recreate',key,position)
-        return [select(),message(18,struct.pack('<I',key))]+self.w.entity(
+        # Let the roster revive and the new model load before discovery.
+        state.marker_after=self.clock+1.
+        return [select()]+self.w.entity(
             'Vehicle',key,old.avatar,position,yaw,props)+[select()]
 
     def prepare_initial_routes(self):
@@ -677,6 +680,9 @@ class FleetDuel(Duel):
             if kind in (0,2):
                 state = self.fleet.ships.get(key)
                 self.goal = key if lock and state and state.hp>0 and state.team==1 and state.visible else 0
+                if getattr(getattr(self,'objectives',None),'hide_enemy_roster',False):
+                    print('annihilation lock t=%.2f request=%s key=%s accepted=%s' %
+                          (self.clock,lock,key,self.goal))
             elif kind==4:
                 self.air.select_air_target(lock,key)
             elif kind==1:

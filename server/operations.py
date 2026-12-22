@@ -329,6 +329,7 @@ class Mission(n.Newport):
 class Annihilation(n.Newport):
     """Recycle three groups of eight hulls behind a fixed 1219756 scoreboard."""
     op=OCEAN
+    hide_enemy_roster=True
     success=False
     waves=9
     size=8
@@ -343,6 +344,7 @@ class Annihilation(n.Newport):
         self.spawns={}
         self.next_at=0.
         self.pending=[]
+        self.detached_at=None
         self.announced=0
 
     def npc_goal(self,state):
@@ -352,6 +354,9 @@ class Annihilation(n.Newport):
 
     def deploy_wave(self,elapsed,ships):
         if self.outcome or self.next_at is None or elapsed<self.next_at:
+            return
+        # Do not reuse IDs in the same response as the leave-world messages.
+        if self.wave>=3 and (self.detached_at is None or elapsed-self.detached_at<1.):
             return
         rows={s.identity:s for s in ships if s.team}
         if not self.spawns:
@@ -364,11 +369,29 @@ class Annihilation(n.Newport):
                 self.pending.append(key)
             else:
                 rows[key].reserve=False
+                if self.wave:
+                    rows[key].marker_after=elapsed+1.
         self.wave+=1
         self.next_at=None
 
     def reinforce(self,duel):
         out=[]
+        if (self.wave>=3 and self.next_at is not None and self.detached_at is None
+                and duel.clock>=self.next_at-1.):
+            from arena_codec import message,select
+            import struct
+            first=2001+(self.wave%3)*self.size
+            out.append(select())
+            for key in range(first,first+self.size):
+                assert key in self.dead and not duel.fleet.ships[key].hp
+                duel.sight.wrecks.pop(key,None)
+                duel.sight.marker_retry.pop(key,None)
+                duel.sight.visible[key]=False
+                out.append(message(18,struct.pack('<I',key)))
+            self.detached_at=duel.clock
+            print('annihilation detach wave=%d first=%d' % (self.wave+1,first))
+        if self.pending:
+            self.detached_at=None
         for key in self.pending:
             out.extend(duel.replace_enemy(key,*self.spawns[key]))
             del self.dead[key]

@@ -83,6 +83,14 @@ class Asymmetric(unittest.TestCase):
         a.begin()
         d,op=a.duel,a.objectives
         from arena_fleet import WRECK_LIFETIME
+        from port_arena import roster,PLAYER_FIELDS
+        from arena_codec import message
+        for hidden in (True,False):
+            rows=roster(a.ship,a.bot,a.extras,hidden)
+            self.assertEqual(len(rows),33)
+            for row in rows:
+                fields=dict((PLAYER_FIELDS[k],v) for k,v in row)
+                self.assertEqual(fields['isHidden'],hidden and fields['teamId']==1)
         last={}
         for wave in range(9):
             self.assertEqual(len(d.fleet.ships),33)
@@ -99,7 +107,25 @@ class Asymmetric(unittest.TestCase):
             op.tick(d.clock,d.fleet.ships.values())
             if wave!=8:
                 self.assertFalse(op.outcome)
-                d.tick(op.next_at+.1)
+                a.roster_updates()
+                if wave>=2:
+                    first=2001+((wave+1)%3)*8
+                    leave=message(18,struct.pack('<I',first))
+                    self.assertIn(leave,d.tick(op.next_at-1.))
+                    self.assertFalse(d.fleet.living(1))
+                frames=d.tick(op.next_at+.1)
+                if wave>=2:
+                    self.assertNotIn(leave,frames)
+                    self.assertTrue(a.roster_updates())
+                enemy=d.fleet.living(1)[0]
+                self.assertFalse(enemy.visible)
+                x,y,z=d.player.position
+                enemy.driver.position=(x,y,z-60.)
+                d.tick(d.clock+1.6)
+                self.assertTrue(enemy.visible)
+                raw='\0'*4+struct.pack('<BBq',0,1,enemy.identity)+'\0'*12
+                d.handle(44,raw)
+                self.assertEqual(d.goal,enemy.identity)
                 op.tick(d.clock,d.fleet.ships.values())
         self.assertEqual((op.outcome,op.sunk,d.kills),('win',72,72))
 
