@@ -1,5 +1,13 @@
 """Offline 1219756 fitting balance. Shared by the server and the client overlay."""
 
+def dive_axes(normal, outer, manual):
+    # The narrowest standard HE template (Hakuryu) is the minimum
+    # footprint. Native AP point drops otherwise fit inside a BB beam.
+    scale = .85 * (.9 if manual else 1.)
+    return tuple(scale * (max(base, floor) + .70 * max(0., wide - base))
+                 for base, wide, floor in zip(normal, outer, (4.47, 11.175)))
+
+
 _LOWER = set(('GMCritProb GMRepairTime GMIdealRadius GMShotDelay GSIdealRadius '
               'GSShotDelay GTCritProb GTRepairTime GTShotDelay PMCritProb '
               'PMDetonationProb PMRepairTime SGCritProb SGRepairTime SGRudderTime '

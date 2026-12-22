@@ -525,6 +525,46 @@ load = _balance_load
 """
 
 
+DIVE_HOOK = """
+_dive_original_load = load
+_dive_previous = {}
+
+def _dive_load(*args, **kwargs):
+    result = _dive_original_load(*args, **kwargs)
+    current = {}
+    def fields(obj):
+        return obj if isinstance(obj, dict) else getattr(obj, '__dict__', {})
+    for plane in GameParams.data.itervalues():
+        row = fields(plane)
+        if ('bombSalvoCoefGround' not in row or not row.get('bombName') or
+                not row.get('bombSalvoCoefDefense') or not row.get('bombSalvoCoef')):
+            continue
+        if fields(row.get('typeinfo')).get('species', 'Dive') != 'Dive':
+            continue
+        outer = fields(GameParams.data.get(row.get('bombName'))).get('outterSalvoSize')
+        if not outer or len(outer) != 2 or min(outer) <= 0:
+            continue
+        current[id(plane)] = plane
+        if id(plane) in _dive_previous:
+            continue
+        def axes(key):
+            return [size * coef for size, coef in zip(outer, row[key])]
+        normal = axes('bombSalvoCoef')
+        wide = axes('bombSalvoCoefDefense')
+        for manual, suffix in ((False, ''), (True, 'Ground')):
+            for defense, sizes in (('', normal), ('Defense', wide)):
+                key = 'bombSalvoCoef' + suffix + defense
+                values = dive_axes(normal, sizes, manual)
+                coefs = [value / size for value, size in zip(values, outer)]
+                row[key] = tuple(coefs) if isinstance(row[key], tuple) else coefs
+    _dive_previous.clear()
+    _dive_previous.update(current)
+    return result
+
+load = _dive_load
+"""
+
+
 def build(source, dest, manifest):
     """Stage the overlay and matching installation record together."""
     with open(manifest, 'rb') as stream:
@@ -546,6 +586,8 @@ def build(source, dest, manifest):
     with zipfile.ZipFile(source) as src:
         raw = src.read(name)
         code = decode(raw)
+        if code.co_filename=='OfflineDiveReticle':
+            code=marshal.loads(base64.b64decode(code.co_consts[2]))
         # Rebuild from our embedded original, never stack two balance hooks.
         if code.co_filename=='OfflineFittingBalance' and '_balance_load' in code.co_names:
             code=marshal.loads(base64.b64decode(code.co_consts[2]))
@@ -553,7 +595,7 @@ def build(source, dest, manifest):
             raise ValueError('Expected an unmodified offline GameParams loader')
         original = base64.b64encode(marshal.dumps(code))
         prefix = 'import marshal,base64\nexec marshal.loads(base64.b64decode(%r)) in globals()\n' % original
-        updated = wrap(raw,compile(prefix+rules+HOOK, 'OfflineFittingBalance', 'exec'))
+        updated = wrap(raw,compile(prefix+rules+HOOK+DIVE_HOOK, 'OfflineFittingBalance', 'exec'))
         with zipfile.ZipFile(dest,'w') as out:
             for info in src.infolist():
                 body = updated if info.filename==name else src.read(info.filename)

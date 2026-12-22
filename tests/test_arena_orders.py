@@ -154,14 +154,32 @@ class NativeOrders(unittest.TestCase):
         self.assertFalse(g['spent'])
         self.assertTrue(self.post(5,LAND))
 
+    def test_loaded_recall_can_be_redirected_or_toggled(self):
+        self.a.patrol_at=999.
+        for index in (2,5):
+            g=self.a.groups[index]
+            self.assertTrue(self.post(index,LAUNCH))
+            self.advance(18.,lambda:g['state']==FLY)
+            self.assertTrue(self.post(index,LAND))
+            self.assertTrue(self.post(index,MOVE_TO,POINT,0,append=True))
+            self.assertEqual([o['id'] for o in g['route']],[MOVE_TO])
+            self.assertTrue(self.post(index,LAND))
+            self.assertTrue(self.post(index,LAND))
+            self.assertFalse(g['route'])
+            self.assertTrue(g['loaded'])
+            g['fuel_warning']=True
+            self.assertTrue(self.post(index,LAND))
+            self.assertFalse(self.post(index,MOVE_TO,POINT,0))
+            self.assertEqual(g['route'][0]['id'],LAND)
+
     def test_bomb_spread_randomness_and_disruption(self):
         from arena_air import _bomb_ellipse,_dive_pattern
         p=self.a.groups[5]['params']
-        for item,scale in ((4293870288,.55),(4292822000,.65)):
+        for item in (4293870288,4292822000):
             spec=dict(p,item=item)
             for manual in (False,True):
-                factor=.85 if manual else scale
-                for i,(base,wide) in enumerate(zip(p['ellipse'][manual],p['disruptedEllipse'][manual])):
+                factor=.85*(.90 if manual else 1.)
+                for i,(base,wide) in enumerate(zip(p['ellipse'][0],p['disruptedEllipse'][0])):
                     self.assertAlmostEqual(_bomb_ellipse(spec,manual,False)[i],base*factor)
                     self.assertAlmostEqual(_bomb_ellipse(spec,manual,True)[i],factor*(base+.7*(wide-base)))
                 def sample():
@@ -171,7 +189,7 @@ class NativeOrders(unittest.TestCase):
                 w,h=_bomb_ellipse(spec,manual,False)
                 radii=[math.hypot(x/w,z/h) for x,_,z in points]
                 self.assertLessEqual(max(radii),1.)
-                self.assertTrue(.43<sum(radii)/len(radii)<.57)
+                self.assertTrue(.32<sum(radii)/len(radii)<.43)
 
     def test_dive_lead_tracks_turn_and_respects_custom_heading(self):
         from arena_air import _bomb_prediction
@@ -636,16 +654,15 @@ class NativeOrders(unittest.TestCase):
         d.bot.position = (0.,0.,50.)
         self.assertTrue(self.post(4,ATTACK_GROUND,POINT,0,0.,50.,0))
         packets = self.advance(50.,lambda:d.stats['bombHits']>0)
-        # Seed 42 places five bombs through the casemate and one on
-        # armor it cannot penetrate. No automatic citadel or double credit.
-        self.assertEqual(d.hit_counts['armorBombpenetration'],5)
-        self.assertEqual(d.hit_counts['armorBombshatter'],1)
+        # Two misses and a ricochet must not award penetration damage.
+        self.assertEqual(d.hit_counts['armorBombpenetration'],3)
+        self.assertEqual(d.hit_counts['armorBombricochet'],1)
         self.assertEqual(d.hit_counts['armorBombcitadel'],0)
-        self.assertEqual(d.stats['bombHits'],6)
-        self.assertEqual(d.damage,5*2640)
-        self.assertEqual(d.effects.section_hp[2001]['Cas'],1100)
-        self.assertEqual(packets.count(self.w.method('Avatar','onRibbon',[21])),5)
-        self.assertEqual(packets.count(self.w.method('Avatar','onRibbon',[22])),1)
+        self.assertEqual(d.stats['bombHits'],4)
+        self.assertEqual(d.damage,3*2640)
+        self.assertEqual(d.effects.section_hp[2001]['Cas'],5060)
+        self.assertEqual(packets.count(self.w.method('Avatar','onRibbon',[21])),3)
+        self.assertEqual(packets.count(self.w.method('Avatar','onRibbon',[23])),1)
 
     def test_bow_on_ship_can_pass_between_manual_torpedo_lanes(self):
         self.a.patrol_at = self.d.next_bot = 999.

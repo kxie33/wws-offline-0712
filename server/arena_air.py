@@ -207,11 +207,10 @@ def _strafe_exposure(start, yaw, target, advance, seconds, area):
 
 
 def _bomb_ellipse(params,manual,disrupted):
-    normal=params['ellipse'][manual]
-    wide=params['disruptedEllipse'][manual] if disrupted else normal
-    bomb=FLIGHT_DATA['bombs'][str(params['item'])]
-    scale=.85 if manual else (.65 if bomb['ammoType']=='AP' else .55)
-    return tuple(scale*(base+.70*(outer-base)) for base,outer in zip(normal,wide))
+    normal=params['ellipse'][0]
+    wide=params['disruptedEllipse'][0] if disrupted else normal
+    from arena_balance import dive_axes
+    return dive_axes(normal,wide,manual)
 
 
 def _dive_pattern(target,yaw,params,manual,count,disrupted=False,rng=None,player=True):
@@ -222,11 +221,8 @@ def _dive_pattern(target,yaw,params,manual,count,disrupted=False,rng=None,player
     rng=rng or random
     points=[]
     for i in xrange(count):
-        # Uniform radius concentrates player drops near the centre. Keep
-        # uniform area coverage for AI rather than boosting its accuracy.
-        radius=rng.random()
-        if not player:
-            radius=math.sqrt(radius)
+        # Tune density independently of the reticle. AI still samples by area.
+        radius=rng.random()**(1.68 if player else .5)
         angle=rng.random()*2.*math.pi
         points.append(shift(target,yaw,length*radius*math.sin(angle),width*radius*math.cos(angle)))
     return points
@@ -776,6 +772,21 @@ class AirWing(object):
         if command == EXIT_FIGHT and not group.get('intercept'):
             return []
         state = group['state']
+        route = group['route']
+        # A loaded squadron may be redirected until actual touchdown approach.
+        voluntary = (not group.get('fuel_warning') and not group.get('lock') and
+                     (group['ammo'] > 0 if fighter else group['loaded']))
+        recalling = voluntary and (state == IN_LAND_QUEUE or
+                      state == FLY and route and route[0]['id'] == LAND)
+        if recalling and command == LAND and not append:
+            return self.handle(w, CANCEL_ALL, chr(group['index']))
+        resumed = None
+        if recalling and command not in (LAUNCH, LAND):
+            # A queued map click behind LAND can never execute. Replace it.
+            append = False
+            if state == IN_LAND_QUEUE:
+                resumed = self.handle(w, CANCEL_ALL, chr(group['index']))
+                state = group['state']
         if state not in (PREPARING, READY, IN_LAUNCH_QUEUE, LAUNCHING, FLY):
             return []
         if (command==LAUNCH and (state not in (PREPARING,READY) or 'order' in group)
@@ -783,12 +794,11 @@ class AirWing(object):
             return []
         if group.get('fuel_warning') and state == FLY and command != LAND:
             return []
-        route = group['route']
         if group.get('lock') and not append and command != EXIT_FIGHT:
             return []
         if append and (len(route) >= MAX_ORDERS or route and route[-1]['id'] == LAND):
             return []
-        out = [message(26, fixed=True)]
+        out = resumed or [message(26, fixed=True)]
         if not append:
             self._clear_route(w, out, group)
             self._stop_fight(w, out, group)
