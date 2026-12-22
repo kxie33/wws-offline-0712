@@ -162,7 +162,7 @@ class PortWebTests(unittest.TestCase):
                 self.assertNotIn('3247355696', html)
                 self.assertIn('data-price="2500"', self.tile(html, ISHIZUCHI))
             if page == 'armory':
-                self.assertEqual(len(re.findall(r'<article [^>]*data-group="bundle"', html)), 59)
+                self.assertEqual(len(re.findall(r'<article [^>]*data-group="bundle"', html)), 60)
                 self.assertIn(u'弗林特', self.tile(html, 201))
                 self.assertIn(u'常规补给', html)
             if page == 'inventory':

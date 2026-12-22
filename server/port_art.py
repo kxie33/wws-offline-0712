@@ -75,7 +75,7 @@ def _loose_art():
         icon=os.path.join(root,'modernization_icons','icon_modernization_'+item['name']+'.png')
         if os.path.isfile(icon):
             ART['/art/i%d.png'%key]=icon
-    for sid in [3560912592,3559864016,3247355696] + [int(key) for key in PACKAGE.get('port', {})]:
+    for sid in [3560912592,3559864016,3247355696]+([3549411024] if 3549411024 in SHIPS else []) + [int(key) for key in PACKAGE.get('port', {})]:
         code=SHIPS[sid]['index']
         if len(code)!=7 or not code.isalnum():
             raise ValueError('Invalid imported artwork identifier')

@@ -586,8 +586,16 @@ def build(source, dest, manifest):
     with zipfile.ZipFile(source) as src:
         raw = src.read(name)
         code = decode(raw)
+        carrier = ''
+        if code.co_filename=='OfflineSekiryu':
+            code = marshal.loads(base64.b64decode(code.co_consts[2]))
+            from native_sekiryu import PARAMS
+            carrier = PARAMS
         if code.co_filename=='OfflineDiveReticle':
             code=marshal.loads(base64.b64decode(code.co_consts[2]))
+        if '_sekiryu_load' in code.co_names:
+            from native_sekiryu import PARAMS
+            carrier = PARAMS
         # Rebuild from our embedded original, never stack two balance hooks.
         if code.co_filename=='OfflineFittingBalance' and '_balance_load' in code.co_names:
             code=marshal.loads(base64.b64decode(code.co_consts[2]))
@@ -595,11 +603,12 @@ def build(source, dest, manifest):
             raise ValueError('Expected an unmodified offline GameParams loader')
         original = base64.b64encode(marshal.dumps(code))
         prefix = 'import marshal,base64\nexec marshal.loads(base64.b64decode(%r)) in globals()\n' % original
-        updated = wrap(raw,compile(prefix+rules+HOOK+DIVE_HOOK, 'OfflineFittingBalance', 'exec'))
+        updated = wrap(raw,compile(prefix+rules+HOOK+DIVE_HOOK+carrier, 'OfflineFittingBalance', 'exec'))
         with zipfile.ZipFile(dest,'w') as out:
             for info in src.infolist():
                 body = updated if info.filename==name else src.read(info.filename)
-                out.writestr(info,body)
+                import copy
+                out.writestr(copy.copy(info),body)
     with zipfile.ZipFile(dest) as out, zipfile.ZipFile(source) as src:
         if out.testzip() or out.namelist()!=src.namelist() or any(
                 src.read(n)!=out.read(n) for n in src.namelist() if n!=name):

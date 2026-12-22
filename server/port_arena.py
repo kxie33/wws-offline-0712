@@ -20,6 +20,8 @@ from ship_extensions import extend
 
 with open(os.path.join(ROOT,'data','arena.json'),'rb') as f:CATALOG=json.load(f)
 extend(CATALOG, 'arena')
+import sekiryu
+sekiryu.register(CATALOG.values())
 from copy import deepcopy
 for _table in CATALOG.values():
     if isinstance(_table, dict) and '3762206512' in _table:

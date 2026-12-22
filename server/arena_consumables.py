@@ -1,6 +1,7 @@
 """One-match consumables. Resolve fitted IDs without changing port inventory."""
 from arena_balance import KLEIN, HIEI_ABILITIES, HIEI_REPAIRS
 from arena_air import Catapult, READY
+import sekiryu
 from arena_codec import select
 from arena_effects import CATALOG, PLAYER
 from port_ships import SHIPS, _installed, HIEI, HIEI_SHIELD
@@ -50,6 +51,8 @@ def fitted(sid, row, modules=None):
             premium=selected in (options[-1],4283604912)
             spec=dict(HIEI_REPAIRS[4283604912 if premium else 4291993520])
         from arena_balance import HARUNA, FIELD
+        if actual==sekiryu.SHIP and slot==2:
+            spec = dict(sekiryu.SPEC,nanoFactory=True)
         if actual==HARUNA and slot==4:
             spec = dict(FIELD,repairField=True)
         if actual==3555669712 and slot==4:
@@ -171,6 +174,7 @@ class Consumables(object):
         self.charges = {k:v['numConsumables'] for k,v in self.items.items()}
         self.ready = {}
         self.ends = {}
+        self.factory = self.items.get(19,{}).get('nanoFactory',False)
         self.field = self.items.get(19,{}).get('repairField',False)
         self.field_fraction = {}
         self.maximum = duel.player.maximum
@@ -180,7 +184,7 @@ class Consumables(object):
         self.ignition = 0
 
     def eclipse(self):
-        return not self.field and self.active(19)
+        return not self.factory and not self.field and self.active(19)
 
     def repair_field(self,previous):
         d=self.duel
@@ -261,6 +265,10 @@ class Consumables(object):
                     c.group['state']!=READY for c in d.air.catapults))
                 or kind==RELOADER and not any(t>d.clock+spec['torpedoReloadTime'] for t in d.tube_ready)):
             return []
+        if kind==19 and self.factory:
+            shares = sekiryu.production(d.air,d.trainer.capacity)
+            if not shares:
+                return []
         if self.charges[kind] > 0:
             self.charges[kind] -= 1
         if kind==19 and self.field:
@@ -269,6 +277,8 @@ class Consumables(object):
         cooldown = 0. if 8 in d.trainer.enabled else spec['reloadTime']
         self.ready[kind] = self.ends[kind]+cooldown*d.xi.modifiers().get('allConsumableReloadTime',1.)
         out = [self._call('consumableUsed',kind,float(spec['workTime']))]
+        if kind==19 and self.factory:
+            sekiryu.build(d,out,shares)
         if kind==CONTROL:
             out.append(self._extinguish())
         elif kind==REPAIR:

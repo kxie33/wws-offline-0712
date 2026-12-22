@@ -1,0 +1,49 @@
+"""ARP Sekiryu registration and capped, finite aircraft production."""
+from copy import deepcopy
+
+BASE = 4178556624
+SHIP = 3549411024
+NAME = 'PJSA711_ARP_Sekiryu'
+FACTORY = 3945962768
+ABILITY = 'PXY332_Nano_Factory'
+SPEC = dict(consumableType='trigger6',numConsumables=-1,workTime=1.,reloadTime=300.)
+
+
+def register(tables):
+    for table in tables:
+        if isinstance(table,dict) and str(BASE) in table:
+            if str(SHIP) in table:
+                raise ValueError('ARP Sekiryu ID conflict')
+            table[str(SHIP)] = deepcopy(table[str(BASE)])
+
+
+def production(air, capacity):
+    """Distribute 30% of total capacity proportionally to actual losses."""
+    missing = {k:capacity[k]-air.pool[k] for k in capacity}
+    for group in air.groups:
+        missing[group['kind']] -= group['count']
+    gaps = {k:n for k,n in missing.items() if n>0}
+    total = sum(gaps.values())
+    if not total:
+        return {}
+    count = min(total,(sum(capacity.values())*3+5)//10)
+    shares = {k:n*count//total for k,n in gaps.items()}
+    # Largest remainders with stable tie breaking. No unspent quota is banked.
+    order = sorted(gaps,key=lambda k:(-(gaps[k]*count%total),k))
+    for k in order[:count-sum(shares.values())]:
+        shares[k] += 1
+    return shares
+
+
+def build(duel, out, shares):
+    from arena_air import DISBANDED, READY
+    air = duel.air
+    for kind,number in shares.items():
+        air.pool[kind] += number
+    for group in air.groups:
+        if (group['state'] in (DISBANDED,READY) and group['count']<group['maximum']
+                and air.pool[group['kind']]):
+            air._service(duel.w,out,group)
+    pool = ','.join('%s:%d'%item for item in sorted(air.pool.items()))
+    deck = ','.join('%d:%d'%(g['index'],g['count']) for g in air.groups if g['state']<=READY)
+    out.append(duel.w.method('Avatar','onChatMessage',[0,'offline_nanofactory','',pool+'|'+deck]))

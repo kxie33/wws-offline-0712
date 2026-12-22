@@ -91,7 +91,7 @@ class ArenaAirTests(unittest.TestCase):
                     self.assertTrue(all(r[1] == 2 for r in rows))
                     if int(sid) == SID:
                         self.assertEqual(len(rows), 7 if int(key) == 3350015696 else 8)
-        self.assertEqual((len(CATALOG), plans), (46, 78))
+        self.assertEqual((len(CATALOG), plans), (47, 79))
 
     def test_all_configured_groups_can_depart_and_return(self):
         tested = 0
@@ -124,7 +124,7 @@ class ArenaAirTests(unittest.TestCase):
                 self.assertEqual(ids(wing.tick(self.w, 600.)).count(111), count)
                 self.assertTrue(all(g['state'] == 2 for g in wing.groups))
                 tested += count
-        self.assertEqual(tested, 425)
+        self.assertEqual(tested, 432)
 
     def test_launch_return_and_relaunch(self):
         air, w = self.air, self.w

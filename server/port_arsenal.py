@@ -131,6 +131,14 @@ for number,(sid,name,currency,price) in ARP_OFFERS.items():
                             kind='Ship',item=sid,ship=0,count=1)
 
 
+import sekiryu
+if sekiryu.SHIP in port_ships.SHIPS:
+    PRICES[225] = 'freeXP',0
+    _CATALOG[225] = dict(id=225,name=u'ARP 赤龙',description=u'纳米工场',kind='Ship',
+                         item=sekiryu.SHIP,ship=0,count=1)
+    _FINISHES[sekiryu.SHIP] = None
+
+
 def offers(state):
     owned = {sid for sid, data in state['ships'] if data[0]}
     redeemed = set(state.get('arsenalRedeemed', []))
@@ -173,7 +181,7 @@ def redeem(state, offer_id):
         raise ValueError('Already redeemed or required ship missing')
     currency, price = row['currency'], row['price']
     if (currency not in ('coal', 'steel', 'freeXP') or type(price) not in (int, long)
-            or price <= 0 or state['wallet'].get(currency, 0) < price):
+            or price < 0 or (not price and row['item']!=sekiryu.SHIP) or state['wallet'].get(currency, 0) < price):
         raise ValueError('Invalid price or insufficient resources')
     item = row['item']
     if row['kind'] == 'Ship':

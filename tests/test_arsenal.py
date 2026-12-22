@@ -61,8 +61,8 @@ class ArsenalTest(unittest.TestCase):
         rows = arsenal.offers(self.state)
         self.assertEqual(self.state, before)
         self.assertEqual(collections.Counter(row['kind'] for row in rows), {
-            'Ship': 16, 'Skin': 13, 'Flags': 17, 'Camouflage': 6, 'Modernization': 7})
-        self.assertEqual(len(set(r['id'] for r in rows)), 59)
+            'Ship': 17, 'Skin': 13, 'Flags': 17, 'Camouflage': 6, 'Modernization': 7})
+        self.assertEqual(len(set(r['id'] for r in rows)), 60)
         self.assertEqual(self.row(210)['name'], u'让·巴尔')
         self.assertEqual(self.row(211)['name'], u'勃艮第')
         self.assertEqual(self.row(209)['item'], 3760109008)
@@ -72,7 +72,10 @@ class ArsenalTest(unittest.TestCase):
             self.assertIsInstance(row['description'], unicode)
             self.assertNotIn('<span', row['name'] + row['description'])
             self.assertIn(row['currency'], ('steel', 'coal', 'freeXP'))
-            self.assertGreater(row['price'], 0)
+            if row['id']==225:
+                self.assertEqual((row['item'],row['price']),(3549411024,0))
+            else:
+                self.assertGreater(row['price'], 0)
             if row['kind'] == 'Skin':
                 self.assertIn(row['item'], port_ships.SHIPS[row['ship']]['permoflages'])
                 self.assertTrue(row['requiresShip'])
@@ -103,7 +106,7 @@ class ArsenalTest(unittest.TestCase):
             else:
                 self.assertEqual((commander[4], commander[5], commander[6]), (4, [], sid))
             self.refuse(number)
-        self.assertEqual(len(self.state['arsenalRedeemed']), 16)
+        self.assertEqual(len(self.state['arsenalRedeemed']), 17)
 
     def test_alaska_free_xp_unlock_preserves_native_ship_and_finished_fit(self):
         from port_arena import native_ship

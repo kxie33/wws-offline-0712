@@ -21,6 +21,8 @@ for additional_id, additional_deck in PACKAGE.get('air', {}).items():
     if additional_id in CATALOG:
         raise ValueError('Supplemental air entry overwrites a stock carrier: ' + additional_id)
     CATALOG[additional_id] = additional_deck
+import sekiryu
+sekiryu.register([CATALOG])
 
 # AirPlanes.me76685fe SquadronStates, Junk.enum (zero-based).
 DISBANDED, PREPARING, READY, IN_LAUNCH_QUEUE, LAUNCHING, FLY, IN_LAND_QUEUE, LANDING = range(8)

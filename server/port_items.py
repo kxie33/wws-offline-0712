@@ -9,6 +9,11 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'data','items.
     ITEMS={int(k):v for k,v in json.load(src).items()}
 ITEMS.update((int(key), item) for key, item in PACKAGE.get('items', {}).items())
 
+import sekiryu
+if sekiryu.SHIP in SHIPS:
+    ITEMS[sekiryu.SHIP] = dict(ITEMS[sekiryu.BASE],camo=False)
+    ITEMS[sekiryu.FACTORY] = dict(ITEMS[4287798544],name=sekiryu.ABILITY,index='PXY332',hidden=True)
+
 ITEMS[3247355696] = copy.deepcopy(ITEMS[3762206512])
 ITEMS[3560912592] = copy.deepcopy(ITEMS[4276041424])
 
@@ -36,6 +41,8 @@ for _key, (_name, _slot, _, _price, _) in ARP_MODS.items():
 for _item in ITEMS.values():
     if _item.get('kind')=='Modernization':
         _item['ships'].extend(PACKAGE.get('xiUpgrades',{}).get(_item['name'],[]))
+        if 'PJSA111_Sekiryu' in _item['ships']:
+            _item['ships'].append(sekiryu.NAME)
 
 def seed_ensigns(state):
     # PCEE001-003 do not exist in the 1219756 catalog. These non-hidden

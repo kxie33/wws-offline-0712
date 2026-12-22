@@ -9,6 +9,14 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'ship
 SHIPS.update((int(sid), ship) for sid, ship in PACKAGE.get('port', {}).items())
 
 import copy
+import sekiryu
+if sekiryu.BASE in SHIPS:
+    if sekiryu.SHIP in SHIPS:
+        raise ValueError('ARP Sekiryu already registered')
+    carrier = SHIPS[sekiryu.SHIP] = copy.deepcopy(SHIPS[sekiryu.BASE])
+    carrier.update(name=sekiryu.NAME,index='PJSA711',group='special',costCR=0,costGold=0,costXP=0,permoflages=[])
+    carrier['abilities'][2] = [sekiryu.FACTORY]
+
 SIEGFRIED_E = 3247355696
 if SIEGFRIED_E in SHIPS:
     raise ValueError('Event cruiser ID collision')
@@ -198,7 +206,7 @@ def seed_premium(state):
 
 ARP_TAKAO = 3552491216
 ARP_HIEI = 3552523984
-ARP_FINISHLESS = (ARP_TAKAO, ARP_HIEI) + tuple(sorted(ARP_ROSTER))
+ARP_FINISHLESS = ((sekiryu.SHIP,) if sekiryu.SHIP in SHIPS else ()) + (ARP_TAKAO, ARP_HIEI) + tuple(sorted(ARP_ROSTER))
 ARP_SHOP_NAMES = frozenset(SHIPS[sid]['name'] for sid in ARP_FINISHLESS)
 
 

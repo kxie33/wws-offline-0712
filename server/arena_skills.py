@@ -9,6 +9,8 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'aren
     DATA = json.load(f)
 from copy import deepcopy
 for _key, _row in list(DATA['hulls'].items()):
+    if _key.startswith('4178556624/'):
+        DATA['hulls']['3549411024/' + _key.split('/',1)[1]] = deepcopy(_row)
     if _key.startswith('3762206512/'):
         DATA['hulls']['3247355696/' + _key.split('/',1)[1]] = deepcopy(_row)
     if _key.startswith('4276041424/'):

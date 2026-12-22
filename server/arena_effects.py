@@ -100,6 +100,8 @@ def bind_visual_slots():
 
 bind_visual_slots()
 from copy import deepcopy
+import sekiryu
+sekiryu.register(CATALOG.values())
 for _table in CATALOG.values():
     if isinstance(_table, dict) and '3762206512' in _table:
         _table['3247355696'] = deepcopy(_table['3762206512'])
