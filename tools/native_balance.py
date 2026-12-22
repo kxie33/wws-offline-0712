@@ -244,7 +244,13 @@ def _balance_load(*args, **kwargs):
             variants = []
             for key,mode in fields(original)['abils']:
                 item = GameParams.data[key]
-                publish(key,replace_fields(item,Yamato=replace_fields(fields(item)[mode],**changes)))
+                flavor=replace_fields(fields(item)[mode],**changes)
+                if slot=='AbilitySlot1':
+                    key=FULL_NAMES[len(variants)]
+                    publish(key,replace_fields(item,name=key,index=key[:6],id=FULL_REPAIRS[len(variants)],
+                                               Default=flavor,Yamato=flavor))
+                else:
+                    publish(key,replace_fields(item,Yamato=flavor))
                 variants.append((key,'Yamato'))
             slots_y[slot] = replace_fields(original,abils=variants)
         publish(yamato,replace_fields(base,index='PJSB700',name=yamato,id=3560912592,A_Hull=hull,
@@ -266,6 +272,14 @@ def _balance_load(*args, **kwargs):
             model='content/gameplay/japan/ship/battleship/JSB016_Musashi_ARP2020/JSB016_Musashi_ARP2020.model')
         main = arp_guns('A_Artillery',('HP_JGM_1','HP_JGM_2','HP_JGM_3'),'JGM777_460mm45_Type96_ARP2020')
         secondary = arp_guns('A_ATBA',('HP_JGS_1','HP_JGS_2'),'JGS778_155mm60_Type3_ARP2020')
+        replacements={}
+        for old,(ident,key,source,velocity) in MUSASHI_AP.items():
+            shell=GameParams.dataByID[source]
+            publish(key,replace_fields(shell,id=ident,name=key,index=key[:7],bulletSpeed=velocity))
+            replacements[YAMATO_SECONDARY[old][1]]=key
+        secondary=replace_fields(secondary,**{
+            hp:replace_fields(mount,ammoList=tuple(replacements[k] for k in fields(mount)['ammoList']))
+            for hp,mount in fields(secondary).items() if hp.startswith('HP_') and 'ammoList' in fields(mount)})
         publish(MUSASHI_NAME,replace_fields(base,index='PJSB701',name=MUSASHI_NAME,id=MUSASHI,
                                            A_Hull=hull,A_Artillery=main,A_ATBA=secondary))
         template = GameParams.data['PJW418_Yamato']
@@ -347,12 +361,7 @@ def _balance_load(*args, **kwargs):
             updates[bank] = replace_fields(group,**changes)
         abilities = fields(vessel)['ShipAbilities']
         slot = fields(abilities)['AbilitySlot3']
-        repairs = []
-        for key,variant in fields(slot)['abils']:
-            source = GameParams.data[key]
-            flavor = replace_fields(fields(source)[variant],workTime=20.,regenerationHPSpeed=.02)
-            publish(key,replace_fields(source,ArpCruiser=flavor))
-            repairs.append((key,'ArpCruiser'))
+        repairs = [(HIEI_ABILITIES[i][1],'Hiei') for i in (REBUILD,REBUILD_PREMIUM)]
         control = fields(abilities)['AbilitySlot0']
         choices = []
         for key,variant in fields(control)['abils']:
@@ -492,7 +501,7 @@ def _balance_load(*args, **kwargs):
     for source,(ident,key) in ARP_TRACER_ALIASES.items():
         publish(key,replace_fields(GameParams.dataByID[source],name=key,index=key[:7],id=ident))
     tracers = list(HIEI_SHELLS.values())+list(YAMATO_SHELLS.values())
-    tracers += list(ARP_TRACER_ALIASES.values())+list(YAMATO_SECONDARY.values())
+    tracers += list(ARP_TRACER_ALIASES.values())+list(YAMATO_SECONDARY.values())+list(MUSASHI_AP.values())
     for ammo in list(ARP_AMMO.values())+list(MYOKO_AMMO.values()):
         tracers.extend(pair for source,pair in ammo.items() if source!=ARP_TORP)
     for record in tracers:

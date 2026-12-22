@@ -117,7 +117,10 @@ for _src, (_dst, _) in YAMATO_SHELLS.items():
         CATALOG['shells'][str(_dst)].update(citadelDelayMetres=3.,bulletDetonator=.005)
     if str(_src) in CATALOG['projectiles']:
         CATALOG['projectiles'][str(_dst)] = CATALOG['projectiles'][str(_src)]
-from arena_balance import YAMATO_SECONDARY
+from arena_balance import YAMATO_SECONDARY, MUSASHI_AP
+for _dst,_,_src,_speed in MUSASHI_AP.values():
+    CATALOG['shells'][str(_dst)] = dict(CATALOG['shells'][str(_src)],bulletSpeed=_speed)
+    CATALOG['projectiles'][str(_dst)] = 0.
 for _src, (_dst, _, _pen, _speed) in YAMATO_SECONDARY.items():
     _base = CATALOG['shells'][str(_src)]
     CATALOG['shells'][str(_dst)] = dict(_base,alphaPiercingHE=_pen,bulletSpeed=_speed or _base['bulletSpeed'])

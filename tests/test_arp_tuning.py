@@ -102,7 +102,7 @@ class ArpTuning(unittest.TestCase):
         from arena_balance import ARP_MODS
         from port_items import ITEMS, equip_mod
         stock = [125000,250000,500000,1000000,2000000,3000000]
-        self.assertEqual(len(ARP_MODS),26)
+        self.assertEqual(len(ARP_MODS),27)
         for key,(_,slot,_,price,_) in ARP_MODS.items():
             expected = stock[slot]*13//10
             self.assertEqual(price,expected)

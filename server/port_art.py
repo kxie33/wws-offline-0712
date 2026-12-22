@@ -43,6 +43,7 @@ def manifest(catalog):
                        ('raptor','pcvo003_op_01_03_s03_labyrinth'),
                        ('frontier','pcvo009_op_02_02_s06_atoll')]:
         bind('operation-'+mode+'.png','pve/operation_briefing/'+asset+'.png')
+    bind('operation-annihilation.png','ship_previews/PJSB018.png')
     for sid,ship in SHIPS.items():
         bind('s%d.png'%sid,'ship_previews/'+ship['index']+'.png')
         nation=ship['nation']

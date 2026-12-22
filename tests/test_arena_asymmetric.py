@@ -70,6 +70,48 @@ class Asymmetric(unittest.TestCase):
         self.assertIn('raptor_sunk',advance(1))
         self.assertEqual(op.outcome,'loss')
 
+    def test_open_sea_recycles_only_expired_wrecks(self):
+        port_web.select_asymmetric('annihilation')
+        a=self.launch(9)
+        self.assertEqual(a.map_key,'00_CO_ocean')
+        for i in range(1,int(a.queue_duration*10)):
+            a.queue_update(i/10.)
+        a.queue_update(a.queue_duration)
+        for _ in range(2):
+            a.at-=1
+            a.tick()
+        a.begin()
+        d,op=a.duel,a.objectives
+        from arena_fleet import WRECK_LIFETIME
+        last={}
+        for wave in range(9):
+            self.assertEqual(len(d.fleet.ships),33)
+            self.assertEqual(len(d.fleet.living(1)),8)
+            for s in d.fleet.living(1):
+                if s.identity in last:
+                    prior,at=last[s.identity]
+                    self.assertIsNot(s,prior)
+                    self.assertGreater(d.clock-at,WRECK_LIFETIME)
+                    self.assertEqual(s.hp,s.full)
+                d.score(True,s.hp+1,target=s.identity,owner=1001)
+                last[s.identity]=s,d.clock
+            d.tick(d.clock+1.)
+            op.tick(d.clock,d.fleet.ships.values())
+            if wave!=8:
+                self.assertFalse(op.outcome)
+                d.tick(op.next_at+.1)
+                op.tick(d.clock,d.fleet.ships.values())
+        self.assertEqual((op.outcome,op.sunk,d.kills),('win',72,72))
+
+    def test_ocean_rotation(self):
+        import BattleDefinitions as bd
+        for key,tier in [('Standard',3),('Domination',8),('ArmsRace',9)]:
+            self.assertIn(bd.OCEAN_MAP,bd.random_map_options(bd.RANDOM_MODES[key]))
+            os.environ['WWS0712_BATTLE_MAP']=bd.OCEAN_MAP
+            os.environ['WWS0712_RANDOM_BATTLE']=key
+            a=self.launch(tier)
+            self.assertEqual((a.map_key,a.objectives.mode),(bd.OCEAN_MAP,bd.RANDOM_MODES[key][0]))
+
     def test_newport(self):
         port_web.select_asymmetric('newport')
         a=self.launch(6)

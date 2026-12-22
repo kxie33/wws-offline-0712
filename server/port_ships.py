@@ -40,17 +40,21 @@ for _arp in (3552491216,3542005456):
     ARP_FIGHTERS[_arp] = tuple(SHIPS[_arp]['abilities'][2])
     SHIPS[_arp]['abilities'][2] = [HIEI_RADAR]
     SHIPS[_arp]['abilities'][4] = [HIEI_SHIELD]
+    SHIPS[_arp]['abilities'][3] = [REBUILD,REBUILD_PREMIUM]
 SHIPS[HIEI]['abilities'][0] = [NANO,NANO_PREMIUM]
 SHIPS[HIEI]['abilities'][2] = [HIEI_RADAR]
 SHIPS[HIEI]['abilities'][3] = [HIEI_SHIELD]
+from arena_balance import FULL_REPAIRS
 YAMATO_OLD = SHIPS[ARP_YAMATO]['abilities']
-SHIPS[ARP_YAMATO]['abilities'] = [[NANO,NANO_PREMIUM],[REBUILD,REBUILD_PREMIUM],
+SHIPS[ARP_YAMATO]['abilities'] = [[NANO,NANO_PREMIUM],list(FULL_REPAIRS),
                                   [HIEI_RADAR],[HIEI_SHIELD],[]]
 
 def yamato_abilities(ids):
     result = list(ids)
     for slot, key in enumerate(ids[:3]):
-        if key in YAMATO_OLD[slot]:
+        if slot==1 and key in (REBUILD,REBUILD_PREMIUM):
+            result[slot]=FULL_REPAIRS[int(key==REBUILD_PREMIUM)]
+        elif key in YAMATO_OLD[slot]:
             options = SHIPS[ARP_YAMATO]['abilities'][slot]
             result[slot] = options[int(slot<2 and key!=YAMATO_OLD[slot][0])]
     return result

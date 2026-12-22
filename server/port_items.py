@@ -13,6 +13,9 @@ ITEMS[3247355696] = copy.deepcopy(ITEMS[3762206512])
 ITEMS[3560912592] = copy.deepcopy(ITEMS[4276041424])
 
 from arena_balance import HIEI_ABILITIES, FIELD_ID, FIELD_NAME
+from arena_balance import FULL_REPAIRS, FULL_NAMES
+for _id,_name,_base in zip(FULL_REPAIRS,FULL_NAMES,(4291993520,4283604912)):
+    ITEMS[_id]=dict(ITEMS[_base],name=_name,index=_name[:6],hidden=True)
 ITEMS[FIELD_ID] = dict(ITEMS[4287798544],name=FIELD_NAME,index=FIELD_NAME[:6],hidden=True)
 for _id, (_source,_label,_spec) in HIEI_ABILITIES.items():
     if _id in ITEMS:

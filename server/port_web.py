@@ -115,7 +115,7 @@ class LocalHTTP(SocketServer.ThreadingMixIn,BaseHTTPServer.HTTPServer):
 # ship/account data and use the same lock for HTTP writes and queue reads.
 _mode_lock=threading.RLock()
 MODE_FILE=os.path.join(ROOT,'saves','f8-mode.txt')
-MODES={'whale':'行动 · 杀人鲸','raptor':'行动 · 营救猛禽','frontier':'行动 · 终极前沿','newport':'行动 · 防守纽波特','random':'普通随机战','challenge':'极限挑战','asymmetric1':'不对称作战 I','asymmetric2':'不对称作战 II'}
+MODES={'annihilation':'行动 · 远海歼灭','whale':'行动 · 杀人鲸','raptor':'行动 · 营救猛禽','frontier':'行动 · 终极前沿','newport':'行动 · 防守纽波特','random':'普通随机战','challenge':'极限挑战','asymmetric1':'不对称作战 I','asymmetric2':'不对称作战 II'}
 
 
 def select_asymmetric(mode):
@@ -138,6 +138,92 @@ def selected_mode():
 def newport_briefing(server):
     import operation_center
     return operation_center.page(server,None)
+
+
+def installed_upgrades(row):
+    from arena_fitting import _fitting_modifiers
+    fields={'GMShotDelay':'主炮装填时间','GMRotationSpeed':'主炮转速','GMIdealRadius':'主炮散布',
+            'GMMaxDist':'主炮射程','GSShotDelay':'副炮装填时间','GSIdealRadius':'副炮散布',
+            'GSMaxDist':'副炮射程','GTShotDelay':'鱼雷装填时间','GTRotationSpeed':'发射管转速',
+            'AAAura':'防空伤害','AAMaxDist':'防空射程','SGRudderTime':'换舵时间','GMMaxHP':'主炮耐久',
+            'burnProb':'起火概率','burnTime':'火灾持续时间','floodProb':'进水概率','floodTime':'进水持续时间',
+            'visibilityDistCoeff':'被发现距离','shootShift':'敌方散布','engineForwardUpTime':'前进加速时间',
+            'engineBackwardUpTime':'倒车加速时间','visionDistCoeff':'观察距离','visionTorpedoCoeff':'鱼雷发现距离',
+            'visionXRayShipCoeff':'强制发现距离','GMCritProb':'主炮失效概率','GMRepairTime':'主炮修复时间'}
+    rows=[]
+    for index,item in enumerate(row[3][0]):
+        if not item or item not in port_items.ITEMS:
+            continue
+        temp=port_ships._unfitted(True)
+        temp[3][0].append(item)
+        factors=_fitting_modifiers(temp)
+        parts=['%s %+.1f%%'%(fields[k],(v-1.)*100) for k,v in sorted(factors.items())
+               if k in fields and abs(v-1.)>.0001]
+        rows.append('<p>%d　%s<br>%s</p>'%(index+1,title(port_items.ITEMS[item]),
+                    '　·　'.join(parts) or '无可显示的数值修正'))
+    return ''.join(rows)
+
+
+def equipment_page(server):
+    import port_arena,arena_balance,arena_effects
+    db=sqlite3.connect(server.database)
+    try:
+        state=port_store.read(db)
+    finally:
+        db.close()
+    port_store.select_ship(state)
+    active=state.get('activeShip')
+    owned=dict(state['ships'])
+    cards=[]
+    current=''
+    if active in port_ships.SHIPS and owned.get(active,[False])[0] and active not in arena_balance.ARP_VISUAL_SHIPS:
+        current='<h2>当前配件 · %s</h2>%s'%(title(port_ships.SHIPS[active]),
+                    installed_upgrades(owned[active]) or '<p>尚未安装升级品</p>')
+    for sid in sorted(arena_balance.ARP_VISUAL_SHIPS,key=lambda k:(k!=active,port_ships.SHIPS[k]['level'],k)):
+        fitted=owned.get(sid,[False])[0] and sid not in state.get('locked',{})
+        data=state if fitted else dict(ships=[(sid,port_ships._unfitted(True))],crews=(0,[],({},{})))
+        ship=port_arena.native_ship(data,sid)
+        guns=ship['guns']
+        html=['<article><header><b>%s</b><small>%s</small></header>' % (
+            title(port_ships.SHIPS[sid]),'当前出战' if sid==active and fitted else '已装备' if fitted else '基础配置')]
+        html.append('<p>%d 耐久　·　%.1f 节　·　主炮 %.2f km</p>'%(
+            ship['hp'],ship['motion'][0],guns['distance']*.03))
+        html.append('<table><tr><th>主炮</th><th>装填</th><th>初速</th><th>单发伤害</th></tr>')
+        for kind,ammo in zip(guns['ammoTypes'],guns['ammo']):
+            delay=guns['delay']*guns['reloadFactor']*(guns['apReloadRatio'] if kind=='AP' else 1.)
+            burst=kind=='HE' or guns.get('apBurst')
+            shell=arena_effects.CATALOG['shells'][str(ammo[0])]
+            html.append('<tr><td>%s%s</td><td>%.2f 秒</td><td>%d m/s</td><td>%d</td></tr>'%(
+                kind,' ×3' if burst else '',delay,ammo[1],shell['alphaDamage']))
+        html.append('</table>')
+        tubes=ship.get('tubes')
+        if tubes:
+            ammo=tubes['ammo'][0]
+            html.append('<p>鱼雷　%.2f 秒　·　%.1f 节　·　%.1f km</p>'%(
+                tubes['delay']*tubes['reloadFactor'],ammo[1],ammo[2]*.03))
+        if sid in (arena_balance.MUSASHI,arena_balance.YAMATO):
+            groups=set((g['ammoTypes'][0],g['ammo'][0][1],g['delay']) for g in ship['secondaries'])
+            for kind,speed,delay in sorted(groups,reverse=True):
+                html.append('<p>副炮 %s　%d m/s　·　%.2f 秒</p>'%(kind,speed,delay))
+        for kind,label in [(0,'损害管制'),(9,'完全纳米舰体修复' if sid in (arena_balance.YAMATO,arena_balance.MUSASHI) else '船体纳米重构'),
+                           (13,'海雾雷达'),(19,'维修领域' if sid==arena_balance.HARUNA else '日蚀'),(20,'克莱因力场')]:
+            spec=ship['consumables'].get(kind)
+            if spec:
+                count=spec['numConsumables']
+                html.append('<div>%s<span>%s　持续 %g 秒　冷却 %g 秒</span></div>'%(
+                    label,'不限' if count<0 else '%d 次'%count,spec['workTime'],spec['reloadTime']))
+        if fitted:
+            html.append(installed_upgrades(owned[sid]))
+        cards.append(''.join(html)+'</article>')
+    return ("""<!doctype html><meta charset="utf-8"><style>
+    body{background:#091e2b;color:#d3e5ea;font:16px Microsoft YaHei;margin:4% auto;width:94%;max-width:1440px}
+    a,th,small{color:#75e6db}a,span,small{float:right}th{float:none}main{display:flex;flex-wrap:wrap}
+    article{background:#103246;box-sizing:border-box;border-top:2px solid #49bfbc;padding:20px;margin:1%;width:48%}
+    header{font-size:21px;color:white}table{width:100%;text-align:left;background:#0a2637}td,th,div{padding:7px}
+    div{border-bottom:1px solid #305264}p{color:#a7c8d9}td:nth-child(2){color:#ffda80}
+    @media(max-width:1050px){article{width:98%}}</style><a href="/asymmetric">返回战斗模式</a>
+    """+current+"""<h1>ARP 装备参数</h1><p>按满耐久、无临时增益计算。已装备的舰船计入配件和舰长技能。三连射从最后一轮开始装填，轮间隔 1.5 秒。</p>
+    <p>海雾雷达可探测 16.5 km 内的舰船和 10 km 内的鱼雷。</p><main>""" + ''.join(cards)+'</main>').encode('utf8')
 
 
 def asymmetric_page(server,params):
@@ -164,7 +250,7 @@ def asymmetric_page(server,params):
                                 ('newport','纽波特防守','20 分钟 · 三波防守与三路总攻',100),
                                 ('random','12 对 12','同级及相邻等级混合',120)]:
         if key=='newport':
-            cards.append('<a href="/newport" class="%s"><b>行动</b><strong>行动简报</strong><span>纽波特 · 杀人鲸</span><small>营救猛禽 · 终极前沿</small></a>' %
+            cards.append('<a href="/newport" class="%s"><b>行动</b><strong>行动简报</strong><span>纽波特 · 杀人鲸</span><small>营救猛禽 · 终极前沿 · 远海歼灭</small></a>' %
                          ('active' if current==key else ''))
             continue
         cards.append('<button name="choice" value="%s" class="%s"><b>%s</b><strong>%s</strong>'
@@ -179,7 +265,8 @@ def asymmetric_page(server,params):
     strong,b,small,span{display:block}strong{font-size:34px;margin:16px}small{color:#ffda80;margin-top:15px}
     </style><h1>战斗模式</h1><em>当前选择　%s</em>
     <form method="post" action="/asymmetric"><input type="hidden" name="form" value="%s">%s</form>
-    <p>%s</p><p>极限挑战　·　3 艘 X 级友舰　·　敌方至多 4 艘驱逐舰，0–2 艘航母<br>
+    <p>%s</p><a href="/arp-equipment" style="width:auto;padding:12px 28px">ARP 装备参数　›</a>
+    <p>极限挑战　·　3 艘 X 级友舰　·　敌方至多 4 艘驱逐舰，0–2 艘航母<br>
     纽波特　·　10 分钟内全歼三波敌军并阻止其进圈，可迎接罗密欧。维修船周围 3 公里每秒恢复 0.5%% 耐久。守满 20 分钟或全歼获胜。<br>
     港口仍显示随机战。按 F8 可随时更改，选择普通随机战即可恢复。</p>
     """%(MODES[current],server.new_form('asymmetric'),''.join(cards),msg)).encode('utf8')
@@ -259,6 +346,8 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
         target=urlsplit(self.path)
         resource=target.path
         if not write:
+            if resource=='/arp-equipment':
+                return self.reply(equipment_page(self.server),'text/html; charset=utf-8')
             if resource in ('/newport','/operations-card'):
                 import sys
                 source = 'native-card' if resource=='/operations-card' else 'f8'

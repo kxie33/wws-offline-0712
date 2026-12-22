@@ -33,6 +33,37 @@ def mo_write(entries):
             payload.extend(raw+b'\0')
     return head+table+payload
 
+def equipment_art(entries,output,source):
+    icons=output/'gui/modernization_icons'
+    icons.mkdir(parents=True,exist_ok=True)
+    (icons/'icon_modernization_PCM089_Myoko_Control.png').write_bytes(
+        (source/'gui/modernization_icons/icon_modernization_PCM064_Hiei_Control.png').read_bytes())
+    entries['IDS_TITLE_PCM089_MYOKO_CONTROL']='妙高级专属 · 炮雷协同系统'
+    entries['IDS_DESC_PCM089_MYOKO_CONTROL']='主炮射程 +10%，鱼雷发射管转速 +20%。'
+    folder=output/'gui/consumables'
+    folder.mkdir(parents=True,exist_ok=True)
+    for code,original,title,detail in (
+            ('PXY330_Full_Rebuild','PXY326_Hiei_Rebuild','完全纳米舰体修复 I','基础 3 次'),
+            ('PXY331_Full_RebuildPremium','PXY327_Hiei_RebuildPremium','完全纳米舰体修复 II','基础 4 次')):
+        for suffix in ('.png','_empty.png'):
+            (folder/('consumable_'+code+suffix)).write_bytes(
+                (source/'gui/consumables'/('consumable_'+original+suffix)).read_bytes())
+        for prefix in ('IDS_DOCK_CONSUME_TITLE_','IDS_TITLE_'):
+            entries[prefix+code.upper()]=title
+        for prefix in ('IDS_DOCK_CONSUME_DESCRIPTION_','IDS_DESC_'):
+            entries[prefix+code.upper()]='所有伤害均可修复。每秒恢复 2% 最大耐久，持续 30 秒，冷却 60 秒。'+detail+'。'
+    for prefix in ('IDS_DOCK_CONSUME_DESCRIPTION_','IDS_DESC_'):
+        entries[prefix+'PXY325_HIEI_RADAR']='探测 16.5 公里内舰船与 10 公里内鱼雷。持续 90 秒，冷却 80 秒，基础 3 次。'
+    for code,title in (
+            ('PJPA919_Musashi_155_AP','155 mm AP · 1080 m/s'),('PJPA920_Musashi_127_AP','127 mm AP · 805 m/s'),
+            ('PJPA909_Yamato_HE','持续高爆压制 · 25 秒'),('PJPA910_Yamato_AP','AP 电磁 · 28 秒'),
+            ('PJPA901_Hiei_HE','持续高爆压制 · 15 秒'),('PJPA902_Hiei_AP','AP 电磁 · 25 秒'),
+            ('PJPA903_Hiei_AP5','AP 电磁 · 25 秒'),('PJPA916_Myoko_AP','妙高 AP 三连射 · 28.35 秒'),
+            ('PJPA906_Maya_HE','摩耶 HE · 7.2 秒'),('PJPA907_Maya_AP','摩耶 AP · 14.4 秒'),
+            ('PJPA917_Haguro_HE','羽黑 HE · 12 秒'),('PJPA918_Nachi_HE','那智 HE · 12 秒')):
+        entries['IDS_'+code.upper()]=entries['IDS_TITLE_'+code.upper()]=title
+
+
 def signature_art(entries, output):
     icons = output/'gui/modernization_icons'
     icons.mkdir(parents=True, exist_ok=True)
@@ -144,5 +175,6 @@ if __name__ == '__main__':
         entries['IDS_DESC_'+code.upper()]=detail
         (icons/('icon_modernization_'+code+'.png')).write_bytes(target_art if 'Lookout' in code else art[names[2]][2])
     signature_art(entries,output)
+    equipment_art(entries,output,output)
     (output/'global.mo').write_bytes(mo_write(entries))
     check(mo_read(output/'global.mo') == entries, 'Locale verification failed')

@@ -122,6 +122,8 @@ class OceanVision(object):
         reach = CATALOG['torpedoVisibility'].get(str(item),1.)*33.3333
         observers = fleet.living(0) if fleet else ([d.player] if d.hp>0 else [])
         hydro = d.consumables.ship_search_range(SONAR,field='distTorpedo')
+        if d.consumables.active(RADAR):
+            hydro = max(hydro,d.consumables.items[RADAR].get('distTorpedo',0.))
         return any(distance(ship.position,position)<=
                    max(reach*getattr(ship,'observation',(1.,1.))[0],hydro if ship.identity==PLAYER else 0.) for ship in observers)
 

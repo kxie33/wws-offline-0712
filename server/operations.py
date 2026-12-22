@@ -42,7 +42,7 @@ class Operation(object):
                 for j in range(1 if not radius else radius//7):
                     angle=j*42./max(radius,1)
                     p=(x+radius*math.cos(angle),0.,z+radius*math.sin(angle))
-                    if sea.water(p,16.) and min([gap(p,q) for q in used] or [999])>36:
+                    if (sea is None or sea.water(p,16.)) and min([gap(p,q) for q in used] or [999])>36:
                         used.append(p)
                         return p
             raise ValueError('No safe operation spawn')
@@ -82,7 +82,24 @@ RAPTOR=Operation('s03_Labyrinth',(-320.,0.,-85.),(415.,0.,-85.),
 FRONTIER=Operation('s06_Atoll',(0.,0.,-500.),(0.,0.,-400.),
                    [(-500.,0.,100.),(500.,0.,100.),(0.,0.,400.),(500.,0.,-300.)],
                    ['CCCDD','BCBCD','BBCCDD','BBBCDC'],[0,180,360,570])
-MODES={'whale':WHALE,'raptor':RAPTOR,'frontier':FRONTIER}
+class OpenSea(Operation):
+    DURATION=1800
+    def terrain(self):
+        return None
+
+
+# Three rotating groups. Their avatar IDs and loadouts stay in the original roster.
+OCEAN=OpenSea('00_CO_ocean',(0.,0.,-150.),(0.,0.,0.),
+    [(-380.,0.,230.),(0.,0.,405.),(380.,0.,230.)],
+    [tuple(line.split()) for line in (
+        'JC009 GC104 GC105 JC012 JD106 GB105 JC009 GC104',
+        'GC105 JB006 JD106 GC104 JC034 GB105 JC012 JC009',
+        'GB106 JC034 GC106 JD106 JC012 JB006 GC105 JC009')],[0,1,2])
+MODES={'whale':WHALE,'raptor':RAPTOR,'frontier':FRONTIER,'annihilation':OCEAN}
+
+def mission_for(op):
+    return Annihilation() if op is OCEAN else Mission(op)
+
 
 class Mission(n.Newport):
     def __init__(self,op):
@@ -306,4 +323,95 @@ class Mission(n.Newport):
             elif not allies:
                 voice='raptor_loss' if op is RAPTOR else 'f12'
             events.append(dict(kind='newport',voice=voice,text='Mission '+self.outcome))
+        return events
+
+
+class Annihilation(n.Newport):
+    """Recycle three groups of eight hulls behind a fixed 1219756 scoreboard."""
+    op=OCEAN
+    success=False
+    waves=9
+    size=8
+    def __init__(self):
+        Objectives.__init__(self,STANDARD,duration=self.op.DURATION)
+        self.zones=[]
+        self.repair_center=None
+        self.lost=False
+        self.wave=0
+        self.sunk=0
+        self.dead={}
+        self.spawns={}
+        self.next_at=0.
+        self.pending=[]
+        self.announced=0
+
+    def npc_goal(self,state):
+        if state.identity==n.REPAIR:
+            return self.op.start
+        return self.op.start if state.team else self.op.goal
+
+    def deploy_wave(self,elapsed,ships):
+        if self.outcome or self.next_at is None or elapsed<self.next_at:
+            return
+        rows={s.identity:s for s in ships if s.team}
+        if not self.spawns:
+            for key,s in rows.items():
+                self.spawns[key]=(s.position,s.yaw)
+                s.reserve=True
+        first=2001+(self.wave%3)*self.size
+        for key in range(first,first+self.size):
+            if key in self.dead:
+                self.pending.append(key)
+            else:
+                rows[key].reserve=False
+        self.wave+=1
+        self.next_at=None
+
+    def reinforce(self,duel):
+        out=[]
+        for key in self.pending:
+            out.extend(duel.replace_enemy(key,*self.spawns[key]))
+            del self.dead[key]
+        self.pending=[]
+        return out
+
+    def tick(self,elapsed,ships):
+        if self.outcome:
+            return []
+        from arena_fleet import WRECK_LIFETIME
+        self.clock=min(self.duration,max(elapsed,self.clock))
+        rows={s.identity:s for s in ships}
+        self._teams.update((k,s.team) for k,s in rows.items())
+        tender=rows[n.REPAIR]
+        self.lost=tender.hp<=0
+        self.repair_center=(tender.position[0],tender.position[2])
+        enemies=0
+        for key,s in rows.items():
+            if s.team and not self.waiting(s):
+                if s.hp>0:
+                    enemies+=1
+                elif key not in self.dead:
+                    self.dead[key]=self.clock
+                    self.sunk+=1
+        events=[]
+        if self.announced!=self.wave:
+            self.announced=self.wave
+            events.append(dict(kind='newport',text='Wave %d/%d - %s' % (
+                self.wave,self.waves,('NW','North','NE')[(self.wave-1)%3])))
+            print('annihilation wave=%d live=%d sunk=%d' % (self.wave,enemies,self.sunk))
+        self.scores[:]=[int(999*self.sunk/(self.size*self.waves)),int(999*self.clock/self.duration)]
+        if not any(not s.team and s.identity!=n.REPAIR and s.hp>0 for s in rows.values()):
+            self._finish(1,'escort_lost')
+        elif self.sunk==self.size*self.waves:
+            self._finish(0,'all_waves_cleared')
+        elif self.clock>=self.duration:
+            self._finish(1,'time_limit')
+        elif not enemies and self.next_at is None:
+            first=2001+(self.wave%3)*self.size
+            ready=[self.dead[k]+WRECK_LIFETIME+2. for k in range(first,first+self.size) if k in self.dead]
+            self.next_at=max([self.clock+15.]+ready)
+            events.append(dict(kind='newport',text='Wave clear. Next wave in %ds' % int(self.next_at-self.clock)))
+        if self.outcome:
+            self.scores[0 if self.outcome=='win' else 1]=WIN_SCORE
+            events.append(dict(kind='newport',text='Mission '+self.outcome))
         return events

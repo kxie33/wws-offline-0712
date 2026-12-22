@@ -17,6 +17,13 @@ import port_store
 
 class Matchmaking(unittest.TestCase):
     def setUp(self):
+        import port_web,tempfile
+        # A saved F8 operation must not turn random queue tests into escort battles.
+        fd,path=tempfile.mkstemp()
+        os.close(fd)
+        self.addCleanup(os.remove,path)
+        self.addCleanup(setattr,port_web,'MODE_FILE',port_web.MODE_FILE)
+        port_web.MODE_FILE=path
         old=os.environ.copy()
         self.addCleanup(lambda:(os.environ.clear(),os.environ.update(old)))
         for name in list(os.environ):

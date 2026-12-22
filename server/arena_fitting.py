@@ -180,6 +180,9 @@ def compact(sid, ship_data):
     if sid==arena_balance.MAYA and len(ids)>1 and ids[1]==4290944944:
         ids = list(ids)
         ids[1] = arena_balance.MAYA_DEFENSE
+    if sid in ARP_FIGHTERS and len(ids)>3 and ids[3] in (4291993520,4283604912):
+        ids=list(ids)
+        ids[3]=ship['abilities'][3][int(ids[3]==4283604912)]
     if len(ids)>2 and ids[2] in ARP_FIGHTERS.get(sid,()):
         ids = list(ids)
         ids[2] = HIEI_RADAR

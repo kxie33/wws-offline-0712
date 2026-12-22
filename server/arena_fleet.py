@@ -615,6 +615,46 @@ class FleetDuel(Duel):
                 out.append(state.driver.update())
         return out
 
+    def replace_enemy(self,key,position,yaw):
+        """After wreck expiry, recreate one vehicle while retaining its roster owner."""
+        from arena_codec import message
+        old=self.fleet.ships[key]
+        if old.hp or not old.team:
+            raise ValueError('Only a sunk enemy may be replaced')
+        ship=old.ship
+        # Avoid materializing on a ship that sailed to the previous wave's spawn.
+        if any(distance(s.position,position)<48. for s in self.fleet.living()):
+            points=[(x,0.,z) for x in range(-510,511,85) for z in range(85,511,85)]
+            position=min((p for p in points if all(distance(p,s.position)>=48. for s in self.fleet.living())),
+                         key=lambda p:distance(position,p))
+        driver=Driver(ship['motion'],position,yaw,key)
+        driver.bounds,driver.terrain=old.driver.bounds,None
+        state=ShipState(driver,ship,1,old.avatar,old.account,old.name)
+        if self.effects.armored:
+            driver.armor=HullArmor(ship['armor'])
+        self.modules[key]=Modules(ship,driver)
+        state.fire=FleetFires(self,state)
+        state.next_shot=self.clock+8.+key%5
+        self.fleet.ships[key]=state
+        if key==BOT:
+            self.bot=driver
+            self.enemy_hp=state.hp
+        for table in (self.sight.wrecks,self.sight.marker_retry,self.sight.visible,
+                      self.sight.firing_until,self.smoke.generators):
+            table.pop(key,None)
+        self.sight.invalidate_contacts()
+        for other in self.fleet.living():
+            other.last_seen.pop(key,None)
+        self.air.aa_tracking[key]=0
+        self.map_at=self.clock
+        props=dict(owner=old.avatar,shipConfig=dict(shipId=ship['sid'],cd=ship['cd']),
+                   teamId=1,isBot=1,isAlive=1,uiEnabled=0,health=float(state.hp),speedSignDir=1,
+                   airDefenseTargetId=[0]*len(ship['auras']),targetLocalPos=0xffff,
+                   crewModifiersCompactParams=ship['crewModifiers'])
+        print('annihilation recreate',key,position)
+        return [select(),message(18,struct.pack('<I',key))]+self.w.entity(
+            'Vehicle',key,old.avatar,position,yaw,props)+[select()]
+
     def prepare_initial_routes(self):
         if self.passive_target or not getattr(self,'objectives',None):
             return
@@ -1147,6 +1187,8 @@ class FleetDuel(Duel):
                 return out
         if getattr(getattr(self,'objectives',None),'newport',False):
             self.objectives.deploy_wave(elapsed,self.fleet.ships.values())
+            if hasattr(self.objectives,'reinforce'):
+                out+=self.objectives.reinforce(self)
         previous_positions = dict((s.identity,s.position) for s in self.fleet.living())
         for state in sorted(self.fleet.ships.values(),key=lambda s:s.identity):
             if getattr(state,'reserve',False):

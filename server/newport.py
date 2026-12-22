@@ -44,7 +44,7 @@ def announce(key):
 def roster(tier, attackers=None):
     import port_arena as a
     import port_ships as p
-    names = iter(random.sample(a.BOT_NAMES,6+ENEMIES))
+    names = iter(random.sample(a.BOT_NAMES,7+len(attackers) if attackers else 6+ENEMIES))
     extras = []
     level = min(10,max(3,tier))
     ids={v['index']:k for k,v in p.SHIPS.items() if str(k) in a.CATALOG['health']}

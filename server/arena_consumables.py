@@ -46,8 +46,9 @@ def fitted(sid, row, modules=None):
             spec = dict(HIEI_ABILITIES[options[0]][2])
         if sid in (3552491216,3542005456) and slot==4:
             spec = dict(KLEIN)
-        if sid in (3552491216,3542005456) and spec.get('consumableType')=='regenCrew':
-            spec = dict(spec,workTime=20.,regenerationHPSpeed=.02)
+        if (sid in (3552491216,3542005456) and slot==3) or (sid==YAMATO and slot==1):
+            premium=selected in (options[-1],4283604912)
+            spec=dict(HIEI_REPAIRS[4283604912 if premium else 4291993520])
         from arena_balance import HARUNA, FIELD
         if actual==HARUNA and slot==4:
             spec = dict(FIELD,repairField=True)

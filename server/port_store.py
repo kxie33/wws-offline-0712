@@ -78,18 +78,22 @@ def load_profile(path=DB, prefs=PREFS, qa=TEST_PROFILE):
                 if len(fitted)>2 and fitted[2] in (4288847792,4280459184):
                     port_items.give(state,fitted[2])
                     fitted[2] = port_ships.HIEI_RADAR
-            yamato = dict(state['ships']).get(port_ships.ARP_YAMATO)
-            if yamato and yamato[0]:
+            for sid in (port_ships.ARP_YAMATO,port_ships.MUSASHI):
+                yamato = dict(state['ships']).get(sid)
+                if not yamato or not yamato[0]:
+                    continue
                 fitted = yamato[3][2][0]
                 updated = port_ships.yamato_abilities(fitted)
                 for old_id,new_id in zip(fitted,updated):
-                    if old_id!=new_id:
+                    if old_id!=new_id and old_id not in (port_ships.REBUILD,port_ships.REBUILD_PREMIUM):
                         port_items.give(state,old_id)
                 fitted[:] = updated
             for sid, fighters in port_ships.ARP_FIGHTERS.items():
                 cruiser = dict(state['ships']).get(sid)
                 if cruiser and cruiser[0]:
                     fitted = cruiser[3][2][0]
+                    if len(fitted)>3 and fitted[3] in (4291993520,4283604912):
+                        fitted[3]=port_ships.SHIPS[sid]['abilities'][3][int(fitted[3]==4283604912)]
                     if sid==port_ships.MAYA and len(fitted)>1 and fitted[1]==4290944944:
                         fitted[1] = port_ships.MAYA_DEFENSE
                     if len(fitted)>2 and fitted[2] in fighters:

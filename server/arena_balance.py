@@ -164,7 +164,7 @@ NANO, NANO_PREMIUM, HIEI_RADAR = (KLEIN_ID-i*1048576 for i in (1,2,3))
 HIEI_ABILITIES = {
     NANO: (4293042096,'PXY323_Hiei_Nano',dict(consumableType='crashCrew',workTime=15.,reloadTime=75.,numConsumables=-1)),
     NANO_PREMIUM: (4284653488,'PXY324_Hiei_NanoPremium',dict(consumableType='crashCrew',workTime=15.,reloadTime=60.,numConsumables=-1)),
-    HIEI_RADAR: (4274167728,'PXY325_Hiei_Radar',dict(consumableType='rls',distShip=550.,workTime=90.,reloadTime=80.,numConsumables=3)),
+    HIEI_RADAR: (4274167728,'PXY325_Hiei_Radar',dict(consumableType='rls',distShip=550.,distTorpedo=10./.03,workTime=90.,reloadTime=80.,numConsumables=3)),
 }
 REBUILD, REBUILD_PREMIUM = HIEI_RADAR-1048576, HIEI_RADAR-2097152
 HIEI_REPAIRS = {
@@ -228,10 +228,18 @@ YAMATO_SECONDARY = {
     4273980112:(3339698896,'PJPA911_Yamato_155_HE',60.,960.),
     4290757328:(3338650320,'PJPA912_Yamato_127_HE',50.,None)}
 
-def yamato_secondary(gun):
+MUSASHI_AP = {
+    4273980112:(3331310288,'PJPA919_Musashi_155_AP',4275028688,1080.),
+    4290757328:(3330261712,'PJPA920_Musashi_127_AP',4283417296,805.)}
+
+
+def yamato_secondary(gun,musashi=False):
     item,speed,a,b = gun['ammo'][0]
     alias,_,_,velocity = YAMATO_SECONDARY[item]
     large = item==4273980112
+    if musashi:
+        alias,_,_,velocity=MUSASHI_AP[item]
+        gun=dict(gun,ammoTypes=['AP'])
     return dict(gun,ammo=[[alias,velocity or speed,a,b]],
                 delay=3. if large else gun['delay']*.7,
                 distance=(14246. if large else 7200.)/30.,
@@ -405,6 +413,11 @@ CAPTAIN_BONUSES[MUSASHI_CAPTAIN] = CAPTAIN_BONUSES[YAMATO_CAPTAIN]
 HARUNA = 3553572560
 FIELD_ID, FIELD_NAME = MAYA_DEFENSE-1048576, 'PXY329_Haruna_Field'
 FIELD = dict(consumableType='trigger6',workTime=20.,reloadTime=90.,numConsumables=3)
+FULL_REPAIRS = (FIELD_ID-1048576,FIELD_ID-2097152)
+FULL_NAMES = ('PXY330_Full_Rebuild','PXY331_Full_RebuildPremium')
+MYOKO_CONTROL = TAKAO_LOOKOUT-5*1048576
+ARP_MODS[MYOKO_CONTROL] = ('PCM089_Myoko_Control',5,'PCM033_Guidance_Mod_I',
+                          ARP_SLOT_COST[5],dict(GMMaxDist=1.10,GTRotationSpeed=1.20))
 SIGNATURES = {}
 for number, owner, code, slot, source, factors in (
         (85,KONGO[3555669712],'Kongou_Overdrive',3,4228042672,
@@ -421,6 +434,8 @@ for number, owner, code, slot, source, factors in (
 
 
 def arp_mod_owners(item):
+    if item==MYOKO_CONTROL:
+        return sorted(MYOKO.values())
     if item in SIGNATURES:
         return [SIGNATURES[item]]
     owners = [arp_mod_owner(item)]

@@ -175,6 +175,32 @@ class ConsumablesTest(unittest.TestCase):
             d.score(False,500)
             self.assertEqual(d.hp,68000)
 
+    def test_arp_radar_and_repairs(self):
+        import arena_balance as b
+        from arena_consumables import RADAR
+        from port_items import modernization_allowed
+        for sid in b.ARP_VISUAL_SHIPS:
+            d=self.battle(sid)
+            x,y,z=d.player.position
+            torp=lambda km:d.sight.torpedo_visible(BOT,4275454672,(x+km/.03,y,z))
+            self.assertFalse(torp(9.99))
+            self.assertTrue(self.use(d,RADAR))
+            self.assertTrue(torp(9.99))
+            self.assertFalse(torp(10.01))
+            d.clock=91.
+            self.assertFalse(torp(9.99))
+            repair=d.consumables.items[REPAIR]
+            self.assertEqual(repair.get('fullRecovery',False),sid in (b.MUSASHI,b.YAMATO))
+            self.assertEqual(repair['regenerationHPSpeed'],.02)
+            self.assertEqual(modernization_allowed(SHIPS[sid],5,b.MYOKO_CONTROL),sid in b.MYOKO)
+        for sid in (b.MUSASHI,b.YAMATO):
+            from port_arena import native_ship
+            s=native_ship(dict(ships=[(sid,_unfitted(True))],crews=(0,[],({},))),sid)
+            self.assertEqual(set(g['ammo'][0][1] for g in s['secondaries']),
+                             {1080.,805.} if sid==b.MUSASHI else {960.,725.})
+            for g in s['secondaries']:
+                self.assertEqual(CATALOG['shells'][str(g['ammo'][0][0])]['ammoType'],'AP' if sid==b.MUSASHI else 'HE')
+
     def test_cruiser_upgrades(self):
         from arena_balance import TAKAO_STEALTH, MAYA_CONTROL, TAKAO, MAYA
         from port_items import modernization_allowed

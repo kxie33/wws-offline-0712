@@ -47,11 +47,11 @@ class PortWebTests(unittest.TestCase):
         self.assertIn(u'接应罗密欧',page)
         self.assertNotIn(u'艘',page)
         self.assertIn(u'0.5%',page)
-        self.assertEqual(page.count('type="radio"'),4)
+        self.assertEqual(page.count('type="radio"'),5)
         self.assertIn(u'进入行动',page)
         self.assertIn(u'仅选择',page)
         self.assertEqual(page.count(' checked'),1)
-        for mode in ('newport','whale','raptor','frontier','random'):
+        for mode in ('newport','whale','raptor','frontier','annihilation','random'):
             if mode!='random':
                 page=self.page('newport')
                 self.assertIn('value="'+mode+'"',page)
@@ -63,6 +63,13 @@ class PortWebTests(unittest.TestCase):
                 page=self.page('newport',form=token,choice=mode,intent='save')
             self.assertIn(u'已保存',page)
             self.assertEqual(port_web.selected_mode(),mode)
+
+    def test_equipment(self):
+        page=self.page('arp-equipment')
+        self.assertEqual(page.count('<article>'),12)
+        self.assertIn('28.35',page)
+        self.assertIn('16.20',page)
+        self.assertIn('1080 m/s',page)
 
     def test_operation_launch(self):
         import operation_center, port_arena
@@ -85,7 +92,7 @@ class PortWebTests(unittest.TestCase):
             self.assertIn(u'已加入排队',self.page('newport',form=key,choice=mode,intent='launch'))
             self.assertEqual(self.events[-1],('queued',mode,True))
             self.assertIn(u'失效',self.page('newport',form=key,choice=mode,intent='launch'))
-        self.assertEqual(len(self.events),4)
+        self.assertEqual(len(self.events),len(operation_center.KEYS))
 
     def remove_database(self):
         if os.path.isfile(self.path):

@@ -259,7 +259,7 @@ def render(state):
                     not carrier and key=='mainHits')]
         if 'battleMode' in r:
             labels = {'coop':u'联合作战 100%', 'random':u'随机战 120%', 'asymmetric':u'不对称战斗 110%',
-                      'whale':u'杀人鲸 100%', 'raptor':u'营救猛禽 100%', 'frontier':u'终极前沿 100%',
+                      'annihilation':u'远海歼灭 100%', 'whale':u'杀人鲸 100%', 'raptor':u'营救猛禽 100%', 'frontier':u'终极前沿 100%',
                       'newport':u'防守纽波特 100%', 'challenge':u'极限挑战 120%', 'asymmetric1':u'不对称作战 I 110%', 'asymmetric2':u'不对称作战 II 110%'}
             if r['battleMode'] in labels:
                 details.insert(0,u'<span><b>'+labels[r['battleMode']]+u'</b></span>')

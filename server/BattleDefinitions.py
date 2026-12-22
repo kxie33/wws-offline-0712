@@ -84,6 +84,8 @@ def map_catalog():
     if _catalog is None:
         with open(MAP_CATALOG_PATH,'rb') as source:
             _catalog=json.load(source)['maps']
+        _catalog[OCEAN_MAP] = dict(_catalog[OCEAN_MAP],rotation=dict(
+            standard=[1,11],domination=[1,11],arms_race=[9,11]))
     return _catalog
 
 

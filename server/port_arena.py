@@ -108,7 +108,7 @@ def native_ship(state,sid):
         stats['guns']=dict(stats['guns'],delay=15.,distance=20000./30.)
     if sid in (port_ships.ARP_YAMATO,port_ships.MUSASHI):
         from arena_balance import YAMATO_SHELLS, yamato_secondary
-        stats['secondaries'] = [yamato_secondary(g) for g in stats['secondaries']]
+        stats['secondaries'] = [yamato_secondary(g,sid==port_ships.MUSASHI) for g in stats['secondaries']]
         stats['aa'] = [dict(z,range=z['range']*1.3,strength=z['strength']*1.4) for z in stats['aa']]
         stats['auras'] = [r*1.3 for r in stats['auras']]
         guns = stats['guns']
@@ -153,7 +153,7 @@ def native_ship(state,sid):
     motion=apply_fitting(stats,modules,row,motion)
     if sid in (port_ships.ARP_YAMATO,port_ships.MUSASHI):
         for gun in stats['secondaries']:
-            gun['radiusFactor'] *= .2 if gun['ammo'][0][0]==3339698896 else .4
+            gun['radiusFactor'] *= .2 if gun['ammo'][0][0] in (3339698896,3331310288) else .4
     if sid in (port_ships.HIEI,MAYA) or sid in port_ships.KONGO:
         for gun in stats['secondaries']:
             gun['radiusFactor'] *= .5
@@ -707,7 +707,7 @@ class Arena(object):
                     if qa_seed and os.environ.get('WWS0712_UI_TEST')=='1':
                         seed=long(qa_seed)
                         print('arena objectives seed',self.map_key,seed)
-                self.objectives=(operations.Mission(mission) if mission else newport.Newport(lanes)) if operation else Objectives(self.random_battle,seed,DURATION,layout,pickups,center,
+                self.objectives=(operations.mission_for(mission) if mission else newport.Newport(lanes)) if operation else Objectives(self.random_battle,seed,DURATION,layout,pickups,center,
                                            score_only=queue==RANDOM_QUEUE)
             self.weather=arena_weather.choose(self.map_spec,tier,self.identifier,self.duration) if mode else None
             self.scene=world(self.w,self.ship,self.bot,self.identifier,queue,self.extras,self.spawns,
