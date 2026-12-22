@@ -206,6 +206,57 @@ class ConsumablesTest(unittest.TestCase):
         self.assertEqual(ship['armor']['plates']['65600'],260.)
         self.assertEqual(ship['consumables'][REPAIR]['regenerationHPSpeed'],.02)
 
+    def test_myoko_burst_and_roles(self):
+        import arena_balance as b
+        d=self.battle(b.MYOKO_LEAD)
+        self.assertAlmostEqual(d.reload,16.2)
+        self.assertEqual(d.guns['ammoSpread'],{'AP':.38,'HE':.95})
+        d.handle(32,cell('I',1))
+        self.assertAlmostEqual(d.reload,28.35)
+        d.clock=30.
+        d.cursor[0]=d.bot.position
+        self.assertTrue(d.click(True))
+        self.assertEqual(len(d.xi.pending),2)
+        self.assertAlmostEqual(max(d.gun_ready),61.35)
+        d.clock=33.
+        d.xi.tick()
+        self.assertEqual(d.effects.shots['mainAP'],30)
+        self.assertEqual(CATALOG['shells'][str(d.guns['ammo'][1][0])]['bulletRicochetAt'],65.)
+        for sid,delay,alpha in [(b.ASHIGARA,68.,3300.),(b.NACHI,72.,3450.),(b.HAGURO,76.,3650.)]:
+            d=self.battle(sid)
+            self.assertFalse(d.guns.get('apBurst'))
+            self.assertEqual(d.torp_reload,delay)
+            self.assertEqual(CATALOG['shells'][str(d.guns['ammo'][0][0])]['alphaDamage'],alpha)
+            self.assertEqual(SHIPS[sid]['costGold'],35000)
+            for tube in d.tubes['launchers']:
+                self.assertEqual(max(map(abs,tube['closed'][0])),21.)
+        self.assertEqual(b.myoko_plates({46:25,61:100},b.MYOKO_LEAD),{46:32,61:295})
+
+    def test_haruna_repair_field(self):
+        from arena_balance import HARUNA
+        from test_arena_fleet import fleet_scene
+        d=fleet_scene(HARUNA)
+        ally=d.fleet.ships[1002]
+        enemy=d.fleet.ships[BOT]
+        ally.hp=enemy.hp=1000
+        ally.driver.position=enemy.driver.position=d.player.position
+        self.assertTrue(self.use(d,19))
+        self.assertFalse(d.consumables.eclipse())
+        self.assertEqual(d.consumables.charges[19],2)
+        d.clock=10.
+        d.consumables.tick(0.)
+        self.assertEqual(ally.hp,1000+int(ally.full*.06))
+        self.assertEqual(enemy.hp,1000)
+        before=ally.hp
+        ally.driver.position=(d.player.position[0]+151.,0.,d.player.position[2])
+        d.clock=20.
+        d.consumables.tick(10.)
+        self.assertEqual(ally.hp,before)
+        self.assertFalse(self.use(d,19))
+        d=self.battle(3555669712)
+        self.assertTrue(self.use(d,19))
+        self.assertTrue(d.consumables.eclipse())
+
     def test_hiei_native_ammo_reload(self):
         d = self.battle(3552523984)
         d.cursor[0] = d.bot.position

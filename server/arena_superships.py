@@ -175,12 +175,19 @@ class SupershipActions(object):
             return min(normal,cap/BALLISTIC_METRES_PER_UNIT) if cap else normal
         return normal*self.modifiers().get('GMMaxDist',1.)
 
+    def burst_reload(self,ammo):
+        guns=self.d.guns
+        base=self.burst['fullReloadTime']*guns.get('reloadFactor',1.)
+        if guns.get('apBurst') and guns['ammoTypes'][ammo]=='AP':
+            base*=guns['apReloadRatio']
+        return base
+
     def begin(self,mounts,aim):
         """Freeze each burst's selected ammunition, with a cooldown per mount."""
         d = self.d
         interval = self.burst['burstReloadTime']
         count = self.burst['shotsCount']
-        reload_time = self.burst['fullReloadTime']*d.guns.get('reloadFactor',1.)
+        reload_time = self.burst_reload(d.ammo)
         end = d.consumables.gun_deadline(reload_time*d.player_reload())+(count-1)*interval
         self.cycle = end-d.clock
         for i in mounts:
@@ -191,7 +198,7 @@ class SupershipActions(object):
 
     def _repeat(self,mounts,aim,ammo,last):
         d = self.d
-        reload_time = (self.burst['fullReloadTime']*d.guns.get('reloadFactor',1.) if last else self.burst['burstReloadTime'])
+        reload_time = (self.burst_reload(ammo) if last else self.burst['burstReloadTime'])
         guns = d.guns
         if 'alternate' in self.burst:
             guns = dict(guns,ammo=self.burst['alternate'])

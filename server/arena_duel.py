@@ -435,7 +435,7 @@ class Duel(object):
                 if 21 in self.skills and all(t<=self.clock for t in self.gun_ready):
                     switch = self.skills[21]['switchAmmoReloadCoef']
                 deadline = self.consumables.gun_deadline(self.reload*self.player_reload()*switch)
-                self.gun_ready = [max(ready,deadline) if self.xi.burst and not self.xi.auto_he else deadline for ready in self.gun_ready]
+                self.gun_ready = [max(ready,deadline) if self.xi.burst and (not self.xi.auto_he or self.guns.get('apBurst')) else deadline for ready in self.gun_ready]
                 return [select(PLAYER)]+changed+[self.w.method('Vehicle','setAmmoArtilleryGun',[value]),select()]
         elif method == 18 and not data:
             self.aa = not self.aa
@@ -487,7 +487,7 @@ class Duel(object):
         if length > limit:
             target = shift(self.player.position,direction(self.player.position,target),limit)
         self.repeat_at = self.clock + .3
-        if self.xi.burst_selected or (self.xi.auto_he and self.guns['ammoTypes'][self.ammo]=='HE'):
+        if self.xi.burst_selected or (self.xi.auto_he and (self.guns['ammoTypes'][self.ammo]=='HE' or self.guns.get('apBurst'))):
             return self.xi.begin(mounts,target)
         if not salvo:
             mounts = mounts[:1]

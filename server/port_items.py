@@ -12,13 +12,14 @@ ITEMS.update((int(key), item) for key, item in PACKAGE.get('items', {}).items())
 ITEMS[3247355696] = copy.deepcopy(ITEMS[3762206512])
 ITEMS[3560912592] = copy.deepcopy(ITEMS[4276041424])
 
-from arena_balance import HIEI_ABILITIES
+from arena_balance import HIEI_ABILITIES, FIELD_ID, FIELD_NAME
+ITEMS[FIELD_ID] = dict(ITEMS[4287798544],name=FIELD_NAME,index=FIELD_NAME[:6],hidden=True)
 for _id, (_source,_label,_spec) in HIEI_ABILITIES.items():
     if _id in ITEMS:
         raise ValueError('Conflicting Hiei ability')
     ITEMS[_id] = dict(ITEMS[_source], name=_label, index=_label[:6], hidden=True)
 ITEMS[KLEIN_ID] = dict(ITEMS[3957497104], name=KLEIN_NAME, index='PXY322')
-from arena_balance import ARP_MODS, arp_mod_owners, MUSASHI, RED_TAKAO, RED_NAME, KONGO
+from arena_balance import ARP_MODS, arp_mod_owners, MUSASHI, RED_TAKAO, RED_NAME, KONGO, SIGNATURES
 ITEMS[MUSASHI] = copy.deepcopy(ITEMS[3560912592])
 ITEMS[RED_TAKAO] = dict(ITEMS[3761696464],name=RED_NAME,index='PJES478',costGold=0)
 ITEMS[3552491216]['camo'] = True
@@ -102,7 +103,7 @@ def modernization_allowed(ship,slot,key):
         return False
     if slot<6 and slot!=v['slot']:
         return False
-    if ship['name'] in tuple(KONGO.values())+('PJSB708_Hiei_Arpeggio',) and key not in HIEI_MODS:
+    if ship['name'] in tuple(KONGO.values())+('PJSB708_Hiei_Arpeggio',) and key not in HIEI_MODS and key not in SIGNATURES:
         return False
     if ship['name'] in v['excludes']:
         return False

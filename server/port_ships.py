@@ -74,9 +74,11 @@ SHIPS[3552491216]['permoflages'] = [RED_TAKAO]
 for _sid in KONGO:
     SHIPS[_sid].update(level=8,costGold=50000,abilities=copy.deepcopy(SHIPS[HIEI]['abilities']))
 SHIPS[3555669712]['abilities'][4] = [4287798544]
+from arena_balance import FIELD_ID, HARUNA
+SHIPS[HARUNA]['abilities'][4] = [FIELD_ID]
 for _sid in MYOKO:
     ARP_FIGHTERS[_sid] = tuple(SHIPS[_sid]['abilities'][2])
-    SHIPS[_sid].update(level=8,abilities=copy.deepcopy(SHIPS[3552491216]['abilities']))
+    SHIPS[_sid].update(level=8,costGold=35000,abilities=copy.deepcopy(SHIPS[3552491216]['abilities']))
 AZUR_CREWS = {int(sid): row for sid, row in PACKAGE.get('azurCrews', {}).items()}
 
 ROOT_GROUPS = ('start', 'upgradeableExclusive')

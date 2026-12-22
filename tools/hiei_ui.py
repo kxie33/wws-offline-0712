@@ -33,6 +33,33 @@ def mo_write(entries):
             payload.extend(raw+b'\0')
     return head+table+payload
 
+def signature_art(entries, output):
+    icons = output/'gui/modernization_icons'
+    icons.mkdir(parents=True, exist_ok=True)
+    for code,source,title,desc in (
+        ('PCM085_Kongou_Overdrive','PCM063_Hiei_Main','金刚专属 · 超频炮塔','主炮转速 +75%，主炮装填时间 -30%。'),
+        ('PCM086_Kirishima_Battery','PCM068_Hiei_Battery','雾岛专属 · 近战阵列','副炮射程 +20%，装填时间 -40%，散布 -20%。防空伤害 +50%，射程 +25%。'),
+        ('PCM087_Haruna_Seal','PCM067_Hiei_Seal','榛名专属 · 纳米隔舱','起火和进水概率 -55%，持续时间 -50%。'),
+        ('PCM088_Hiei_Rangefinder','PCM064_Hiei_Control','比叡专属 · 精密测距仪','主炮散布 -32%，射程 +22%。副炮散布 -30%，射程 +30%。')):
+        entries['IDS_TITLE_'+code.upper()]=title
+        entries['IDS_DESC_'+code.upper()]=desc
+        (icons/('icon_modernization_'+code+'.png')).write_bytes(
+            (icons/('icon_modernization_'+source+'.png')).read_bytes())
+    code='PXY329_Haruna_Field'
+    for prefix in ('IDS_DOCK_CONSUME_TITLE_', 'IDS_TITLE_'):
+        entries[prefix+code.upper()]='海雾维修领域'
+    for prefix in ('IDS_DOCK_CONSUME_DESCRIPTION_', 'IDS_DESC_'):
+        entries[prefix+code.upper()]='20 秒内每秒为 4.5 公里内的其他友舰恢复 0.6% 最大耐久。基础冷却 90 秒，3 次。'
+    folder=output/'gui/consumables'
+    for suffix in ('.png','_empty.png'):
+        (folder/('consumable_'+code+suffix)).write_bytes(
+            (folder/('consumable_PXY326_Hiei_Rebuild'+suffix)).read_bytes())
+    for code,title in [('PJPA916_Myoko_AP','妙高 · AP 三连射'),('PJPA917_Haguro_HE','羽黑 · 强化高爆弹'),
+                       ('PJPA918_Nachi_HE','那智 · 高爆弹'),('PJPT134_Ashigara_Torpedo','足柄 · 高速鱼雷'),
+                       ('PJPT135_Nachi_Torpedo','那智 · 远程鱼雷')]:
+        entries['IDS_'+code.upper()]=entries['IDS_TITLE_'+code.upper()]=title
+
+
 if __name__ == '__main__':
     source, output = map(Path, sys.argv[1:])
     entries = mo_read(source)
@@ -116,5 +143,6 @@ if __name__ == '__main__':
         entries['IDS_TITLE_'+code.upper()]=title
         entries['IDS_DESC_'+code.upper()]=detail
         (icons/('icon_modernization_'+code+'.png')).write_bytes(target_art if 'Lookout' in code else art[names[2]][2])
+    signature_art(entries,output)
     (output/'global.mo').write_bytes(mo_write(entries))
     check(mo_read(output/'global.mo') == entries, 'Locale verification failed')

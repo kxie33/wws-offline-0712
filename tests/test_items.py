@@ -192,7 +192,7 @@ class ItemTests(unittest.TestCase):
                 self.assertEqual(self.slots(sid)[1][0], [key])
                 self.assertEqual(self.state['hold'][sid], {key: 1})
                 counts[item['kind']] += 1
-        self.assertEqual(counts, {'Skin': 10, 'Permoflage': 158})
+        self.assertEqual(counts, {'Skin': 10, 'Permoflage': 159})
 
 
 if __name__ == '__main__':

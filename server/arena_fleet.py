@@ -1038,7 +1038,7 @@ class FleetDuel(Duel):
         for state in self.fleet.living():
             if getattr(getattr(self,'objectives',None),'newport',False) and self.objectives.waiting(state):
                 continue
-            if state.team==1 and self.consumables.active(19):
+            if state.team==1 and self.consumables.eclipse():
                 continue
             enabled = self.aa if state.identity==PLAYER else not self.passive_target
             guns = state.ship['secondaries']
@@ -1159,7 +1159,7 @@ class FleetDuel(Duel):
                     if not self.passive_target and not self.outcome:
                         state.hp,repair = state.repair.tick(self.w,previous,elapsed,state.hp)
                         out += repair
-                    if state.team==1 and self.consumables.active(19):
+                    if state.team==1 and self.consumables.eclipse():
                         state.driver.throttle = state.driver.steer = 0.
                     else:
                         if state.smoke_ai and not self.passive_target and not self.outcome:

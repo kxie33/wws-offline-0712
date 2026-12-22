@@ -313,7 +313,7 @@ def _balance_load(*args, **kwargs):
         body = fields(vessel)['HullDefault']
         parts = {k:replace_fields(fields(body)[k],regeneratedHPPart=.5 if k=='Cit' else .75)
                  for k in ('Hull','Bow','Cas','St','SS','Cit')}
-        updates['HullDefault'] = replace_fields(body,health=float(CRUISER_HP),maxSpeed=40.,
+        updates['HullDefault'] = replace_fields(body,health=float(CRUISER_HP),maxSpeed=42.,
             floodParams=(.333*.4,)+tuple(fields(body)['floodParams'][1:]),rudderTime=fields(body)['rudderTime']*.8,
                                                armor=cruiser_plates(fields(body)['armor'],sid),**parts)
         for bank in ('ArtilleryDefault','TorpedoesDefault','ATBADefault','AirDefenseDefault'):
@@ -385,6 +385,13 @@ def _balance_load(*args, **kwargs):
             publish('PXY006_CrashAll',replace_fields(eclipse,Kongou=mode))
             fifth = replace_fields(fields(slots)['AbilitySlot4'],abils=[('PXY006_CrashAll','Kongou')])
             changes['ShipAbilities'] = replace_fields(slots,AbilitySlot4=fifth)
+        elif sid==HARUNA:
+            slots = changes['ShipAbilities']
+            event = GameParams.data['PXY006_CrashAll']
+            mode = replace_fields(fields(event)['Default'],**FIELD)
+            publish(FIELD_NAME,replace_fields(event,id=FIELD_ID,index=FIELD_NAME[:6],name=FIELD_NAME,Default=mode))
+            fifth = replace_fields(fields(slots)['AbilitySlot4'],abils=[(FIELD_NAME,'Default')])
+            changes['ShipAbilities'] = replace_fields(slots,AbilitySlot4=fifth)
         changes['ShipUpgradeInfo'] = replace_fields(fields(GameParams.data[key])['ShipUpgradeInfo'],costGold=50000)
         publish(key,replace_fields(GameParams.data[key],**changes))
     for ident in KONGO_CREWS:
@@ -413,11 +420,17 @@ def _balance_load(*args, **kwargs):
             visibilityFactor=1.,shootShift=1.,afterBattleRepair=1.,freeExpFactor=1.,expFactor=1.,peculiarityFlag='')
         publish(RED_NAME,skin)
         publish(ARP_CRUISERS[TAKAO],replace_fields(takao,canEquipCamouflage=True,permoflages=[RED_NAME]))
-    for key in MYOKO.values():
+    for sid,key in MYOKO.items():
         vessel = GameParams.data[key]
         if fields(vessel).get('_myokoTuned'):
             continue
+        aliases = {fields(GameParams.dataByID[i])['name']:ARP_AMMO[TAKAO][i][1] for i in (ARP_HE,ARP_AP)}
+        for item,(ident,alias) in MYOKO_AMMO[sid].items():
+            base = GameParams.dataByID[item] if item==ARP_TORP else GameParams.dataByID[ARP_AMMO[TAKAO][item][0]]
+            publish(alias,replace_fields(base,id=ident,name=alias,index=alias[:7],**myoko_projectile(sid,item)))
+            aliases[fields(GameParams.dataByID[item])['name']]=alias
         changes = dict(level=8,battleLevels=reference['battleLevels'],_myokoTuned=True,
+                       ShipUpgradeInfo=replace_fields(fields(vessel)['ShipUpgradeInfo'],costGold=35000),
                        ShipAbilities=fields(takao)['ShipAbilities'])
         for bank,part in fields(vessel).items():
             if bank in ('A_Hull','B_Hull','C_Hull'):
@@ -425,7 +438,18 @@ def _balance_load(*args, **kwargs):
                 sections = {k:replace_fields(body[k],regeneratedHPPart=.5 if k=='Cit' else .75)
                             for k in ('Hull','Bow','Cas','St','SS','Cit')}
                 changes[bank] = replace_fields(part,health=60000.,maxSpeed=38.,rudderTime=body['rudderTime']*.8,
-                    floodParams=(.333*.55,)+tuple(body['floodParams'][1:]),armor=myoko_plates(body['armor']),**sections)
+                    floodParams=(.333*.55,)+tuple(body['floodParams'][1:]),armor=myoko_plates(body['armor'],sid),**sections)
+            elif bank.endswith('_Torpedoes'):
+                edits={}
+                for hp,mount in fields(part).items():
+                    if not hp.startswith('HP_') or 'ammoList' not in fields(mount):
+                        continue
+                    values=fields(mount)
+                    edit=dict(deadZone=forward_dead_zone(values['deadZone']))
+                    if sid in MYOKO_TUBES:
+                        edit.update(shotDelay=MYOKO_TUBES[sid][0],ammoList=(MYOKO_AMMO[sid][ARP_TORP][1],))
+                    edits[hp]=replace_fields(mount,**edit)
+                changes[bank]=replace_fields(part,**edits)
             elif bank=='ArtilleryDefault' or bank.endswith('_AirDefense'):
                 edits = {}
                 if bank=='ArtilleryDefault':
@@ -438,10 +462,12 @@ def _balance_load(*args, **kwargs):
                     if 'antiAirAuraStrength' in values:
                         edit['antiAirAuraStrength'] = values['antiAirAuraStrength']*ARP_AA[TAKAO]
                     if 'ammoList' in values and bank=='ArtilleryDefault':
-                        aliases = {fields(GameParams.dataByID[i])['name']:ARP_AMMO[TAKAO][i][1] for i in (ARP_HE,ARP_AP)}
-                        edit.update(shotDelay=12.,ammoList=tuple(aliases.get(x,x) for x in values['ammoList']))
+                        edit.update(shotDelay=16.2 if sid==MYOKO_LEAD else 12.,
+                                    ammoList=tuple(aliases.get(x,x) for x in values['ammoList']))
+                        if sid==MYOKO_LEAD:
+                            edit['idealRadius']=values['idealRadius']*.95
                         if 'armor' in values:
-                            edit['armor'] = {k:275. if v>0 else v for k,v in values['armor'].items()}
+                            edit['armor'] = {k:(295. if sid==MYOKO_LEAD else 275.) if v>0 else v for k,v in values['armor'].items()}
                     if edit:
                         edits[hp] = replace_fields(mount,**edit)
                 changes[bank] = replace_fields(part,**edits)
@@ -467,7 +493,7 @@ def _balance_load(*args, **kwargs):
         publish(key,replace_fields(GameParams.dataByID[source],name=key,index=key[:7],id=ident))
     tracers = list(HIEI_SHELLS.values())+list(YAMATO_SHELLS.values())
     tracers += list(ARP_TRACER_ALIASES.values())+list(YAMATO_SECONDARY.values())
-    for ammo in ARP_AMMO.values():
+    for ammo in list(ARP_AMMO.values())+list(MYOKO_AMMO.values()):
         tracers.extend(pair for source,pair in ammo.items() if source!=ARP_TORP)
     for record in tracers:
         ident,key = record[:2]
@@ -511,6 +537,9 @@ def build(source, dest, manifest):
     with zipfile.ZipFile(source) as src:
         raw = src.read(name)
         code = decode(raw)
+        # Rebuild from our embedded original, never stack two balance hooks.
+        if code.co_filename=='OfflineFittingBalance' and '_balance_load' in code.co_names:
+            code=marshal.loads(base64.b64decode(code.co_consts[2]))
         if '_offline_load' not in code.co_names or '_balance_load' in code.co_names:
             raise ValueError('Expected an unmodified offline GameParams loader')
         original = base64.b64encode(marshal.dumps(code))

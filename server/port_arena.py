@@ -149,7 +149,7 @@ def native_ship(state,sid):
     if sid in port_ships.MYOKO:
         from arena_balance import myoko_stats
         hp = 60000
-        motion = myoko_stats(stats,motion)
+        motion = myoko_stats(stats,motion,sid)
     motion=apply_fitting(stats,modules,row,motion)
     if sid in (port_ships.ARP_YAMATO,port_ships.MUSASHI):
         for gun in stats['secondaries']:

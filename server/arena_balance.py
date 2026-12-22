@@ -388,7 +388,7 @@ def cruiser_stats(sid, stats, motion):
         stats['secondaries'] = [dict(g,delay=g['delay']*.5,distance=g['distance']*1.4,
             ammo=[[aliases[ARP_SEC][0]]+list(g['ammo'][0][1:])],
             dispersion=[dict(p,sigma=p['sigma']*1.75) for p in g['dispersion']]) for g in stats['secondaries']]
-    return [40.,motion[1],motion[2]*.8]
+    return [42.,motion[1],motion[2]*.8]
 
 
 MUSASHI, MUSASHI_CAPTAIN, RED_TAKAO = 3559864016, 3856836304, 3793153744
@@ -402,7 +402,27 @@ ARP_VISUAL_SHIPS += tuple(KONGO)+tuple(MYOKO)+(MUSASHI,)
 CAPTAIN_BONUSES[MUSASHI_CAPTAIN] = CAPTAIN_BONUSES[YAMATO_CAPTAIN]
 
 
+HARUNA = 3553572560
+FIELD_ID, FIELD_NAME = MAYA_DEFENSE-1048576, 'PXY329_Haruna_Field'
+FIELD = dict(consumableType='trigger6',workTime=20.,reloadTime=90.,numConsumables=3)
+SIGNATURES = {}
+for number, owner, code, slot, source, factors in (
+        (85,KONGO[3555669712],'Kongou_Overdrive',3,4228042672,
+         dict(GMRotationSpeed=1.75,GMShotDelay=.70)),
+        (86,KONGO[3554621136],'Kirishima_Battery',2,4222799792,
+         dict(AAAura=1.5,AAMaxDist=1.25,GSShotDelay=.60,GSMaxDist=1.2,GSIdealRadius=.8)),
+        (87,KONGO[HARUNA],'Haruna_Seal',1,4223848368,
+         dict(burnProb=.45,floodProb=.45,burnTime=.5,floodTime=.5)),
+        (88,'PJSB708_Hiei_Arpeggio','Hiei_Rangefinder',4,4226994096,
+         dict(GMIdealRadius=.68,GSIdealRadius=.7,GMMaxDist=1.22,GSMaxDist=1.3))):
+    ident = TAKAO_LOOKOUT-(number-84)*1048576
+    SIGNATURES[ident] = owner
+    ARP_MODS[ident] = ('PCM%03d_%s'%(number,code),slot,HIEI_MODS[source][2],ARP_SLOT_COST[slot],factors)
+
+
 def arp_mod_owners(item):
+    if item in SIGNATURES:
+        return [SIGNATURES[item]]
     owners = [arp_mod_owner(item)]
     if item in YAMATO_MODS:
         owners.append(MUSASHI_NAME)
@@ -413,15 +433,61 @@ def arp_mod_owners(item):
     return owners
 
 
-def myoko_plates(plates):
-    return {k:max(32.,v-45.) if v>=72 else v for k,v in cruiser_plates(plates,TAKAO).items()}
+MYOKO_LEAD, ASHIGARA, HAGURO, NACHI = 3555636944,3553539792,3551442640,3522082512
+# Distinct projectiles keep the shared Takao definitions immutable.
+MYOKO_AMMO = {
+    MYOKO_LEAD:{ARP_AP:(3334456016,'PJPA916_Myoko_AP')},
+    HAGURO:{ARP_HE:(3333407440,'PJPA917_Haguro_HE')},
+    NACHI:{ARP_HE:(3332358864,'PJPA918_Nachi_HE'),ARP_TORP:(0xf78642d0,'PJPT135_Nachi_Torpedo')},
+    ASHIGARA:{ARP_TORP:(0xf79642d0,'PJPT134_Ashigara_Torpedo')}}
+# Reload, speed, distance, extra damage. Keep below Takao's torpedo performance.
+MYOKO_TUBES = {ASHIGARA:(68.,74.,416.67,1500),NACHI:(72.,69.,383.33,750)}
 
 
-def myoko_stats(stats,motion):
+def myoko_projectile(sid,item):
+    if item==ARP_AP:
+        return dict(bulletRicochetAt=65.,bulletAlwaysRicochetAt=82.)
+    if item==ARP_HE:
+        return dict(alphaDamage=3650. if sid==HAGURO else 3450.,
+                    alphaPiercingHE=41. if sid==HAGURO else 39.)
+    delay,speed,reach,extra=MYOKO_TUBES[sid]
+    return dict(speed=speed,maxDist=reach,alphaDamage=47800.+3*extra)
+
+
+def forward_dead_zone(zones):
+    return tuple(tuple((max(0.,x-15.) if x>0 else min(0.,x+15.)) for x in pair)
+                 if 0. in pair else tuple(pair) for pair in zones)
+
+
+def myoko_plates(plates,sid=None):
+    result={k:max(32.,v-45.) if v>=72 else v for k,v in cruiser_plates(plates,TAKAO).items()}
+    if sid==MYOKO_LEAD:
+        for key,value in result.items():
+            if value>0 and (int(key)&65535) not in (46,48,56,69,86,91,93,101,104):
+                result[key]+=20.
+    return result
+
+
+def myoko_stats(stats,motion,sid):
     armor = stats['armor']
     tubes = stats['tubes']
     cruiser_stats(TAKAO,stats,motion)
-    stats['tubes'] = tubes
-    stats['guns'].update(delay=12.,apReloadRatio=21./12.)
-    stats['armor'].update(plates=myoko_plates(armor['plates']),torpedoReduction=.45)
+    guns=stats['guns']
+    guns.update(delay=16.2 if sid==MYOKO_LEAD else 12.,apReloadRatio=21./12.)
+    if sid==MYOKO_LEAD:
+        guns.update(ammoSpread={'AP':.38,'HE':.95},apBurst=True)
+    for ammo,kind in zip(guns['ammo'],guns['ammoTypes']):
+        source=ARP_AP if kind=='AP' else ARP_HE
+        if source in MYOKO_AMMO[sid]:
+            ammo[0]=MYOKO_AMMO[sid][source][0]
+    tubes=dict(tubes,launchers=[dict(g,closed=forward_dead_zone(g['closed'])) for g in tubes['launchers']])
+    if sid in MYOKO_TUBES:
+        delay,speed,reach,extra=MYOKO_TUBES[sid]
+        item=MYOKO_AMMO[sid][ARP_TORP][0]
+        tubes.update(delay=delay,ammo=[[item,speed,reach,tubes['ammo'][0][3]]])
+        for mount in tubes['launchers']:
+            old=mount['ammo']
+            mount.update(delay=delay,ammo=dict(old,id=item,speed=speed,range=reach,damage=old['damage']+extra))
+    stats['tubes']=tubes
+    stats['armor'].update(plates=myoko_plates(armor['plates'],sid),torpedoReduction=.45)
     return [38.,motion[1],motion[2]*.8]

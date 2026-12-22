@@ -128,7 +128,7 @@ def configure(ship, modules, skills):
             if part:
                 part['hp'] *= 1.5
     if sid in arena_balance.MYOKO:
-        ship['systems']['guns'] = [dict(g,armorMM=275.) for g in ship['systems']['guns']]
+        ship['systems']['guns'] = [dict(g,armorMM=295. if sid==arena_balance.MYOKO_LEAD else 275.) for g in ship['systems']['guns']]
     if sid in (arena_balance.YAMATO,arena_balance.MUSASHI):
         # The battle module uses one threshold per turret. Use its weakest reinforced face.
         ship['systems']['guns'] = [dict(g,armorMM=285.) for g in ship['systems']['guns']]

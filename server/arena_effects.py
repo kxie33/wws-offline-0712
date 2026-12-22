@@ -40,8 +40,20 @@ for _sid, _aliases in ARP_AMMO.items():
         CATALOG['shells'][str(_dst)] = _new
         if 'burnProb' in _new:
             CATALOG['projectiles'][str(_dst)] = _new['burnProb']
+from arena_balance import MYOKO_AMMO, MYOKO_LEAD, myoko_projectile
+for _sid,_aliases in MYOKO_AMMO.items():
+    for _src,(_dst,_) in _aliases.items():
+        if _src==ARP_TORP:
+            for _table in ('torpedoDepth','torpedoVisibility','floodProjectiles'):
+                CATALOG[_table][str(_dst)] = CATALOG[_table][str(_src)]
+        else:
+            _base = CATALOG['shells'][str(ARP_AMMO[TAKAO][_src][0])]
+            _new = dict(_base,**myoko_projectile(_sid,_src))
+            CATALOG['shells'][str(_dst)] = _new
+            if 'burnProb' in _new:
+                CATALOG['projectiles'][str(_dst)] = _new['burnProb']
 HIEI_AP = frozenset([HIEI_SHELLS[k][0] for k in (4293903056,4258251472)] +
-                    [a[ARP_AP][0] for a in ARP_AMMO.values()])
+                    [a[ARP_AP][0] for a in ARP_AMMO.values()]+[MYOKO_AMMO[MYOKO_LEAD][ARP_AP][0]])
 
 
 def bind_sections():

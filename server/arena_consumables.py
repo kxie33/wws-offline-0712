@@ -48,6 +48,9 @@ def fitted(sid, row, modules=None):
             spec = dict(KLEIN)
         if sid in (3552491216,3542005456) and spec.get('consumableType')=='regenCrew':
             spec = dict(spec,workTime=20.,regenerationHPSpeed=.02)
+        from arena_balance import HARUNA, FIELD
+        if actual==HARUNA and slot==4:
+            spec = dict(FIELD,repairField=True)
         if actual==3555669712 and slot==4:
             spec = dict(consumableType='trigger6',workTime=20.,reloadTime=20.,numConsumables=5)
         kind = TYPE.get(spec.get('consumableType'))
@@ -167,11 +170,36 @@ class Consumables(object):
         self.charges = {k:v['numConsumables'] for k,v in self.items.items()}
         self.ready = {}
         self.ends = {}
+        self.field = self.items.get(19,{}).get('repairField',False)
+        self.field_fraction = {}
         self.maximum = duel.player.maximum
         self.recoverable = self.restored = 0
         self.partial = 0.
         self.burning_until = self.next_fire = 0.
         self.ignition = 0
+
+    def eclipse(self):
+        return not self.field and self.active(19)
+
+    def repair_field(self,previous):
+        d=self.duel
+        if not self.field or 19 not in self.ends or not hasattr(d,'fleet'):
+            return []
+        dt=max(0.,min(d.clock,self.ends[19])-previous)
+        out=[]
+        x,_,z=d.player.position
+        for ally in d.fleet.living(0):
+            if ally.identity==PLAYER or ally.hp>=ally.full:
+                continue
+            a,_,b=ally.position
+            if (x-a)**2+(z-b)**2>150.**2:
+                continue
+            value=self.field_fraction.get(ally.identity,0.)+ally.full*.006*dt
+            self.field_fraction[ally.identity]=value-int(value)
+            if int(value):
+                ally.hp=min(ally.full,ally.hp+int(value))
+                out.extend([select(ally.identity),d.w.property('Vehicle','health',float(ally.hp)),select()])
+        return out
 
     def protected(self):
         return self.active(SHIELD) or 2 in self.duel.trainer.enabled
@@ -234,6 +262,8 @@ class Consumables(object):
             return []
         if self.charges[kind] > 0:
             self.charges[kind] -= 1
+        if kind==19 and self.field:
+            self.field_fraction.clear()
         self.ends[kind] = d.clock+spec['workTime']
         cooldown = 0. if 8 in d.trainer.enabled else spec['reloadTime']
         self.ready[kind] = self.ends[kind]+cooldown*d.xi.modifiers().get('allConsumableReloadTime',1.)
@@ -300,6 +330,7 @@ class Consumables(object):
     def tick(self,previous):
         d = self.duel
         out = []
+        out += self.repair_field(previous)
         # The native HUD does not know the captain's extra Superintendent effect.
         if d.skills.get(17,{}).get('hieiCooldown'):
             for kind,ready in self.ready.items():
