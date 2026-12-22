@@ -1,11 +1,7 @@
 """Stage the ARP carrier hooks on a local 1219756 offline overlay (Python 2)."""
 import base64
-import copy
-import hashlib
-import json
 import marshal
 import os
-import zipfile
 from native_script_codec import decode, wrap
 
 PARAMS = """
@@ -46,9 +42,53 @@ def _sekiryu_load(*args,**kwargs):
     hull = changed(fields(source)['A_Hull'],
         model='content/gameplay/japan/ship/aircarrier/JSA711_ARP_Sekiryu/JSA711_ARP_Sekiryu.model')
     tree = changed(fields(source)['ShipUpgradeInfo'],costCR=0,costXP=0,costGold=0)
+    shield = GameParams.data[KLEIN_NAME]
+    mode = changed(fields(shield)['H2018_PVP'],numConsumables=4)
+    GameParams.data[KLEIN_NAME] = GameParams.dataByID[KLEIN_ID] = changed(shield,Sekiryu=mode)
+    field = changed(fields(bank)['AbilitySlot1'],abils=[(KLEIN_NAME,'Sekiryu')])
+    ship = fields(source)
+    changes = {}
+    for component,stock,ident,label,kind,mesh in SEKIRYU_PLANES:
+        if fields(ship[component])['planeType']!=stock:
+            raise ValueError('Unexpected aircraft on Sekiryu')
+        model = 'content/gameplay/japan/aircraft/'+kind+'/'+mesh+'_Solar/'+mesh+'_Solar.model'
+        publish(label,changed(GameParams.data[stock],name=label,index=label[:7],id=ident,model=model))
+        changes[component] = changed(ship[component],planeType=label)
+    changes['A_AirArmament'] = changed(ship['A_AirArmament'],planesReserveCapacity=SEKIRYU_CAPACITY,
+                                       deckPlaceCount=SEKIRYU_DECK)
+    for part in ('A_ATBA','A_AirDefense'):
+        attrs = fields(ship[part])
+        edits = {}
+        if part=='A_ATBA':
+            edits.update(maxDist=attrs['maxDist']*SEKIRYU_GUN_RANGE,sigmaCount=SEKIRYU_SIGMA)
+        for key,mount in attrs.items():
+            if not key.startswith('HP_'):
+                continue
+            values = fields(mount)
+            updated = {}
+            if part=='A_ATBA' and 'idealRadius' in values:
+                updated['idealRadius'] = values['idealRadius']*SEKIRYU_RADIUS
+            for attr,scale in (('antiAirAuraDistance',SEKIRYU_AA_RANGE),('antiAirAuraStrength',SEKIRYU_AA_DAMAGE)):
+                if attr in values:
+                    updated[attr] = values[attr]*scale
+            if updated:
+                edits[key] = changed(mount,**updated)
+        changes[part] = changed(ship[part],**edits)
+    # Preserve existing Japanese captains while allowing the two ARP pilots.
+    for ident in SEKIRYU_CREWS:
+        captain = GameParams.dataByID[ident]
+        personality = fields(captain)['CrewPersonality']
+        allowed = fields(personality)['ships']
+        names = list(fields(allowed)['ships'])
+        if name not in names:
+            names.append(name)
+        person = changed(personality,ships=changed(allowed,ships=names))
+        updated = changed(captain,CrewPersonality=person)
+        GameParams.data[fields(captain)['name']] = GameParams.dataByID[ident] = updated
+        _balance_previous[id(updated)] = updated
     publish(name,changed(source,id=3549411024,name=name,index='PJSA711',group='special',
-        A_Hull=hull,ShipUpgradeInfo=tree,ShipAbilities=changed(bank,AbilitySlot2=slot),
-        permoflages=[],nativePermoflage='',canEquipCamouflage=False))
+        A_Hull=hull,ShipUpgradeInfo=tree,ShipAbilities=changed(bank,AbilitySlot1=field,AbilitySlot2=slot),
+        permoflages=[],nativePermoflage='',canEquipCamouflage=False,**changes))
     for key,item in GameParams.data.items():
         if not key.startswith('PCM'):
             continue
@@ -81,45 +121,74 @@ PlayerAvatar.onChatMessage = _nano_sync
 """
 
 
+# XI slots normally repeat all six lists. Leave their load-time cache intact,
+# but only offer the two dedicated items in the final pair on ARP Sekiryu.
+SLOTS = """
+_solar_init = ModernizationSlots._ModernizationSlots__initSlots
+_solar_choices = ModernizationSlots.getAllowedItemsDicts
+
+def _solar_load(self,shipId):
+    _solar_init(self,shipId)
+    if shipId==3549411024 and len(self.slots)==8:
+        for index,key in enumerate((%d,%d)):
+            extra = self.SLOT_CLASS()
+            values = self.slots[6+index].getAllowedItemsDict()
+            if key in values:
+                extra.addAllowedItem(key,values[key])
+            self.slots[6+index] = extra
+
+def _solar_lists(self):
+    choices = _solar_choices(self)
+    if len(choices)==8:
+        for group in choices[:6]:
+            group.pop(%d,None)
+            group.pop(%d,None)
+    return choices
+
+ModernizationSlots._ModernizationSlots__initSlots = _solar_load
+ModernizationSlots.getAllowedItemsDicts = _solar_lists
+"""
+
+
+def slot_patch(raw):
+    import sys
+    sys.path.insert(0,os.path.join(os.path.dirname(__file__),'..','server'))
+    try:
+        from arena_balance import SEKIRYU_MODS
+    finally:
+        sys.path.pop(0)
+    keys = tuple(next(k for k,v in SEKIRYU_MODS.items() if v[1]==slot) for slot in (6,7))
+    code = decode(raw)
+    if code.co_filename=='OfflineSolarSlots':
+        code = marshal.loads(base64.b64decode(code.co_consts[2]))
+    if '_offline_mod_choices' not in code.co_names:
+        raise ValueError('Missing XI slots')
+    prefix = 'import marshal,base64\nexec marshal.loads(base64.b64decode(%r)) in globals()\n'%base64.b64encode(marshal.dumps(code))
+    return wrap(raw,compile(prefix+SLOTS%(keys+keys),'OfflineSolarSlots','exec'))
+
+
+def avatar_patch(raw):
+    code = decode(raw)
+    if code.co_filename=='OfflineSekiryu':
+        code = marshal.loads(base64.b64decode(code.co_consts[2]))
+    payload = base64.b64encode(marshal.dumps(code))
+    prefix = 'import marshal,base64\nexec marshal.loads(base64.b64decode(%r)) in globals()\n'%payload
+    return wrap(raw,compile(prefix+AVATAR,'OfflineSekiryu','exec'))
+
+
 def build(server, stage):
+    # Always rebuild the shared rules before binding the new airframes and
+    # their two extra slots. This also works on an existing solar overlay.
+    import native_balance
     relative = 'client/bin/1219756/res_mods/0.7.12.0/scripts.zip'
     manifest = 'state/native-rts-controls-installed.json'
-    source = os.path.join(server,relative)
     output = os.path.join(stage,relative)
-    with open(os.path.join(server,manifest),'rb') as f:
-        record = json.load(f)
-    with open(source,'rb') as f:
-        if hashlib.sha256(f.read()).hexdigest()!=record['sha256']:
-            raise ValueError('Unexpected overlay hash')
-    scripts = {'scripts/GameParams.pyc':PARAMS,'scripts/Avatar.pyc':AVATAR}
-    if not set(scripts).issubset(record['modules']):
-        raise ValueError('Missing offline modules')
-    with zipfile.ZipFile(source) as original:
-        with zipfile.ZipFile(output,'w') as dest:
-            for info in original.infolist():
-                name = info.filename
-                data = original.read(name)
-                if name in scripts:
-                    code = decode(data)
-                    if code.co_filename=='OfflineSekiryu':
-                        code = marshal.loads(base64.b64decode(code.co_consts[2]))
-                    payload = base64.b64encode(marshal.dumps(code))
-                    prefix = 'import marshal,base64\nexec marshal.loads(base64.b64decode(%r)) in globals()\n'%payload
-                    data = wrap(data,compile(prefix+scripts[name],'OfflineSekiryu','exec'))
-                dest.writestr(copy.copy(info),data)
-        with zipfile.ZipFile(output) as result:
-            if result.testzip() or result.namelist()!=original.namelist():
-                raise ValueError('Bad staged archive')
-            for name in original.namelist():
-                if name in scripts:
-                    if decode(result.read(name)).co_filename!='OfflineSekiryu':
-                        raise ValueError(name)
-                elif result.read(name)!=original.read(name):
-                    raise ValueError(name)
-    with open(output,'rb') as f:
-        record['sha256'] = hashlib.sha256(f.read()).hexdigest()
-    state = os.path.join(stage,'state')
-    if not os.path.isdir(state):
-        os.makedirs(state)
-    with open(os.path.join(stage,manifest),'wb') as f:
-        json.dump(record,f,indent=2)
+    record = os.path.join(stage,manifest)
+    for path in (output,record):
+        if os.path.exists(path):
+            raise ValueError('Use a fresh staging path')
+        if not os.path.isdir(os.path.dirname(path)):
+            os.makedirs(os.path.dirname(path))
+    native_balance.build(os.path.join(server,relative),output,os.path.join(server,manifest),
+                         install_carrier=True)
+    os.rename(output+'.json',record)

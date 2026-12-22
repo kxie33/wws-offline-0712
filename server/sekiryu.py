@@ -1,5 +1,6 @@
 """ARP Sekiryu registration and capped, finite aircraft production."""
 from copy import deepcopy
+import arena_balance as balance
 
 BASE = 4178556624
 SHIP = 3549411024
@@ -15,6 +16,41 @@ def register(tables):
             if str(SHIP) in table:
                 raise ValueError('ARP Sekiryu ID conflict')
             table[str(SHIP)] = deepcopy(table[str(BASE)])
+
+
+def airframes(table, planes, skills):
+    if str(SHIP) not in table:
+        return
+    spec = table[str(SHIP)]
+    for deck in spec['decks'].values():
+        deck[0] = balance.SEKIRYU_CAPACITY
+    by_module = {name[:4]:ident for name,_,ident,_,_,_ in balance.SEKIRYU_PLANES}
+    families = {'Fighter':'PJUI','Dive':'PJUD','Bomber':'PJUB'}
+    for row in spec['icons'].values():
+        source = str(row[1])
+        row[1] = by_module[families[row[0]]]
+        for data in (planes,skills):
+            if str(row[1]) in data:
+                raise ValueError('Conflict in ARP aircraft catalog')
+            data[str(row[1])] = deepcopy(data[source])
+
+
+def escorts(catalog):
+    key = str(SHIP)
+    if key not in catalog['secondaries']:
+        return
+    for guns in catalog['secondaries'][key].values():
+        for gun in guns:
+            gun['distance'] *= balance.SEKIRYU_GUN_RANGE
+            for profile in gun['dispersion']:
+                profile['idealRadius'] *= balance.SEKIRYU_RADIUS
+                profile['sigma'] = balance.SEKIRYU_SIGMA
+    for zones in catalog['antiAir'][key].values():
+        for zone in zones:
+            zone['range'] *= balance.SEKIRYU_AA_RANGE
+            zone['strength'] *= balance.SEKIRYU_AA_DAMAGE
+    for ranges in catalog['defenses'][key].values():
+        ranges[:] = [r*balance.SEKIRYU_AA_RANGE for r in ranges]
 
 
 def production(air, capacity):

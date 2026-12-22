@@ -99,6 +99,13 @@ def load_profile(path=DB, prefs=PREFS, qa=TEST_PROFILE):
                     if len(fitted)>2 and fitted[2] in fighters:
                         port_items.give(state,fitted[2])
                         fitted[2] = port_ships.HIEI_RADAR
+            import sekiryu
+            carrier = dict(state['ships']).get(sekiryu.SHIP)
+            if carrier and carrier[0]:
+                fitted = carrier[3][2][0]
+                if len(fitted)>1 and fitted[1] in port_ships.SHIPS[sekiryu.BASE]['abilities'][1]:
+                    port_items.give(state,fitted[1])
+                    fitted[1] = 0
             for sid in port_ships.KONGO:
                 vessel = dict(state['ships']).get(sid)
                 if vessel and vessel[0]:

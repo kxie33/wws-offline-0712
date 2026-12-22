@@ -12,7 +12,7 @@ ROOT = Path('content/gameplay/japan/ship/aircarrier')
 
 
 def buffers(path):
-    raw = path.read_bytes()
+    raw = path if isinstance(path,bytes) else path.read_bytes()
     end = len(raw)-4
     cursor = end-struct.unpack_from('<I',raw,end)[0]
     start = 4

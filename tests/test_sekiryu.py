@@ -8,6 +8,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0,os.path.join(ROOT,'server'))
 sys.path.insert(0,os.path.join(ROOT,'tools'))
 import arena_air
+import arena_balance as balance
 import native_bootstrap
 import native_sekiryu
 import port_arena
@@ -39,7 +40,7 @@ class Sekiryu(unittest.TestCase):
         self.assertEqual(len(self.air.groups),7)
         self.assertEqual(port_ships.SHIPS[sekiryu.BASE]['abilities'][2],[])
         self.assertEqual(port_ships.SHIPS[sekiryu.SHIP]['abilities'][2],[sekiryu.FACTORY])
-        self.assertEqual(sum(self.duel.trainer.capacity.values()),100)
+        self.assertEqual(sum(self.duel.trainer.capacity.values()),120)
 
     def test_missing_only_and_repeat(self):
         self.assertFalse(self.use(19))
@@ -53,11 +54,81 @@ class Sekiryu(unittest.TestCase):
         self.air.pool = dict.fromkeys(full,0)
         self.duel.clock = 300.
         self.assertFalse(self.use(19))
-        for i,total in enumerate((30,60,72),1):
+        for i,total in enumerate((36,72,92),1):
             self.duel.clock = i*301.
             self.assertTrue(self.use(19))
             self.assertEqual(sum(self.air.pool.values()),total)
             self.assertTrue(all(n<=full[k] for k,n in self.air.pool.items()))
+
+    def test_carrier_specialists(self):
+        import port_crew, arena_skills
+        _,rows,(assigned,_) = self.state['crews']
+        pilots = [r for r in rows if r[1] in balance.SEKIRYU_CREWS]
+        self.assertEqual(len(pilots),2)
+        self.assertEqual(assigned[pilots[0][0]],sekiryu.SHIP)
+        self.assertNotIn(pilots[1][0],assigned)
+        self.assertFalse(port_crew.deliver_arp(self.state,sekiryu.SHIP))
+        self.state['ships'] = [(k,v) for k,v in self.state['ships'] if k!=sekiryu.BASE]
+        self.state['ships'].append((sekiryu.BASE,port_ships._unfitted(True)))
+        for row in pilots:
+            self.assertTrue(port_crew._compatible(self.state,sekiryu.SHIP,row[1]))
+            self.assertFalse(port_crew._compatible(self.state,sekiryu.BASE,row[1]))
+            air = arena_air.AirWing(sekiryu.SHIP,dict(self.state['ships'])[sekiryu.SHIP])
+            skills = arena_skills.resolve(dict(paramsId=row[1],learnedSkills=(1<<9)|(1<<14),effectiveness=1.))
+            service = air.groups[0]['params']['service']
+            air.fit_skills(skills)
+            self.assertAlmostEqual(air.groups[0]['params']['service'],service*.8)
+            self.assertEqual([g['count'] for g in air.groups],[5,5,6,6,6,5,5])
+            self.assertEqual(sum(air.pool.values()),82)
+            self.assertEqual(set(g['icon'] for g in air.groups),set(i[2] for i in balance.SEKIRYU_PLANES))
+        self.assertEqual(self.duel.consumables.charges[20],4)
+        self.assertNotIn(2,self.duel.consumables.charges)
+
+    def test_existing_commander_and_full_reserve(self):
+        import port_crew
+        state = self.state
+        _,rows,(assigned,basket) = state['crews']
+        rows = [row for row in rows if row[1] not in balance.SEKIRYU_CREWS]
+        assigned = {k:v for k,v in assigned.items() if v!=sekiryu.SHIP}
+        assigned[rows[0][0]] = sekiryu.SHIP
+        cap = port_crew.reserve_count(rows,assigned,basket)
+        state['crews'] = cap,rows,(assigned,basket)
+        state['arpDelivered'].remove(sekiryu.SHIP)
+        del state['arpSecondDelivered']
+        self.assertTrue(port_crew.deliver_arp(state,sekiryu.SHIP))
+        self.assertEqual(state['crews'][2][0],assigned)
+        self.assertEqual(state['crews'][0],cap+2)
+        self.assertFalse(port_crew.deliver_arp(state,sekiryu.SHIP))
+
+    def test_fitting_and_isolation(self):
+        import port_items, arena_effects
+        ship = port_ships.SHIPS[sekiryu.SHIP]
+        row = dict(self.state['ships'])[sekiryu.SHIP]
+        slots = row[3][0]
+        self.assertEqual(port_items.modernization_slots(ship),8)
+        for key,(_,slot,_,_,_) in balance.SEKIRYU_MODS.items():
+            self.assertTrue(port_items.modernization_allowed(ship,slot,key))
+            self.assertFalse(port_items.modernization_allowed(ship,(slot+1)%8,key))
+            self.assertFalse(port_items.modernization_allowed(port_ships.SHIPS[sekiryu.BASE],slot,key))
+            self.state['storage'][key] = 1
+            port_items.equip_mod(self.state,'InstallModernization',dict(slot=slot,modernizationID=key),ship,slots)
+        fitted = arena_air.AirWing(sekiryu.SHIP,row)
+        self.assertAlmostEqual(fitted.prep_factor,self.air.prep_factor*.70)
+        for old,new in zip(self.air.groups,fitted.groups):
+            for key in ('move','loaded','attack','escort'):
+                self.assertAlmostEqual(new['params'][key],old['params'][key]*1.20)
+            for key in ('vitality','vitalityAir'):
+                self.assertAlmostEqual(new['params'][key],old['params'][key]*1.30)
+        port_arena.native_ship(self.state,sekiryu.SHIP)
+        def rows(key,sid):
+            return arena_effects.CATALOG[key][str(sid)].values()[0]
+        for base,new in zip(rows('antiAir',sekiryu.BASE),rows('antiAir',sekiryu.SHIP)):
+            self.assertAlmostEqual(new['strength'],base['strength']*1.25)
+            self.assertAlmostEqual(new['range'],base['range']*1.15)
+        for base,new in zip(rows('secondaries',sekiryu.BASE),rows('secondaries',sekiryu.SHIP)):
+            self.assertAlmostEqual(new['distance'],base['distance']*1.2)
+            self.assertEqual(new['dispersion'][0]['sigma'],1.6)
+            self.assertAlmostEqual(new['dispersion'][0]['idealRadius'],base['dispersion'][0]['idealRadius']*.75)
 
     def test_disbanded_and_flying(self):
         self.air.initial(self.duel.w)
@@ -74,6 +145,28 @@ class Sekiryu(unittest.TestCase):
 
 
 class ClientHook(unittest.TestCase):
+    def test_slot_menu_isolates_last_two_choices(self):
+        keys = tuple(next(k for k,v in balance.SEKIRYU_MODS.items() if v[1]==i) for i in (6,7))
+        class Slot(dict):
+            def addAllowedItem(self,k,v): self[k] = v
+            def getAllowedItemsDict(self): return self
+        class ModernizationSlots(object):
+            SLOT_CLASS = Slot
+            def __initSlots(self,sid):
+                self.slots = [Slot({1:True}) for _ in range(8)]
+                if sid==sekiryu.SHIP:
+                    for i,k in enumerate(keys):
+                        self.slots[i][k] = self.slots[i+6][k] = True
+            def getAllowedItemsDicts(self):
+                return [dict(s) for s in self.slots]
+        env = dict(ModernizationSlots=ModernizationSlots)
+        exec native_sekiryu.SLOTS%(keys+keys) in env
+        slots = ModernizationSlots()
+        slots._ModernizationSlots__initSlots(sekiryu.SHIP)
+        self.assertEqual(slots.getAllowedItemsDicts(),[{1:True}]*6+[{k:True} for k in keys])
+        slots._ModernizationSlots__initSlots(sekiryu.BASE)
+        self.assertEqual(slots.getAllowedItemsDicts(),[{1:True}]*8)
+
     def test_independent_ship(self):
         class Params(object):
             data = {'PJSA111_Sekiryu':dict(A_Hull={'model':'base'},ShipUpgradeInfo={},
@@ -81,7 +174,16 @@ class ClientHook(unittest.TestCase):
                     'PXY006_CrashAll':dict(Default={'workTime':10.}),
                     'PCM003_Airplanes_Mod_I':dict(id=23,ships=['PJSA111_Sekiryu'])}
             dataByID = {}
-        env = dict(GameParams=Params,load=lambda:None)
+        source = Params.data['PJSA111_Sekiryu']
+        source['ShipAbilities']['AbilitySlot1'] = {'abils':[('stock','Default')]}
+        source.update(A_AirArmament={'planesReserveCapacity':100},A_ATBA={'maxDist':5000.},A_AirDefense={})
+        Params.data[balance.KLEIN_NAME] = {'H2018_PVP':dict(balance.KLEIN)}
+        for ident in balance.SEKIRYU_CREWS:
+            Params.dataByID[ident] = dict(name=str(ident),CrewPersonality=dict(ships=dict(ships=[])))
+        for key,stock,_,_,_,_ in balance.SEKIRYU_PLANES:
+            Params.data[stock] = {}
+            source[key] = dict(planeType=stock)
+        env = dict(vars(balance),GameParams=Params,load=lambda:None,_balance_previous={})
         exec native_sekiryu.PARAMS in env
         env['load']()
         env['load']()
@@ -89,4 +191,8 @@ class ClientHook(unittest.TestCase):
         self.assertEqual(Params.dataByID[sekiryu.SHIP]['ShipAbilities']['AbilitySlot2']['abils'],
                          [(sekiryu.ABILITY,'Default')])
         self.assertEqual(Params.data['PJSA111_Sekiryu']['A_Hull']['model'],'base')
+        self.assertEqual(Params.dataByID[balance.KLEIN_ID]['Sekiryu']['numConsumables'],4)
+        self.assertEqual(Params.dataByID[balance.KLEIN_ID]['H2018_PVP']['numConsumables'],5)
+        self.assertEqual(Params.dataByID[sekiryu.SHIP]['A_AirArmament']['deckPlaceCount'],38)
+        self.assertEqual(source['A_AirArmament']['planesReserveCapacity'],100)
         self.assertEqual(Params.dataByID[23]['ships'].count(sekiryu.NAME),1)

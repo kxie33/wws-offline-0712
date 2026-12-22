@@ -1,6 +1,7 @@
 # coding: utf-8
 """0.7.12 AccountCrewsCommon transactions and DockProxy.receiveChanges."""
 import time
+import sekiryu
 from port_ships import SHIPS, AZUR_CREWS, ARP_CREWS, MAYA_SHIP
 
 
@@ -56,7 +57,11 @@ def deliver_azur(state, sid):
 
 
 def deliver_arp(state, sid):
-    return _deliver(state, sid, ARP_CREWS.get(sid), 'arpDelivered')
+    delivered = _deliver(state, sid, ARP_CREWS.get(sid), 'arpDelivered')
+    if sid==sekiryu.SHIP:
+        other = {'id':sekiryu.balance.SEKIRYU_CREWS[1]}
+        return _deliver(state, sid, other, 'arpSecondDelivered') or delivered
+    return delivered
 
 
 def _deliver(state, sid, info, flag):
@@ -110,7 +115,11 @@ def _integer(value):
 def _compatible(state, sid, params):
     default = _default(state, sid)
     # The imported Maya hull also accepts normal Japanese commanders.
-    if sid == MAYA_SHIP and AZUR_NATION.get(params, params) == default:
+    if params in sekiryu.balance.SEKIRYU_CREWS:
+        return sid in ARP_CREWS
+    if sid==sekiryu.SHIP:
+        return AZUR_NATION.get(params,params)==default
+    if sid==MAYA_SHIP and AZUR_NATION.get(params, params) == default:
         return True
     if sid in ARP_CREWS or params in [c['id'] for c in ARP_CREWS.values()]:
         return sid in ARP_CREWS and params in [c['id'] for c in ARP_CREWS.values()]
@@ -224,7 +233,7 @@ def apply(state, op, args):
     hiring = op in ('HireDefaultCrew', 'HireCrew')
     if hiring:
         ship = _integer(args.get('shipID'))
-        if ship in ARP_CREWS and ship != MAYA_SHIP:
+        if ship in ARP_CREWS and ship not in (MAYA_SHIP,sekiryu.SHIP):
             raise ValueError('ARP commander required')
         params = _default(state, ship)
         training = _integer(args.get('training', 0))

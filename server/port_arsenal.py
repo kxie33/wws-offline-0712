@@ -134,7 +134,7 @@ for number,(sid,name,currency,price) in ARP_OFFERS.items():
 import sekiryu
 if sekiryu.SHIP in port_ships.SHIPS:
     PRICES[225] = 'freeXP',0
-    _CATALOG[225] = dict(id=225,name=u'ARP 赤龙',description=u'纳米工场',kind='Ship',
+    _CATALOG[225] = dict(id=225,name=u'ARP 赤龙',description=u'纳米工场、克莱因力场，附千早群像和伊欧娜',kind='Ship',
                          item=sekiryu.SHIP,ship=0,count=1)
     _FINISHES[sekiryu.SHIP] = None
 
@@ -188,7 +188,9 @@ def redeem(state, offer_id):
         # If crew validation fails, neither the ship nor its finish is committed.
         staged = copy.deepcopy(state)
         _deliver_ship(staged, item)
-        if offer_id in ARP_OFFERS:
+        if item==sekiryu.SHIP:
+            state['arpSecondDelivered'] = staged['arpSecondDelivered']
+        if offer_id in ARP_OFFERS or item==sekiryu.SHIP:
             state['arpDelivered'] = staged['arpDelivered']
         for key in ('ships', 'storage', 'hold', 'crews', 'lastCrewID'):
             state[key] = staged[key]

@@ -105,12 +105,14 @@ def give(state,item):
 _SUPER_NAMES=frozenset(SHIPS[sid]['name'] for sid in SUPERSHIPS)
 
 def modernization_slots(ship):
-    return 8 if ship['name'] in _SUPER_NAMES else 6
+    return 8 if ship['name'] in _SUPER_NAMES or ship['name']==sekiryu.NAME else 6
 
 def modernization_allowed(ship,slot,key):
     v=ITEMS.get(key)
     if not v or v['kind']!='Modernization' or not 0<=slot<modernization_slots(ship):
         return False
+    if ship['name']==sekiryu.NAME and slot>=6:
+        return key in sekiryu.balance.SEKIRYU_MODS and v['slot']==slot
     if slot<6 and slot!=v['slot']:
         return False
     if ship['name'] in tuple(KONGO.values())+('PJSB708_Hiei_Arpeggio',) and key not in HIEI_MODS and key not in SIGNATURES:

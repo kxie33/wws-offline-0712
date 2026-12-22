@@ -51,6 +51,8 @@ def fitted(sid, row, modules=None):
             premium=selected in (options[-1],4283604912)
             spec=dict(HIEI_REPAIRS[4283604912 if premium else 4291993520])
         from arena_balance import HARUNA, FIELD
+        if actual==sekiryu.SHIP and slot==1:
+            spec = dict(KLEIN,numConsumables=4)
         if actual==sekiryu.SHIP and slot==2:
             spec = dict(sekiryu.SPEC,nanoFactory=True)
         if actual==HARUNA and slot==4:

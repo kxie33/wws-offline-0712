@@ -68,7 +68,7 @@ def resolve(profile):
                 active.update(additionalConsumables=3*factor, hieiCooldown=1.-.3*factor)
         special = arena_balance.CAPTAIN_BONUSES.get(profile['paramsId'],{}).get(skill,{})
         for field,value in special.items():
-            neutral = 0. if field in ('timeStep','additionalConsumables','torpedoSpeedBonus','bigGunBonus','smallGunBonus') else 1.
+            neutral = 0. if field in ('fighter','diveBomber','torpedoBomber','timeStep','additionalConsumables','torpedoSpeedBonus','bigGunBonus','smallGunBonus') else 1.
             active[field] = neutral+(value-neutral)*factor if factor!=1. else value
         skills[skill] = active
     return skills

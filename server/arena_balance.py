@@ -451,7 +451,43 @@ for number, owner, code, slot, source, factors in (
     ARP_MODS[ident] = ('PCM%03d_%s'%(number,code),slot,HIEI_MODS[source][2],ARP_SLOT_COST[slot],factors)
 
 
+# Both commanders already have their own 0.7.12 personalities and voice banks.
+SEKIRYU_CREWS = (4277315280,4282558160)
+for captain_id in SEKIRYU_CREWS:
+    CAPTAIN_BONUSES[captain_id] = {
+        10:dict(fightersPrepareCoefficient=.80,torpedoBombersPrepareCoefficient=.80,
+                diveBombersPrepareCoefficient=.80,vitalityCoefficient=1.10),
+        15:dict(fighter=1,diveBomber=1,torpedoBomber=2),
+        9:dict(smallGunRangeCoefficient=1.35,airDefenceRangeCoefficient=1.35),
+        4:dict(bomberCoefficient=.60)}
+
+SEKIRYU_PLANES = (
+    ('PJUI006_Mitsubishi_A7M1','PJAF006_Mitsubishi_A7M1',3549265616,'PJAF711_Solar_Fighter','fighter','JAF007_Mitsubishi_A7M2'),
+    ('PJUD009_Aichi_B7A','PJAD009_Aichi_B7A',3549331152,'PJAD711_Solar_Dive','bomber','JAB003_Aichi_B7A'),
+    ('PJUB003_Aichi_B7A','PJAB003_Aichi_B7A',3549396688,'PJAB711_Solar_Torpedo','bomber','JAB003_Aichi_B7A'))
+SEKIRYU_CAPACITY = 120
+SEKIRYU_DECK = 38
+SEKIRYU_AA_DAMAGE, SEKIRYU_AA_RANGE = 1.25,1.15
+SEKIRYU_GUN_RANGE, SEKIRYU_RADIUS, SEKIRYU_SIGMA = 1.2,.75,1.6
+SEKIRYU_MODS = {}
+for slot,(label,template,effects) in enumerate((
+        ('Armor','PCM031_SecondaryWeapon_Mod_I',dict(ADMaxHP=1.35,GSMaxHP=1.35)),
+        ('Bulkhead','PCM020_DamageControl_Mod_I',dict(burnProb=.85,floodProb=.85)),
+        ('Service','PCM009_FlightControl_Mod_I',dict(airplanesPrepareTime=.70)),
+        ('Drive','PCM024_Engine_Mod_II',dict(engineForwardUpTime=.70,engineBackwardUpTime=.70,SGRepairTime=.8)),
+        ('Stealth','PCM027_ConcealmentMeasures_Mod_I',dict(visibilityDistCoeff=.88,shootShift=1.05)),
+        ('Airframe','PCM017_Airplanes_Mod_III',dict(airplanesFighterVitalityTime=1.30,airplanesBomberVitalityTime=1.30)),
+        ('Boost','PCM016_FlightControl_Mod_II',dict(airplanesSpeed=1.20)),
+        ('Escort','PCM018_AirDefense_Mod_III',dict(AAAura=1.15,GSShotDelay=.90)))):
+    ident = MYOKO_CONTROL-(slot+1)*1048576
+    SEKIRYU_MODS[ident] = ('PCM%03d_Sekiryu_%s'%(90+slot,label),slot,template,
+                           ARP_SLOT_COST[min(slot,5)],effects)
+ARP_MODS.update(SEKIRYU_MODS)
+
+
 def arp_mod_owners(item):
+    if item in SEKIRYU_MODS:
+        return ['PJSA711_ARP_Sekiryu']
     if item==MYOKO_CONTROL:
         return sorted(MYOKO.values())
     if item in SIGNATURES:

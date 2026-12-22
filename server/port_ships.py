@@ -15,6 +15,7 @@ if sekiryu.BASE in SHIPS:
         raise ValueError('ARP Sekiryu already registered')
     carrier = SHIPS[sekiryu.SHIP] = copy.deepcopy(SHIPS[sekiryu.BASE])
     carrier.update(name=sekiryu.NAME,index='PJSA711',group='special',costCR=0,costGold=0,costXP=0,permoflages=[])
+    carrier['abilities'][1] = [sekiryu.balance.KLEIN_ID]
     carrier['abilities'][2] = [sekiryu.FACTORY]
 
 SIEGFRIED_E = 3247355696
@@ -82,6 +83,8 @@ if MUSASHI in SHIPS:
 SHIPS[MUSASHI] = copy.deepcopy(SHIPS[ARP_YAMATO])
 SHIPS[MUSASHI].update(name=MUSASHI_NAME,index='PJSB701')
 ARP_CREWS[MUSASHI] = {'id': MUSASHI_CAPTAIN}
+if sekiryu.SHIP in SHIPS:
+    ARP_CREWS[sekiryu.SHIP] = {'id':sekiryu.balance.SEKIRYU_CREWS[0]}
 SHIPS[3552491216]['permoflages'] = [RED_TAKAO]
 for _sid in KONGO:
     SHIPS[_sid].update(level=8,costGold=50000,abilities=copy.deepcopy(SHIPS[HIEI]['abilities']))

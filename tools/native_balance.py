@@ -490,7 +490,8 @@ def _balance_load(*args, **kwargs):
         for key in _LOWER | _HIGHER:
             if key in attrs:
                 attrs[key] = 1.
-        attrs.update(name=name, index=name[:6], id=ident, slot=slot, costCR=price,
+        # ModernizationSlots has six native buckets before the XI extension.
+        attrs.update(name=name, index=name[:6], id=ident, slot=slot%6, costCR=price,
                      costGold=-1, ships=arp_mod_owners(ident), excludes=[],
                      nation=[], group=[], shiplevel=[], shiptype=[])
         attrs.update(effects)
@@ -565,7 +566,7 @@ load = _dive_load
 """
 
 
-def build(source, dest, manifest):
+def build(source, dest, manifest, install_carrier=False):
     """Stage the overlay and matching installation record together."""
     with open(manifest, 'rb') as stream:
         record = json.load(stream)
@@ -593,7 +594,7 @@ def build(source, dest, manifest):
             carrier = PARAMS
         if code.co_filename=='OfflineDiveReticle':
             code=marshal.loads(base64.b64decode(code.co_consts[2]))
-        if '_sekiryu_load' in code.co_names:
+        if install_carrier or '_sekiryu_load' in code.co_names:
             from native_sekiryu import PARAMS
             carrier = PARAMS
         # Rebuild from our embedded original, never stack two balance hooks.
@@ -604,14 +605,27 @@ def build(source, dest, manifest):
         original = base64.b64encode(marshal.dumps(code))
         prefix = 'import marshal,base64\nexec marshal.loads(base64.b64decode(%r)) in globals()\n' % original
         updated = wrap(raw,compile(prefix+rules+HOOK+DIVE_HOOK+carrier, 'OfflineFittingBalance', 'exec'))
+        changes = {name:updated}
+        if carrier:
+            from native_sekiryu import slot_patch
+            slots = 'scripts/m61dc8260.pyc'
+            if slots not in record['modules']:
+                raise ValueError('Missing XI slot module')
+            changes[slots] = slot_patch(src.read(slots))
+            if install_carrier:
+                from native_sekiryu import avatar_patch
+                avatar = 'scripts/Avatar.pyc'
+                if avatar not in record['modules']:
+                    raise ValueError('Missing native flight deck')
+                changes[avatar] = avatar_patch(src.read(avatar))
         with zipfile.ZipFile(dest,'w') as out:
             for info in src.infolist():
-                body = updated if info.filename==name else src.read(info.filename)
+                body = changes[info.filename] if info.filename in changes else src.read(info.filename)
                 import copy
                 out.writestr(copy.copy(info),body)
     with zipfile.ZipFile(dest) as out, zipfile.ZipFile(source) as src:
         if out.testzip() or out.namelist()!=src.namelist() or any(
-                src.read(n)!=out.read(n) for n in src.namelist() if n!=name):
+                out.read(n)!=(changes[n] if n in changes else src.read(n)) for n in src.namelist()):
             raise ValueError('Unexpected client changes')
 
 
