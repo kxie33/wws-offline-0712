@@ -176,15 +176,18 @@ def unlock_branch(state, sid):
                         storage.setdefault(ancestor, 0)
         elif ship['group'] not in ROOT_GROUPS:
             options = incoming.get(target, ())
+            detached = False
             if not options and str(target) in PACKAGE.get('port', {}):
-                from port_tech_tree import editor_parents
+                from port_tech_tree import editor_parents, EXTRA_RTS
+                detached = target in EXTRA_RTS
                 options = editor_parents(target)
-            if not options:
+            if not options and not detached:
                 raise ValueError('Missing technology tree branch')
-            _,parent,mid = max(options, key=lambda row: (row[1] in known, row[0], -row[1], -row[2]))
-            unlock(parent, visiting | {target})
-            for ancestor in _chain(SHIPS[parent]['modules'], mid):
-                storage.setdefault(ancestor, 0)
+            if options:
+                _,parent,mid = max(options, key=lambda row: (row[1] in known, row[0], -row[1], -row[2]))
+                unlock(parent, visiting | {target})
+                for ancestor in _chain(SHIPS[parent]['modules'], mid):
+                    storage.setdefault(ancestor, 0)
         if target not in known:
             known[target] = row = _unfitted()
             state['ships'].append((target, row))

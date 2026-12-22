@@ -40,6 +40,41 @@ def parent_link(code):
     return label
 
 
+# In the 15.08 catalog some RTS carriers use the old research economy
+# but have no incoming edge in the modern tech tree. Use port IDs: several
+# 15.08 codes are reused by a different ship in the 15.11 reference table.
+_tree_ids = {(code,row['id']) for code,row in TECH_TARGETS.items()}
+_linked = {target for row in SHIPS.values() for mod in row['modules'].values()
+           for target in mod['nextShips']}
+EXTRA_RTS = {int(sid):ship for sid,ship in SUPPLEMENTAL.items()
+             if ship['species']=='AirCarrier' and ship['group']=='upgradeable'
+             and (ship['index'],int(sid)) not in _tree_ids and int(sid) not in _linked
+             and ship['costXP']>0 and ship['costCR']>0}
+
+
+def carrier_section(state, dock, nonce):
+    from port_web import title
+    lines = ['<h2 id="side-carriers">扩展航母 · RTS</h2>',
+             '<p>使用全局经验研发，使用银币购买。沿用旧版编队指挥与投弹操作。</p>',
+             '<table><thead><tr><th>舰船</th><th>编号</th><th>状态</th></tr></thead><tbody>']
+    for sid,ship in sorted(EXTRA_RTS.items(),key=lambda pair:(pair[1]['level'],pair[1]['index'])):
+        if dock.get(sid,(False,))[0]:
+            action = '已入港'
+        else:
+            buy = sid in dock
+            label = ('购买 · %s 银币' % format(ship['costCR'],',') if buy else
+                     '研发 · %s 全局经验' % format(ship['costXP'],','))
+            action = ('<form method="post" action="/tech-tree#rts-%d">'
+                      '<input type="hidden" name="form" value="%s">'
+                      '<input type="hidden" name="ship" value="rts-%d">'
+                      '<button name="operation" value="%s">%s</button></form>') % (
+                          sid,nonce,sid,'buy' if buy else 'research',label)
+        lines.append('<tr id="rts-%d"><th><img src="/art/s%d.png" width="107" height="63" alt="">'
+                     '%s %s</th><td>%s</td><td>%s</td></tr>' % (
+                         sid,sid,TIERS[ship['level']],title(ship),ship['index'],action))
+    return ''.join(lines)+'</tbody></table>'
+
+
 def installed_id(ship):
     if ship['group'] != 'earlyAccess':
         if str(ship['id']) in SUPPLEMENTAL:
@@ -50,8 +85,8 @@ def installed_id(ship):
 def editor_parents(sid):
     """Only for F9's full-branch unlock. Never create an uninstalled ship.
 
-    The native destroyers do not reference the new carrier IDs, and PASA028
-    is missing from this build. Walk through missing nodes to the nearest
+    Some intervening nodes (e.g. PASA028) may be absent or offered only
+    in the premium shop. Walk past those nodes to the nearest
     playable parent. Regular research still checks the normal prerequisites.
     """
     if str(sid) not in SUPPLEMENTAL:
@@ -71,7 +106,7 @@ def editor_parents(sid):
             for code,required in sorted(child['parents'].items()):
                 parent=SHIPS_1511[code]
                 pid=installed_id(parent)
-                if pid is None:
+                if pid is None or (pid in SHIPS and SHIPS[pid]['group']=='special'):
                     next_level.append(parent)
                     continue
                 if pid not in SHIPS or SHIPS[pid]['group'] not in port_ships.TREE_GROUPS:
@@ -118,8 +153,23 @@ def field(params, name):
 
 def apply(state, params):
     code = field(params, 'ship')
+    if code.startswith('rts-'):
+        sid = int(code[4:])
+        ship = EXTRA_RTS[sid]
+        operation = field(params,'operation')
+        if operation=='research':
+            port_ships.complete_research(state,sid,None,ship['costXP'],True)
+            return '航母已研发，可以使用银币购买。'
+        if operation=='buy':
+            port_ships.purchase(state,sid,ship['costCR'])
+            return '航母已入港。'
+        raise ValueError('Invalid carrier operation')
     ship = TECH_TARGETS[code]
     sid = installed_id(ship)
+    if sid in EXTRA_RTS:
+        raise ValueError('Use the dedicated RTS entry')
+    if sid in SHIPS and SHIPS[sid]['group']=='special':
+        raise ValueError('This ship is available from the premium shop')
     if sid is None:
         raise ValueError('No native ship for this line entry')
     operation = field(params, 'operation')
@@ -181,6 +231,8 @@ def gold_compatibility(ship, dock):
         if any(model['sharedPath'] for hull in ship.get('models', {}).values() for model in hull):
             return '有同路径旧版舰体，待适配配装或等级'
         return '缺少 0.7.12 舰体与战斗适配'
+    if sid in EXTRA_RTS:
+        return '<a href="#rts-%d">扩展航母 · RTS</a>' % sid
     if dock.get(sid, (False,))[0]:
         return '0.7.12 已入港'
     old = SHIPS[sid]
@@ -198,6 +250,10 @@ def actions(ship, code, state, dock, nonce):
     sid = installed_id(ship)
     if sid is None or dock.get(sid, (False,))[0]:
         return ''
+    if sid in EXTRA_RTS:
+        return '<a href="#rts-%d">扩展航母 · RTS</a>' % sid
+    if SHIPS[sid]['group']=='special':
+        return '<a href="/shop">前往高级商店</a>'
     if sid in dock:
         controls = '<button name="operation" value="buy">购买 · %s 银币</button>' % format(ship['credits'], ',')
     else:
@@ -259,7 +315,9 @@ def render(state, nonce):
                 '航母采用 0.7.12 RTS。</p>' % (len(TECH_TARGETS) - previews, previews),
                 '<div class="techNations" aria-label="按国家查看">']
     sections.append('<a href="#superships">XI 级超级战舰（%d）</a>' % len(port_ships.SUPERSHIPS))
-    sections.append('<a href="#gold-ships">VIII 级及以上金币舰（%d）</a>' % len(GOLD_TARGETS))
+    if EXTRA_RTS:
+        sections.append('<a href="#side-carriers">扩展航母（%d）</a>' % len(EXTRA_RTS))
+    sections.append('<a href="#gold-ships">特别舰船（%d）</a>' % len(GOLD_TARGETS))
     sections.extend('<a href="#%s">%s</a>' % (nation, COUNTRIES[nation]) for nation in nations)
     sections.append('</div>')
     sections.append(super_section(state, dock, nonce))
@@ -278,7 +336,9 @@ def render(state, nonce):
                               CLASSES[ship['species']], branches or '—', compatibility(ship, dock),
                               actions(ship, code, state, dock, nonce)))
         sections.append('</tbody></table>')
-    sections.append('<h2 id="gold-ships">VIII 级及以上金币舰</h2>'
+    if EXTRA_RTS:
+        sections.append(carrier_section(state,dock,nonce))
+    sections.append('<h2 id="gold-ships">特别舰船</h2>'
                     '<table><thead><tr><th scope="col">舰船</th><th scope="col">国家</th>'
                     '<th scope="col">舰种</th><th scope="col">0.7.12 状态</th></tr></thead><tbody>')
     for code, ship in sorted(GOLD_TARGETS.items(), key=lambda pair: (

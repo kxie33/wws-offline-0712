@@ -115,7 +115,7 @@ def validate(package, client_path=CLIENT_DATA):
             raise ValueError('Invalid supplemental ship tier: ' + sid)
         if sid in stock:
             raise ValueError('Supplemental port entry overwrites a stock ship: ' + sid)
-        if group == 'special' and (entry['level'] < 8 or not entry['permoflages'] or
+        if group == 'special' and ((entry['level'] < 8 and not package['assets'].get(sid)) or not entry['permoflages'] or
                                   entry['costGold'] <= 0):
             raise ValueError('Invalid supplemental gold ship: ' + sid)
         if any(str(target) not in all_ships for module in entry['modules'].values() for target in module['nextShips']):

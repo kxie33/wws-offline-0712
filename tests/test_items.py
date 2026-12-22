@@ -192,7 +192,8 @@ class ItemTests(unittest.TestCase):
                 self.assertEqual(self.slots(sid)[1][0], [key])
                 self.assertEqual(self.state['hold'][sid], {key: 1})
                 counts[item['kind']] += 1
-        self.assertEqual(counts, {'Skin': 10, 'Permoflage': 159})
+        expected = (48,405) if len(port_ships.SHIPS)==1043 else (10,159)
+        self.assertEqual(counts, {'Skin': expected[0], 'Permoflage': expected[1]})
 
 
 if __name__ == '__main__':

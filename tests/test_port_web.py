@@ -14,6 +14,7 @@ import port_arsenal
 import port_store
 import port_tiny
 import port_web
+from port_tech_tree import EXTRA_RTS
 
 
 PAGES = ('armory', 'shop', 'inventory', 'profile', 'guide', 'settings')
@@ -158,7 +159,7 @@ class PortWebTests(unittest.TestCase):
                 self.assertIn('href="/%s"' % dest, html)
             images.update(re.findall(r'src="(/art/[^"]+)"', html))
             if page == 'shop':
-                self.assertEqual(html.count('data-group="premium"'), 126)
+                self.assertEqual(html.count('data-group="premium"'), 682 if EXTRA_RTS else 126)
                 self.assertNotIn('3247355696', html)
                 self.assertIn('data-price="2500"', self.tile(html, ISHIZUCHI))
             if page == 'armory':
@@ -189,15 +190,18 @@ class PortWebTests(unittest.TestCase):
         self.assertIn('href="/tech-tree"', self.page('guide'))
         html = self.page('tech-tree')
         self.assertEqual(len(TECH_TARGETS), 129)
-        self.assertEqual(len(GOLD_TARGETS), 370)
-        self.assertEqual(len(re.findall(r'<tr id="[A-Z0-9]+">', html)), 499)
+        self.assertEqual(len(GOLD_TARGETS), 621 if EXTRA_RTS else 370)
+        self.assertEqual(len(re.findall(r'<tr id="[A-Z0-9]+">', html)), len(TECH_TARGETS)+len(GOLD_TARGETS))
+        self.assertEqual(html.count('<tr id="rts-'),len(EXTRA_RTS))
+        for sid in EXTRA_RTS:
+            self.assertIn('id="rts-%d"'%sid,html)
         for code in ('PGSD111', 'PASB012', 'PASC507'):
             self.assertNotIn('id="%s"' % code, html)
         for code, label in [('PJSB111', u'XI 鹏'), ('PASA110', u'有旧 RTS 航母'),
                             ('PWSC019', u'15.11 抢先体验'), ('PASA518', u'0.7.12 RTS'),
                             ('PGSA518', u'0.7.12 RTS'), ('PASA598', u'0.7.12 RTS'),
                             ('PASB820', u'0.7.12 原始舰体与涂装'),
-                            ('PASA920', u'有同路径旧版舰体，待适配配装或等级'),
+                            ('PASA920', u'扩展航母' if EXTRA_RTS else u'有同路径旧版舰体，待适配配装或等级'),
                             ('PGSB002', u'0.7.12 高级商店')]:
             row = re.search(r'<tr id="%s">(.*?)</tr>' % code, html).group(1)
             self.assertIn(label, row)

@@ -133,8 +133,9 @@ class ShipTest(unittest.TestCase):
 
     def test_local_special_catalog_and_alternate_configurations(self):
         total = count = variants = 0
-        self.s['slots'] = 118
-        self.wallet['gold'] = 2000000
+        expected = (674, 39) if len(port_ships.SHIPS)==1043 else (118, 25)
+        self.s['slots'] = expected[0]
+        self.wallet['gold'] = 20000000
         for sid, ship in port_ships.SHIPS.items():
             if ship['group'] != 'special' or not port_ships.shop_eligible(ship):
                 continue
@@ -159,8 +160,8 @@ class ShipTest(unittest.TestCase):
                     packed = dict(self.s['ships'])[sid][2]
                     self.assertIn(int(key), port_ships._installed(ship, packed).values())
                     variants += 1
-        self.assertEqual((count, variants), (118, 25))
-        self.assertEqual(self.wallet['gold'], 2000000 - total)
+        self.assertEqual((count, variants), expected)
+        self.assertEqual(self.wallet['gold'], 20000000 - total)
         self.assertEqual(self.s['slots'], 0)
 
     def test_invalid_or_unfunded_special_purchase(self):

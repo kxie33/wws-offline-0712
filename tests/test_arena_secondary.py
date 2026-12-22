@@ -228,7 +228,8 @@ class SecondaryTests(unittest.TestCase):
     def test_staged_hannover_mirrors_its_two_sets_of_eight(self):
         # The base installation may lack the optional XI catalog. Its display
         # layout is still shipped and can be checked without installing ships.
-        path=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','server','data','arena_visual_slots.json')
+        from ship_extensions import ROOT
+        path=os.path.join(ROOT,'data','arena_visual_slots.json')
         with open(path,'rb') as source:
             layout=json.load(source)['4178523952/3319541552']
         slots=[{'visualSlot':v} for v in layout]

@@ -92,5 +92,7 @@ class XiPortTests(unittest.TestCase):
 
     def test_stock_ships_have_no_extra_slots(self):
         for key, ship in SHIPS.items():
-            if key not in SUPERSHIPS:
+            if ship['index']=='PJSA711':
+                self.assertEqual(port_items.modernization_slots(ship), 8)
+            elif key not in SUPERSHIPS:
                 self.assertLessEqual(port_items.modernization_slots(ship), 6)

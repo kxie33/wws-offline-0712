@@ -518,7 +518,7 @@ class NativeOrders(unittest.TestCase):
                 self.assertTrue(all(g['state']==READY for g in a.groups),sid)
                 self.assertEqual(a.sorties,len(a.groups))
                 self.assertFalse(a.active)
-        self.assertEqual((plans,allowed,groups,strikes),(79,68,432,279))
+        self.assertEqual((plans,allowed,groups,strikes),(120,107,654,426) if len(CATALOG)==81 else (79,68,432,279))
 
     def test_every_manual_plan_completes_the_point_attack_and_fighter_run(self):
         plans = strikes = fighters = 0
@@ -576,7 +576,7 @@ class NativeOrders(unittest.TestCase):
                                  sum(g['maximum'] for g in a.groups if g['kind']!='Fighter'))
                 self.assertTrue(all(g['state']==READY for g in a.groups),(sid,key))
                 self.assertFalse(a.active)
-        self.assertEqual((plans,strikes,fighters),(68,242,135))
+        self.assertEqual((plans,strikes,fighters),(107,385,208) if len(CATALOG)==81 else (68,242,135))
 
     def strafe_scene(self,ammo=None,height=13.):
         a = self.a
