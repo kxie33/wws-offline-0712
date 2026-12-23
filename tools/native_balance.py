@@ -12,8 +12,12 @@ HOOK = """
 _balance_original_load = load
 _balance_previous = {}
 
-def _balance_modernization(ident, template):
-    name, slot, _, price, effects = ARP_MODS[ident]
+def _balance_modernization(ident, template, owners=None):
+    if owners is None:
+        name, slot, _, price, effects = ARP_MODS[ident]
+        owners = arp_mod_owners(ident)
+    else:
+        name, slot, _, price, effects, _ = XI_MODS[ident]
     attrs = dict(template)
     for key in _LOWER | _HIGHER:
         if key in attrs:
@@ -21,9 +25,9 @@ def _balance_modernization(ident, template):
     # The dock previews a module in its declared slot, even before purchase.
     # Native slots extend to the highest applicable index on this ship.
     attrs.update(name=name, index=name[:6], id=ident, slot=slot, costCR=price,
-                 costGold=-1, ships=arp_mod_owners(ident), excludes=[],
+                 costGold=-1, ships=owners, excludes=[],
                  nation=[], group=[], shiplevel=[], shiptype=[])
-    attrs.update(effects)
+    attrs.update((k,v) for k,v in effects.items() if not k.startswith('xi'))
     return attrs
 
 def _balance_load(*args, **kwargs):
@@ -503,6 +507,14 @@ def _balance_load(*args, **kwargs):
         item = GPData()
         item.__dict__.update(_balance_modernization(ident, fields(GameParams.data[template])))
         GameParams.data[name] = GameParams.dataByID[ident] = item
+    xi_names = {fields(obj)['index']:fields(obj)['name'] for obj in GameParams.data.itervalues()
+                if fields(obj).get('offlineSupership')}
+    for ident,(name,slot,template,price,effects,codes) in XI_MODS.iteritems():
+        owners = [xi_names[k] for k in codes if k in xi_names]
+        if owners and name not in GameParams.data:
+            item = GPData()
+            item.__dict__.update(_balance_modernization(ident,fields(GameParams.data[template]),owners))
+            publish(name,item)
     # Only dedicated visual aliases are changed. Ordinary ships share stock ammunition.
     for source,(ident,key) in ARP_TRACER_ALIASES.items():
         publish(key,replace_fields(GameParams.dataByID[source],name=key,index=key[:7],id=ident))
@@ -525,14 +537,30 @@ def _balance_load(*args, **kwargs):
     key = 'PJPA915_ARP_Torpedo_FX'
     publish(key,replace_fields(GameParams.dataByID[4276077264],name=key,index='PJPA915',
                                id=ARP_TORPEDO_FX,water=effect,ground=effect,projDestroyedEffect=effect))
-    # The client follows module names, while the server uses numeric IDs.
-    # Detach each ancestor to keep variants sharing the original tree intact.
-    for parent_id, hull_id, child_id in NATIVE_XI_LINKS:
+    # Apply prices after cloning variants, then copy changed ancestors so
+    # a shared hull never gives an ARP edition its parent's research route.
+    import ResMgr, json
+    section = ResMgr.openSection('content/native-research.json')
+    plan = json.loads(section.asBinary) if section is not None else {}
+    links = []
+    for key,route in plan.iteritems():
+        vessel = GameParams.dataByID[int(key)]
+        if fields(vessel)['name']!=route['name']:
+            raise ValueError('Unexpected native research ID')
+        info = replace_fields(fields(vessel)['ShipUpgradeInfo'],costGold=0,costSaleGold=0,
+                              costXP=route['xp'],costCR=route['credits'])
+        group = 'upgradeable' if route['parent'] else 'start'
+        publish(fields(vessel)['name'],replace_fields(vessel,group=group,ShipUpgradeInfo=info))
+        if route['parent']:
+            links.append((route['parent'],route['source'].encode('ascii'),int(key)))
+    if not plan:
+        links = [(pid,fields(GameParams.dataByID[mid])['name'],sid)
+                 for pid,mid,sid in NATIVE_XI_LINKS if sid in GameParams.dataByID]
+    for parent_id, hull_name, child_id in links:
         child = GameParams.dataByID.get(child_id)
         if child is None:
             continue
         parent = GameParams.dataByID[parent_id]
-        hull_name = fields(GameParams.dataByID[hull_id])['name']
         tree = fields(parent)['ShipUpgradeInfo']
         hull = fields(tree)[hull_name]
         targets = list(fields(hull)['nextShips'])

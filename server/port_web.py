@@ -149,7 +149,13 @@ def installed_upgrades(row):
             'burnProb':'起火概率','burnTime':'火灾持续时间','floodProb':'进水概率','floodTime':'进水持续时间',
             'visibilityDistCoeff':'被发现距离','shootShift':'敌方散布','engineForwardUpTime':'前进加速时间',
             'engineBackwardUpTime':'倒车加速时间','visionDistCoeff':'观察距离','visionTorpedoCoeff':'鱼雷发现距离',
-            'visionXRayShipCoeff':'强制发现距离','GMCritProb':'主炮失效概率','GMRepairTime':'主炮修复时间'}
+            'visionXRayShipCoeff':'强制发现距离','GMCritProb':'主炮失效概率','GMRepairTime':'主炮修复时间',
+            'engineCritProb':'引擎失效概率','engineRepairTime':'引擎修复时间',
+            'SGCritProb':'舵机失效概率','SGRepairTime':'舵机修复时间','GTCritProb':'发射管失效概率',
+            'xiWorkTime':'消耗品作用时间','xiRepairTime':'维修小组作用时间',
+            'xiTorpedoSpeed':'鱼雷航速','xiAirTorpedoSpeed':'航空鱼雷航速',
+            'airplanesFighterVitalityTime':'战斗机生命值','xiBomberHealth':'鱼雷机生命值',
+            'xiDiveHealth':'俯冲轰炸机生命值'}
     rows=[]
     for index,item in enumerate(row[3][0]):
         if not item or item not in port_items.ITEMS:

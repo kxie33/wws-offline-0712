@@ -46,6 +46,10 @@ def _fitting_modifiers(ship_data):
                 for name, value in arena_balance.ARP_MODS[key][-1].items():
                     factors[name] *= value
                 continue
+            if slots is modernizations and key in arena_balance.XI_MODS:
+                for name,value in arena_balance.XI_MODS[key][4].items():
+                    factors[name] *= value
+                continue
             values = CATALOG['fittingModifiers'].get(str(key), {})
             if slots is modernizations and key and ITEMS.get(key,{}).get('kind')=='Modernization':
                 code = ITEMS[key]['name'][:6]
@@ -74,6 +78,9 @@ def apply_fitting(stats, modules, ship_data, motion):
                                           for slot in guns['mainSlots']]
     if stats['tubes']:
         stats['tubes'] = dict(stats['tubes'],reloadFactor=f['GTShotDelay'])
+        if f['xiTorpedoSpeed']!=1.:
+            stats['tubes']['ammo'] = [[key,speed*f['xiTorpedoSpeed'],reach,arming]
+                                     for key,speed,reach,arming in stats['tubes']['ammo']]
         if arena_balance.TAKAO_LOOKOUT in ship_data[3][0]:
             stats['tubes']['launchers'] = [dict(g,arcs=[a*.8 for a in g['arcs']])
                                           for g in stats['tubes']['launchers']]
@@ -118,8 +125,11 @@ def sensor_consumables(ship_data, fitted):
     results = dict(fitted)
     for kind,spec in fitted.items():
         consumable = spec['consumableType']
-        if consumable in _WORK_TIME:
-            updated = dict(spec,workTime=spec['workTime']*factors[_WORK_TIME[consumable]])
+        factor = factors['xiWorkTime'] * factors.get(_WORK_TIME.get(consumable),1.)
+        if consumable=='regenCrew':
+            factor *= factors['xiRepairTime']
+        if consumable in _WORK_TIME or (factor!=1. and spec.get('workTime',0)>0):
+            updated = dict(spec,workTime=spec['workTime']*factor)
             if consumable == 'smokeGenerator':
                 updated['lifeTime'] *= factors['smokeGeneratorLifeTime']
             results[kind] = updated

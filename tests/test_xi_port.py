@@ -58,7 +58,7 @@ class XiPortTests(unittest.TestCase):
                     self.assertEqual(wallet, remaining)
                     self.tx(sid, 'SellModernization', slot=slot)
                     self.assertEqual(self.mods(sid)[slot], 0)
-        self.assertEqual(count, 508)
+        self.assertEqual(count, 597)
 
     def test_all_eight_slots_storage_paint_and_reload(self):
         before = self.s['wallet']['gold']
@@ -108,7 +108,13 @@ class XiPortTests(unittest.TestCase):
             port_ships.unlock_branch(state, parent)
             wrong = dict(args, prevShipID=next(sid for sid, _ in state['ships'] if sid != parent))
             self.assertRaises(ValueError, port_ships.apply, state, 'ExploreShip', wrong)
+            xp = SHIPS[child]['costXP']
+            if child in port_ships.NATIVE_RESEARCH:
+                self.assertGreater(xp, 0)
+                self.assertRaises(ValueError, port_ships.apply, state, 'ExploreShipWOFreeXP', args)
+                port_ships._replace(state, parent, port_ships._unfitted(xp=xp))
             self.assertTrue(port_ships.apply(state, 'ExploreShipWOFreeXP', args))
+            self.assertEqual(dict(state['ships'])[parent][1], 0)
             self.assertFalse(dict(state['ships'])[child][0])
             self.assertRaises(ValueError, port_ships.apply, state, 'ExploreShip', args)
             self.assertTrue(port_ships.apply(state, 'BuyShip', dict(shipID=child)))
@@ -118,6 +124,74 @@ class XiPortTests(unittest.TestCase):
             # F9 and native use the same dock entry. Neither route may grant a duplicate.
             params = dict(ship=[SHIPS[child]['index']], operation=['unlock-super'])
             self.assertRaises(ValueError, port_tech_tree.apply, state, params)
+
+    @unittest.skipUnless(port_ships.NATIVE_RESEARCH, 'requires the native research overlay')
+    def test_native_and_web_research_share_cost_and_ship_id(self):
+        import port_tech_tree as tree
+        routes = port_ships.NATIVE_RESEARCH
+        self.assertEqual(len(routes), 150)
+        self.assertEqual(len(set(routes).intersection(SUPERSHIPS)), 21)
+        self.assertFalse(set(routes).intersection(row['id'] for row in tree.GOLD_TARGETS.values()))
+        for sid, route in routes.items():
+            ship = SHIPS[sid]
+            self.assertFalse(port_ships.shop_eligible(ship))
+            self.assertEqual((ship['costXP'],ship['costCR']), (route['xp'],route['credits']))
+            self.assertEqual(ship['costGold'], 0)
+            parent = route['parent']
+            code = route['code']
+            state = dict(ships=[],storage={},wallet=dict(freeXP=route['xp'],credits=ship['costCR']))
+            params = dict(ship=[code], operation=['research'])
+            if parent:
+                self.assertGreater(route['xp'], 0)
+                params['parent'] = [next(iter(tree.TECH_TARGETS[code]['parents']))]
+                self.assertRaises(ValueError, tree.apply, state, params)
+                if sid in SUPERSHIPS:
+                    self.assertRaises(ValueError, tree.apply, state, dict(params,operation=['unlock-super']))
+                port_ships.unlock_branch(state,parent)
+                for mid in port_ships._chain(SHIPS[parent]['modules'],route['module']):
+                    state['storage'][mid] = 0
+            tree.apply(state,params)
+            self.assertEqual(state['wallet']['freeXP'],0)
+            self.assertEqual(state['wallet']['credits'],ship['costCR'])
+            self.assertFalse(dict(state['ships'])[sid][0])
+            self.assertRaises(ValueError, tree.apply, state, params)
+            state['slots'] = 1
+            port_ships.apply(state,'BuyShip',dict(shipID=sid))
+            self.assertTrue(dict(state['ships'])[sid][0])
+            self.assertEqual(state['wallet']['credits'],0)
+
+    def test_xi_modifiers_reach_battle_stats_and_rts_air_groups(self):
+        import arena_air
+        from arena_balance import XI_MODS
+        for key, (name,slot,_,_,effects,codes) in XI_MODS.items():
+            owners = [sid for sid in SUPERSHIPS if SHIPS[sid]['index'] in codes]
+            self.assertEqual(len(owners),len(codes))
+            for sid in owners:
+                row = port_ships._unfitted(True)
+                state = dict(ships=[(sid,row)],crews=(0,[],({},[])))
+                before = port_arena.native_ship(state,sid)
+                air = SHIPS[sid]['species']=='AirCarrier'
+                initial = arena_air.AirWing(sid,row).groups if air else []
+                row[3][0].extend([0]*slot+[key])
+                after = port_arena.native_ship(state,sid)
+                for field,value in effects.items():
+                    self.assertAlmostEqual(after['componentFactors'][field],value)
+                if 'xiTorpedoSpeed' in effects:
+                    self.assertAlmostEqual(after['tubes']['ammo'][0][1],before['tubes']['ammo'][0][1]*1.05)
+                if 'xiWorkTime' in effects or 'xiRepairTime' in effects:
+                    self.assertNotEqual(before['consumables'],after['consumables'])
+                if 'AAAura' in effects:
+                    self.assertAlmostEqual(after['aa'][0]['strength'],before['aa'][0]['strength']*1.15)
+                if 'GMIdealRadius' in effects:
+                    self.assertAlmostEqual(after['guns']['radiusFactor'],before['guns']['radiusFactor']*.93)
+                if air:
+                    updated = arena_air.AirWing(sid,row).groups
+                    for a,b in zip(initial,updated):
+                        hp = dict(Fighter='airplanesFighterVitalityTime',Bomber='xiBomberHealth',
+                                  Dive='xiDiveHealth')[a['kind']]
+                        self.assertAlmostEqual(b['params']['vitality'],a['params']['vitality']*effects.get(hp,1.))
+                        if a['kind']=='Bomber':
+                            self.assertAlmostEqual(b['params']['speed'],a['params']['speed']*effects.get('xiAirTorpedoSpeed',1.))
 
     def test_stock_ships_have_no_extra_slots(self):
         for key, ship in SHIPS.items():

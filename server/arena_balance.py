@@ -9,6 +9,37 @@ NATIVE_XI_LINKS = (
     (4179572560, 3339464528, 4178523984),  # Republique -> Patrie
 )
 
+# The 15.11 PCM numbers overlap the local ARP catalog. Allocate independent
+# 1219756 IDs. Slot numbers are zero-based. Never include special ARP clones.
+XI_CARRIERS = ('PJSA111','PBSA111','PASA111')
+XI_SURFACE = ('PRSC111','PBSB111','PJSD111','PISB011','PRSB111','PGSB111','PFSC111',
+              'PFSB111','PISC111','PJSC021','PZSD111','PASC011','PASB111','PBSC111',
+              'PJSB111','PGSC111','PRSD111','PWSD111','PASD111','PASC111')
+XI_TORPEDO = ('PJSD111','PFSC111','PISC111','PJSC021','PZSD111','PBSC111',
+              'PGSC111','PRSD111','PWSD111','PASD111')
+XI_MODS = {}
+for number, (label,slot,template,ships,effects) in enumerate((
+        ('Movement',1,'PCM021_Engine_Mod_I',XI_SURFACE,
+         dict(engineCritProb=.8,engineRepairTime=.8,SGCritProb=.8,SGRepairTime=.8)),
+        ('Torpedo',2,'PCM014_Torpedo_Mod_III',XI_TORPEDO,
+         dict(xiTorpedoSpeed=1.05,GTCritProb=.6,GTRotationSpeed=1.2)),
+        ('Duration',4,'PCM023_DamageControl_Mod_II',XI_SURFACE,dict(xiWorkTime=1.1)),
+        ('Auxiliary',5,'PCM018_AirDefense_Mod_III',XI_SURFACE+XI_CARRIERS,dict(AAAura=1.15,GSShotDelay=.8)),
+        ('Fighter',3,'PCM017_Airplanes_Mod_III',XI_CARRIERS,dict(airplanesFighterVitalityTime=1.075)),
+        ('TorpedoBomber',3,'PCM017_Airplanes_Mod_III',XI_CARRIERS,dict(xiBomberHealth=1.075)),
+        ('DiveBomber',3,'PCM017_Airplanes_Mod_III',XI_CARRIERS,dict(xiDiveHealth=1.075)),
+        ('AirTorpedo',2,'PCM009_FlightControl_Mod_I',XI_CARRIERS,dict(xiAirTorpedoSpeed=1.05)),
+        # Optional adaptations of the tier X predecessors' unique upgrades.
+        ('Satsuma',5,'PCM013_MainGun_Mod_III',('PJSB111',),dict(GMIdealRadius=.93,GMRotationSpeed=.87)),
+        ('Maine',4,'PCM035_SteeringGear_Mod_III',('PASB111',),
+         dict(SGRudderTime=.7,SGRepairTime=.3,burnTime=.9,floodTime=.9)),
+        ('Patrie',5,'PCM013_MainGun_Mod_III',('PFSB111',),dict(GMShotDelay=.82,burnTime=1.15,floodTime=1.15)),
+        ('Clausewitz',4,'PCM035_SteeringGear_Mod_III',('PGSC111',),
+         dict(xiRepairTime=1.2,SGRudderTime=.8,burnTime=.5,floodTime=.5))),98):
+    ident = 4192391088-(number-97)*1048576
+    price = 5000000 if number>=106 else (125000,250000,500000,1000000,2000000,3000000)[slot]
+    XI_MODS[ident] = ('PCM%03d_XI_%s'%(number,label),slot,template,price,effects,ships)
+
 
 def dive_axes(normal, outer, manual):
     # The narrowest standard HE template (Hakuryu) is the minimum

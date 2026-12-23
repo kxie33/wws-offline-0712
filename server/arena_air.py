@@ -467,6 +467,11 @@ class AirWing(object):
             params['aura'] *= f['airplanesAntiAirAura']
             params['ammo'] *= f['airplanesAmmoCount']
             health = f['airplanesFighterVitalityTime' if kind=='Fighter' else 'airplanesBomberVitalityTime']
+            if kind=='Bomber':
+                health *= f['xiBomberHealth']
+                params['speed'] *= f['xiAirTorpedoSpeed']
+            elif kind=='Dive':
+                health *= f['xiDiveHealth']
             params['vitality'] *= health
             params['vitalityAir'] *= health
             self.groups.append(dict(index=i, kind=kind, count=count, maximum=count, icon=icon,

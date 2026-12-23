@@ -134,6 +134,8 @@ class ShipTest(unittest.TestCase):
     def test_local_special_catalog_and_alternate_configurations(self):
         total = count = variants = 0
         expected = (674, 39) if len(port_ships.SHIPS)==1043 else (118, 25)
+        if port_ships.NATIVE_RESEARCH:
+            expected = (545, 36)
         self.s['slots'] = expected[0]
         self.wallet['gold'] = 20000000
         for sid, ship in port_ships.SHIPS.items():

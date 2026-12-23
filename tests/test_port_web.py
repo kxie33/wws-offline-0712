@@ -159,7 +159,9 @@ class PortWebTests(unittest.TestCase):
                 self.assertIn('href="/%s"' % dest, html)
             images.update(re.findall(r'src="(/art/[^"]+)"', html))
             if page == 'shop':
-                self.assertEqual(html.count('data-group="premium"'), 682 if EXTRA_RTS else 126)
+                import port_ships
+                self.assertEqual(html.count('data-group="premium"'),
+                                 553 if port_ships.NATIVE_RESEARCH else 682 if EXTRA_RTS else 126)
                 self.assertNotIn('3247355696', html)
                 self.assertIn('data-price="2500"', self.tile(html, ISHIZUCHI))
             if page == 'armory':
@@ -189,9 +191,12 @@ class PortWebTests(unittest.TestCase):
         from port_tech_tree import GOLD_TARGETS, SHIPS_1511, TECH_TARGETS
         self.assertIn('href="/tech-tree"', self.page('guide'))
         html = self.page('tech-tree')
-        self.assertEqual(len(TECH_TARGETS), 129)
-        self.assertEqual(len(GOLD_TARGETS), 621 if EXTRA_RTS else 370)
-        self.assertEqual(len(re.findall(r'<tr id="[A-Z0-9]+">', html)), len(TECH_TARGETS)+len(GOLD_TARGETS))
+        from port_tech_tree import ROUTES
+        self.assertEqual(len(TECH_TARGETS), 222 if ROUTES else 129)
+        self.assertEqual(len(GOLD_TARGETS), 542 if ROUTES else 621 if EXTRA_RTS else 370)
+        ids = re.findall(r'<tr id="((?:gold-)?[A-Z0-9]+)">', html)
+        self.assertEqual(len(ids), len(TECH_TARGETS)+len(GOLD_TARGETS))
+        self.assertEqual(len(ids),len(set(ids)))
         self.assertEqual(html.count('<tr id="rts-'),len(EXTRA_RTS))
         for sid in EXTRA_RTS:
             self.assertIn('id="rts-%d"'%sid,html)
@@ -209,7 +214,7 @@ class PortWebTests(unittest.TestCase):
         self.assertIn('href="#PJSB018"', row)
         self.assertIn(u'已接入', row)
         self.assertIn(u'萨摩', row)
-        self.assertIn(u'离线研发', row)
+        self.assertIn(u'320,000 经验' if ROUTES else u'离线研发', row)
         self.assertIn('id="PJSD111"', html)
         self.assertIn('href="/tech-tree#superships"', self.page('settings'))
         satsuma = SHIPS_1511['PJSB111']

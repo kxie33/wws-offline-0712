@@ -111,7 +111,35 @@ def _connect_native_superships():
             targets.append(child)
 
 
-_connect_native_superships()
+def _native_research():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'native-research.json')
+    if not os.path.isfile(path):
+        _connect_native_superships()
+        return {}
+    with open(path,'rb') as stream:
+        routes = {int(k):v for k,v in json.load(stream).items()}
+    for sid,row in routes.items():
+        ship = SHIPS[sid]
+        parent,mid = row['parent'],row['module']
+        if (str(sid) not in PACKAGE['port'] or ship['name']!=row['name']
+                or bool(parent)!=(ship['level']!=1) or row['xp']<0 or row['credits']<0):
+            raise ValueError('Inconsistent native research route for %s' % sid)
+        if parent:
+            origin = SHIPS[parent]
+            if (not row['xp'] or origin['nation']!=ship['nation']
+                    or (parent not in routes and origin['group'] not in ('start','upgradeable'))):
+                raise ValueError('Invalid research parent for %s' % sid)
+            targets = origin['modules'][str(mid)]['nextShips']
+            if sid not in targets:
+                targets.append(sid)
+        if sid in SUPERSHIPS:
+            SUPERSHIPS[sid] = dict(SUPERSHIPS[sid],predecessor=parent,prerequisiteModules=[mid])
+        ship.update(group='upgradeable' if parent else 'start',costXP=row['xp'],
+                    costCR=row['credits'],costGold=0)
+    return routes
+
+
+NATIVE_RESEARCH = _native_research()
 
 ROOT_GROUPS = ('start', 'upgradeableExclusive')
 TREE_GROUPS = ROOT_GROUPS + ('upgradeable',)

@@ -90,7 +90,7 @@ def _sekiryu_load(*args,**kwargs):
         A_Hull=hull,ShipUpgradeInfo=tree,ShipAbilities=changed(bank,AbilitySlot1=field,AbilitySlot2=slot),
         permoflages=[],nativePermoflage='',canEquipCamouflage=False,**changes))
     for key,item in GameParams.data.items():
-        if not key.startswith('PCM'):
+        if not key.startswith('PCM') or fields(item).get('id') in XI_MODS:
             continue
         ships = fields(item).get('ships')
         if isinstance(ships,(tuple,list)) and base in ships and name not in ships:

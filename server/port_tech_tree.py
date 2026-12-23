@@ -15,8 +15,12 @@ from ship_extensions import PACKAGE
 with open(os.path.join(ROOT, 'data', 'modern-tech-tree.json'), 'rb') as stream:
     tree = json.load(stream)
 SHIPS_1511 = tree['ships']
-TECH_TARGETS = {code: ship for code, ship in SHIPS_1511.items() if ship.get('scope')}
-GOLD_TARGETS = tree.get('goldShips', {})
+ROUTES = port_ships.NATIVE_RESEARCH
+for row in ROUTES.values():
+    ship = SHIPS_1511[row['code']]
+    ship.update(xp=row['xp'],credits=row['credits'])
+TECH_TARGETS = {code: ship for code, ship in SHIPS_1511.items() if ship.get('scope') or ship['id'] in ROUTES}
+GOLD_TARGETS = {code:ship for code,ship in tree.get('goldShips',{}).items() if ship['id'] not in ROUTES}
 SUPPLEMENTAL = PACKAGE.get('port', {})
 COUNTRIES = {
     'Commonwealth': '联邦', 'Europe': '欧洲', 'France': '法国', 'Germany': '德国',
@@ -127,6 +131,14 @@ def editor_parents(sid):
 
 
 def available_parents(ship, dock, storage):
+    if ship['id'] in ROUTES:
+        row = ROUTES[ship['id']]
+        parent = row['parent']
+        if parent and parent in dock:
+            mid = row['module']
+            if not SHIPS[parent]['modules'][str(mid)]['prev'] or mid in storage:
+                yield next(iter(ship['parents'])),parent
+        return
     for code, modules in sorted(ship['parents'].items()):
         parent = SHIPS_1511[code]
         sid = installed_id(parent)
@@ -173,6 +185,18 @@ def apply(state, params):
     if sid is None:
         raise ValueError('No native ship for this line entry')
     operation = field(params, 'operation')
+    if sid in ROUTES and operation in ('research','unlock-super'):
+        if operation!='research':
+            raise ValueError('Use regular research for a connected branch')
+        args = dict(shipID=sid)
+        if ROUTES[sid]['parent']:
+            choices = dict(available_parents(ship,dict(state['ships']),state['storage']))
+            code = field(params,'parent')
+            if code not in choices:
+                raise ValueError('Missing predecessor or required module')
+            args['prevShipID'] = choices[code]
+        port_ships.apply(state,'ExploreShip' if 'prevShipID' in args else 'ExploreRootShip',args)
+        return '舰船已研发'
     if operation == 'unlock-super' and sid in port_ships.SUPERSHIPS:
         if sid in dict(state['ships']):
             raise ValueError('Ship already researched')
@@ -210,7 +234,9 @@ def compatibility(ship, dock):
                                               for parent in ship['parents'])
             suffix = '，等待前置舰船接入' if pending and not row else ''
             return '0.7.12 有旧 RTS 航母配置（%s 级） · 新版编号%s%s' % (TIERS[historic['level']], status, suffix)
-        return '0.7.12 已入港' if row and row[0] else '0.7.12 已接入'
+        if ship['id'] in ROUTES and not row:
+            return '科技树已接入 · %s 经验' % format(ship['xp'], ',')
+        return '0.7.12 已入港' if row and row[0] else '已研发' if row else '0.7.12 已接入'
     if ship['native'] is not None:
         if not ship['sharedHullModules']:
             return '已有舰船编号，缺少同编号舰体配件'
@@ -278,8 +304,7 @@ def super_section(state, dock, nonce):
     lines = ['<h2 id="superships">XI 级超级战舰</h2>',
              '<p>每艘占用 1 个船位，购买后配备初始指挥官。共 8 个升级槽，前 6 槽按类别装配，'
              '第 7、8 槽可自选本舰适用的升级品，同一件不能重复安装。航母使用 0.7.12 RTS 编队。'
-             '可沿原科技线研发，也可用「离线研发」解锁本舰与已接入的前置路线。'
-             '离线研发不扣经验，购买时扣银币。</p>',
+             '已接入科技树的舰船先使用前置舰船经验，不足时使用全局经验。仅未接入的路线保留离线研发。</p>',
              '<table class="superShips"><thead><tr><th scope="col">舰船</th><th scope="col">国家与舰种</th>'
              '<th scope="col">原版前置</th><th scope="col">入港</th></tr></thead><tbody>']
     for code, ship in sorted(group, key=lambda row: (ranks.index(row[1]['species']), row[0])):
@@ -293,7 +318,9 @@ def super_section(state, dock, nonce):
         nation = COUNTRIES[ship['nation']]
         status = compatibility(ship, dock)
         action = actions(ship, code, state, dock, nonce)
-        if spec and sid not in dock:
+        if sid in ROUTES and sid not in dock:
+            status += ' · %s 经验' % format(ship['xp'], ',')
+        elif spec and sid not in dock:
             action += ('<form method="post" action="/tech-tree#%s"><input type="hidden" name="form" value="%s">'
                        '<input type="hidden" name="ship" value="%s">'
                        '<button name="operation" value="unlock-super">离线研发</button></form>') % (code, nonce, code)
@@ -311,7 +338,7 @@ def render(state, nonce):
     nations = sorted(COUNTRIES, key=COUNTRIES.get)
     previews = sum(ship['group'] == 'earlyAccess' for ship in TECH_TARGETS.values())
     sections = ['<section class="guideText techTree"><h1>15.11 舰船移植</h1>',
-                '<p>科技线含超级战舰、航母、潜艇、IX–X 级巡洋舰和战列舰，共 %d 艘正式舰和 %d 艘抢先体验舰。'
+                '<p>科技线与移植参考共 %d 艘正式舰和 %d 艘抢先体验舰。'
                 '航母采用 0.7.12 RTS。</p>' % (len(TECH_TARGETS) - previews, previews),
                 '<div class="techNations" aria-label="按国家查看">']
     sections.append('<a href="#superships">XI 级超级战舰（%d）</a>' % len(port_ships.SUPERSHIPS))
@@ -345,7 +372,8 @@ def render(state, nonce):
             COUNTRIES.get(pair[1]['nation'], pair[1]['nation']), pair[1]['species'], pair[1]['tier'], pair[0])):
         nation = COUNTRIES.get(ship['nation'], ship['nation'])
         sections.append('<tr id="%s"><th scope="row">%s <small>%s</small></th><td>%s</td>'
-                        '<td>%s</td><td>%s</td></tr>' % (code, cgi.escape(ship_label(code)), code,
+                        '<td>%s</td><td>%s</td></tr>' % ('gold-'+code if code in TECH_TARGETS else code,
+                            cgi.escape('%s %s' % (TIERS[ship['tier']],ship['title'])), code,
                             cgi.escape(nation), CLASSES[ship['species']], gold_compatibility(ship, dock)))
     sections.append('</tbody></table></section>')
     return ''.join(sections)
