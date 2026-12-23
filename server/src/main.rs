@@ -129,7 +129,7 @@ fn send_streams(base: &mut wows_base::WowsBase, outgoing: &serde_json::Value, al
             }
         }
         if batch && !updates.is_empty() {
-            peers = base.push_wire_updates(updates, live)?;
+            peers = base.push_wire_updates(updates, live, outgoing["motionTimeUs"].as_u64())?;
         }
     }
     // Preserve the dependency order of callbacks and resource streams on 1219756.

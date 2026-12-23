@@ -16,6 +16,8 @@ use std::io::Write;
 use wgtk::net::element::{Element, ElementLength};
 use wgtk::app::client::element::{SetGameTime, TickSync, UpdateFrequencyNotification};
 
+mod motion;
+
 // The 1219756 client's BigWorld.getServerTickDuration returns 1000/7 ms.
 // Derive both clock messages from elapsed time so stalls do not shift the clock.
 const GAME_TICKS_PER_SECOND: u8 = 7;
@@ -45,12 +47,12 @@ fn game_ticks(elapsed: Duration) -> u32 {
     ticks.min(u128::from(u32::MAX)) as u32
 }
 
-fn battle_tick(elapsed: Duration, previous: &mut Option<u32>) -> Option<TickSync> {
+fn battle_tick(elapsed: Duration, previous: &mut Option<u32>) -> Option<u32> {
     let tick = game_ticks(elapsed);
     if previous.replace(tick) == Some(tick) {
         return None;
     }
-    Some(TickSync { tick: tick as u8 })
+    Some(tick)
 }
 
 /// Explicitly framed local protocol messages used by the battle adapter. Keeping
@@ -170,6 +172,7 @@ pub struct WowsBase {
     requests: Vec<(SocketAddr, Option<u32>, u16, u8, Vec<u8>)>,
     pending_replies: HashMap<(SocketAddr, u32), Instant>,
     ship_positions: BTreeMap<u32, Vec<u8>>,
+    sampler: motion::Sampler,
     motion_timing: MotionTiming,
 }
 
@@ -214,17 +217,19 @@ impl WowsBase {
             self.socket.send_bundle(&bundle, *address)?;
             if id == 5 && data.len() >= 6 {
                 self.ship_positions.clear();
+                self.sampler = motion::Sampler::default();
                 self.peers.get_mut(address).unwrap().player_type = u16::from_le_bytes([data[4], data[5]]);
                 self.battle_clock_due = data[4..6] == [1, 0];
             }
         }
         Ok(addresses.len())
     }
-    pub fn push_wire_updates(&mut self, updates: Vec<(u8, u8, Vec<u8>)>, live_positions: bool) -> io::Result<usize> {
+    pub fn push_wire_updates(&mut self, updates: Vec<(u8, u8, Vec<u8>)>, live_positions: bool, simulation_us: Option<u64>) -> io::Result<usize> {
         let mut bundle = Bundle::new();
         let mut used = 0;
         let mut peers = 0;
         let mut position_peers = None;
+        let arrival_us = self.battle_clock_started.elapsed().as_micros() as u64;
         for (id, width, data) in updates {
             if id == 0xff || width > 4 || data.len() > 256_000 {
                 return Err(io::ErrorKind::InvalidInput.into());
@@ -232,6 +237,7 @@ impl WowsBase {
             if id == SHIP_POSITION && width == 0 && data.len() == SHIP_POSITION_BYTES {
                 let entity = u32::from_le_bytes(data[..4].try_into().unwrap());
                 if live_positions {
+                    self.sampler.observe(entity, &data, simulation_us, arrival_us);
                     self.ship_positions.insert(entity, data);
                     peers = *position_peers.get_or_insert_with(|| {
                         let count = self.peers.values().filter(|peer| peer.account_created && peer.player_type == 1).count();
@@ -243,6 +249,7 @@ impl WowsBase {
                 // A transition sends its own ordered position immediately.
                 // An older sample must not follow it in the next clock packet.
                 self.ship_positions.remove(&entity);
+                self.sampler.forget(entity);
             }
             // Keep large elements on the existing separately fragmented
             // path. A small batch fits entirely in one reliable packet.
@@ -359,7 +366,7 @@ impl WowsBase {
     pub fn bind(address: SocketAddr, component_count: u8) -> io::Result<Self> {
         if !address.ip().is_loopback() { return Err(io::ErrorKind::PermissionDenied.into()); }
         Ok(Self { socket: PacketSocket::bind(address)?, protocol: Protocol::new(),
-            pending: HashMap::new(), peers: HashMap::new(), component_count, player_name: "OfflinePlayer".into(), started: Instant::now(), battle_clock_started: Instant::now(), battle_clock_due: false, received_packets: 0, keepalives_sent: 0, requests: Vec::new(), pending_replies: HashMap::new(), ship_positions: BTreeMap::new(), motion_timing: MotionTiming::default() })
+            pending: HashMap::new(), peers: HashMap::new(), component_count, player_name: "OfflinePlayer".into(), started: Instant::now(), battle_clock_started: Instant::now(), battle_clock_due: false, received_packets: 0, keepalives_sent: 0, requests: Vec::new(), pending_replies: HashMap::new(), ship_positions: BTreeMap::new(), sampler: motion::Sampler::default(), motion_timing: MotionTiming::default() })
     }
 
     pub fn set_player_name(&mut self, name: &str) -> io::Result<()> {
@@ -387,26 +394,30 @@ impl WowsBase {
     /// Avatar (entity 1) is in battle, Account (entity 3) stays on port time.
     pub fn sync_battle_clock(&mut self, previous: &mut Option<u32>) -> io::Result<()> {
         if std::mem::take(&mut self.battle_clock_due) { *previous = None; }
-        let Some(stamp) = battle_tick(self.battle_clock_started.elapsed(), previous) else {
+        let Some(tick) = battle_tick(self.battle_clock_started.elapsed(), previous) else {
             return Ok(());
         };
-        self.send_battle_snapshot(stamp)
+        // Use the unwrapped tick index. The wire byte wraps every 256 ticks.
+        self.send_battle_snapshot(tick)
     }
 
-    fn send_battle_snapshot(&mut self, stamp: TickSync) -> io::Result<()> {
+    fn send_battle_snapshot(&mut self, tick: u32) -> io::Result<()> {
         // The client timestamps filter input with its current server tick.
         // Keep one fresh position per ship under each tick, in the same packet
         // as its clock. The 1219756 client expects these packets on the reliable
         // stream. Coalesce before sending to keep the queue free of duplicates.
-        let positions = std::mem::take(&mut self.ship_positions);
+        let mut positions = std::mem::take(&mut self.ship_positions);
         let carries_positions = !positions.is_empty();
+        if carries_positions {
+            self.sampler.sample(tick, &mut positions, &self.motion_timing);
+        }
         let mut bundles = vec![Bundle::new()];
-        bundles[0].element_writer().write_simple(TickSync { tick: stamp.tick })?;
+        bundles[0].element_writer().write_simple(TickSync { tick: tick as u8 })?;
         let mut used = 2;
         for data in positions.into_values() {
             if used + 1 + SHIP_POSITION_BYTES > BUNDLE_PACKET_CAP {
                 let mut bundle = Bundle::new();
-                bundle.element_writer().write_simple(TickSync { tick: stamp.tick })?;
+                bundle.element_writer().write_simple(TickSync { tick: tick as u8 })?;
                 bundles.push(bundle);
                 used = 2;
             }
@@ -450,6 +461,7 @@ impl WowsBase {
     pub fn diagnostics(&self) -> serde_json::Value {
         serde_json::json!({"packetsReceived": self.received_packets, "keepalivesSent": self.keepalives_sent,
             "motion": self.motion_timing.diagnostics(),
+            "resampling": self.sampler.diagnostics(),
             "peers": self.peers.values().map(|peer| serde_json::json!({"authenticated":peer.authenticated,
                 "accountCreated":peer.account_created,"secondsSinceKeepalive":peer.sent_keepalive.elapsed().as_secs_f64(),
                 "secondsSinceHeard":peer.heard.elapsed().as_secs_f64()})).collect::<Vec<_>>()})
@@ -630,16 +642,16 @@ mod battle_clock_tests {
     #[test]
     fn clock_skips_duplicate_frames_and_tracks_elapsed_after_stalls() {
         let mut previous = None;
-        let mut sample = |ms| battle_tick(Duration::from_millis(ms), &mut previous).map(|s| s.tick);
+        let mut sample = |ms| battle_tick(Duration::from_millis(ms), &mut previous);
         assert_eq!(sample(0), Some(0));
         assert_eq!(sample(25), None);
         assert_eq!(sample(142), None);
         assert_eq!(sample(143), Some(1));
         assert_eq!(sample(1_000), Some(7));
         assert_eq!(sample(36_570), Some(255));
-        assert_eq!(sample(36_572), Some(0));
-        assert_eq!(sample(36_900), Some(2));
-        assert_eq!(sample(37_000), Some(3));
+        assert_eq!(sample(36_572), Some(256));
+        assert_eq!(sample(36_900), Some(258));
+        assert_eq!(sample(37_000), Some(259));
     }
 
     #[test]
@@ -650,9 +662,9 @@ mod battle_clock_tests {
             let mut total = 0u32;
             for ms in (0..=1_200_000).step_by(interval) {
                 let elapsed = Duration::from_millis(ms);
-                if let Some(stamp) = battle_tick(elapsed, &mut previous) {
-                    total += u32::from(stamp.tick.wrapping_sub(low));
-                    low = stamp.tick;
+                if let Some(tick) = battle_tick(elapsed, &mut previous) {
+                    total += u32::from((tick as u8).wrapping_sub(low));
+                    low = tick as u8;
                 }
                 assert_eq!(total, game_ticks(elapsed));
             }
@@ -693,8 +705,8 @@ mod battle_clock_tests {
                 let elapsed = Duration::from_millis(i * ms);
                 if work.yield_due(start + elapsed) {
                     checks += 1;
-                    if let Some(stamp) = battle_tick(elapsed, &mut previous) {
-                        ticks.push(stamp.tick);
+                    if let Some(tick) = battle_tick(elapsed, &mut previous) {
+                        ticks.push(tick as u8);
                     }
                 }
             }
@@ -858,7 +870,7 @@ mod resource_tests {
         let position = vec![4;28];
         let entity = u32::from_le_bytes(position[..4].try_into().unwrap());
         base.ship_positions.insert(entity, vec![0;28]);
-        assert_eq!(base.push_wire_updates(vec![(28,0,position.clone()),(26,0,vec![])],false).unwrap(),1);
+        assert_eq!(base.push_wire_updates(vec![(28,0,position.clone()),(26,0,vec![])],false,None).unwrap(),1);
         assert!(base.ship_positions.is_empty());
         let (packet,peer)=client.recv().unwrap();
         assert!(packet.read_config_locked_ref().unwrap().config().reliable());
@@ -891,8 +903,8 @@ mod resource_tests {
         updates.push((28,0,freshest.clone()));
         updates.push((26,0,vec![]));
         updates.push((149,1,minimap.clone()));
-        assert_eq!(base.push_wire_updates(updates,true).unwrap(),1);
-        base.send_battle_snapshot(TickSync { tick: 73 }).unwrap();
+        assert_eq!(base.push_wire_updates(updates,true,None).unwrap(),1);
+        base.send_battle_snapshot(256 + 73).unwrap();
         assert!(base.ship_positions.is_empty());
         let mut protocol=Protocol::new();
         let (packet,peer)=client.recv().unwrap();

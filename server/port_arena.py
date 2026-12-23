@@ -1178,7 +1178,13 @@ class Arena(object):
                 self.settle(outcome)
                 updates+=[select(),self.w.method('Avatar','onBattleEnd',[{'win':0,'loss':1,'draw':-1}[outcome],0])]
                 return self.enter('finished',wire=updates,batch_wire=True)
-            if updates:return dict(wireMessages=updates,transient=True)
+            if updates:
+                # Local IPC only. Label the pose with the simulation deadline,
+                # not the time it happened to finish crossing the worker queue.
+                frame=dict(wireMessages=updates,transient=True)
+                if advanced:
+                    frame['motionTimeUs']=int(round(self.duel.clock*1000000.))
+                return frame
         if self.phase=='finished':
             self.prepare_results()
             if elapsed>=RETURN_DELAY_SECONDS:return self.leave()

@@ -75,11 +75,14 @@ class Operations(unittest.TestCase):
             frame=a.tick()
             if a.duel.clock>before:
                 self.assertTrue(frame['transient'])
+                self.assertEqual(frame['motionTimeUs'], int(round(i*1000000./63)))
                 updates.append(i)
         self.assertEqual(updates,range(3,64,3))
         # Resume on the current deadline without replaying missed frames.
         now[0]=a.at+1.36
-        self.assertTrue(a.tick()['transient'])
+        resumed=a.tick()
+        self.assertTrue(resumed['transient'])
+        self.assertEqual(resumed['motionTimeUs'], 1333333)
         self.assertAlmostEqual(a.duel.clock,28./21)
         self.assertFalse(a.tick())
 
