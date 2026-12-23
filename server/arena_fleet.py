@@ -13,12 +13,12 @@ from arena_collision import HullCollider
 from arena_consumables import CONTROL,RADAR,SONAR,SMOKE,NpcRepairParty,NpcSmoke
 from arena_duel import npc_ammo,Duel,Driver,HIT_RIBBONS,SINK_SECONDS,ship_loss
 from arena_effects import PLAYER,BOT,MAIN,TORPEDO,BOMB,SECONDARY,FRAG,PLANE,SCALE
-from arena_effects import barrel_counts,distance,direction,shift,minimap,CATALOG,OCEAN_HALF_SIZE
+from arena_effects import barrel_counts,client_mount,distance,direction,shift,minimap,CATALOG,OCEAN_HALF_SIZE
 from arena_vision import ASSURED_SHIP_RANGE, OceanVision
 from arena_armor import HullArmor
 from native_bootstrap import DEFAULT_PLAYER_NAME
 from arena_torpedoes import NpcTorpedoes
-from arena_secondary import (secondary_animation,secondary_targets,secondary_clear,
+from arena_secondary import (client_targets,secondary_animation,secondary_targets,secondary_clear,
                              secondary_can_fire,secondary_unlock)
 from arena_skills import fire_probability
 from arena_balance import flood_factor
@@ -1175,7 +1175,7 @@ class FleetDuel(Duel):
             active = secondary_targets(state,target,guns,gap,mods)
             if active!=state.secondary_targets:
                 state.secondary_targets = active
-                out += [select(state.identity),self.w.property('Vehicle','atbaTargets',active),select()]
+                out += [select(state.identity),self.w.property('Vehicle','atbaTargets',client_targets(guns,active)),select()]
             mask, trails = 0, []
             for i,gun in enumerate(guns):
                 if not active[i] or self.clock<state.secondary_ready[i]:
@@ -1186,7 +1186,7 @@ class FleetDuel(Duel):
                 factor = self.player_reload() if state.identity==PLAYER else state.driver.reload_factor
                 state.secondary_ready[i] = self.clock+gun['delay']*factor*mods.get('GSShotDelay',1.)
                 self.shots_by_owner[state.identity]['secondary'+gun['ammoTypes'][0]] += min(4,gun['barrels'])
-                mask |= 1 << i
+                mask |= 1 << client_mount(gun,i)
                 trails += self.effects.shells(self.clock,state.driver,aim,gun,0,[0],gun['power'],secondary=i,modifiers=mods,
                                                target_shift=self.target_shift[target.identity])
             out += secondary_animation(self.w,state.identity,mask)

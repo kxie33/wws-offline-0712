@@ -15,7 +15,7 @@ from arena_fire import EnemyFires
 from arena_secondary import SecondaryBatteries,secondary_clear,secondary_unlock
 from arena_smoke import SmokeField
 from arena_torpedoes import NpcTorpedoes
-from arena_main_slots import MainSlots
+from arena_main_slots import MainSlots, firing_mask
 from arena_vision import OceanVision
 from arena_effects import (Effects, SCALE, PLAYER, BOT, MAIN, TORPEDO, BOMB, FRAG, PLANE,
                            direction, distance, shift, minimap, OCEAN_HALF_SIZE, inside_ocean, SECONDARY)
@@ -503,7 +503,7 @@ class Duel(object):
         # Balance the arcade mode by total reload cycle. Accurate full
         # volleys remain stronger on slow-loading ships.
         power = max(1,int(self.enemy_full * (.072 + min(self.reload,12.) * .017) / count))
-        out = [select(PLAYER),self.w.method('Vehicle','shootGuns',[sum(1<<i for i in mounts)]),select()]
+        out = [select(PLAYER),self.w.method('Vehicle','shootGuns',[firing_mask(guns,mounts)]),select()]
         if once is not None:
             # shootGuns starts each native reload. Its one-time multiplier is
             # applied on top of the normal persistent ship modifier.

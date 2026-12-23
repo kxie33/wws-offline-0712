@@ -81,7 +81,62 @@ def _fixed_battle_units(entry, record, by_name, template):
         return units
 
 
-def validate(package, client_path=CLIENT_DATA, battle_units=None):
+def _fixed_batteries(entry, record, by_name):
+    """Read complete fixed hulls only. A partial template patch can inherit slots."""
+    if (entry['group'] != 'special' or not record.get('$template') or
+            entry['species'] not in ('Cruiser', 'Battleship', 'Destroyer')):
+        return
+    parts = record.get('$components', {})
+    tree = parts.get('ShipUpgradeInfo', {}).get('$set', {})
+    hulls = [row['$set']['components'] for key, row in tree.items()
+             if by_name.get(key, {}).get('typeinfo', {}).get('species') == 'HullUnit'
+             and 'components' in row.get('$set', {})]
+    if len(hulls) != 1 or not hulls[0].get('artillery') or 'atba' not in hulls[0]:
+        return
+    result = []
+    for field in ('artillery', 'atba'):
+        counts = []
+        for ref in hulls[0][field]:
+            # Same hardpoint order as tools/arena_visual_slots.py.
+            rows = parts.get(ref, {}).get('$set', {})
+            mounts = [rows[k].get('$set', {}) for k in sorted(rows) if k.startswith('HP_')]
+            if not mounts or any(not m.get('ammoList') or m.get('numBarrels') not in (1,2,3,4)
+                                 for m in mounts):
+                return
+            counts.extend(int(m['numBarrels']) for m in mounts)
+        result.append(tuple(counts))
+    return tuple(result)
+
+
+def fit_batteries(ship):
+    """Bind visual slots on the fitted copy without changing the salvo budget."""
+    layout = BATTLE_BATTERIES.get(ship['sid'])
+    if layout is None:
+        return ship
+    main, secondary = layout
+    guns = ship['guns']
+    if guns:
+        guns['clientBarrels'] = main
+        ship['systems']['guns'] = ship['systems']['guns'][:len(main)]
+    if not secondary:
+        # An explicitly empty hull ATBA list has no valid firing point.
+        ship['secondaries'] = []
+        return ship
+    guns = ship['secondaries']
+    for i, gun in enumerate(guns):
+        slot = i
+        if i >= len(secondary):
+            # Share a nearby visual on the same side where possible.
+            x, z = gun['visualSlot'][:2]
+            def proximity(j):
+                a, b = guns[j]['visualSlot'][:2]
+                return (x*a < 0, (a-x)**2 + (b-z)**2)
+            slot = min(range(len(secondary)), key=proximity)
+        gun.update(clientSlot=slot, clientBarrels=secondary)
+    return ship
+
+
+def validate(package, client_path=CLIENT_DATA, battle_units=None, batteries=None):
     if package['schema'] != 1 or package['build'] != BUILD:
         raise ValueError('Incompatible supplemental ship package')
     if _digest(client_path) != package['clientSha256']:
@@ -162,6 +217,10 @@ def validate(package, client_path=CLIENT_DATA, battle_units=None):
             units = _fixed_battle_units(entry, record, client['records'], template)
             if units:
                 battle_units[int(sid)] = units
+        if batteries is not None:
+            layout = _fixed_batteries(entry, record, client['records'])
+            if layout is not None:
+                batteries[int(sid)] = layout
         if any(items.get(str(key), {}).get('kind') not in ('Camouflage', 'Permoflage', 'Skin')
                for key in entry['permoflages']):
             raise ValueError('Missing supplemental finish in port inventory: ' + sid)
@@ -217,7 +276,9 @@ def validate(package, client_path=CLIENT_DATA, battle_units=None):
 
 
 BATTLE_UNITS = {}
-PACKAGE = validate(_read(SERVER_DATA), battle_units=BATTLE_UNITS) if os.path.isfile(SERVER_DATA) else {}
+BATTLE_BATTERIES = {}
+PACKAGE = validate(_read(SERVER_DATA), battle_units=BATTLE_UNITS,
+                   batteries=BATTLE_BATTERIES) if os.path.isfile(SERVER_DATA) else {}
 
 
 def extend(catalog, section):

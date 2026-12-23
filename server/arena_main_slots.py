@@ -2,10 +2,18 @@
 import math
 
 from arena_codec import select
-from arena_effects import direction, distance
+from arena_effects import client_mount, direction, distance
 
 
 NO_TARGET = 0xffff
+
+
+def firing_mask(guns, mounts):
+    # Shared visual slots must not carry into the next bit.
+    mask = 0
+    for i in mounts:
+        mask |= 1 << client_mount(guns, i)
+    return mask
 
 
 def shared_target(origin,point):
@@ -38,6 +46,7 @@ def _limit(angle,lo,hi):
 
 class MainSlots(object):
     def __init__(self,guns):
+        self.guns = guns
         self.layout = guns['mainSlots'] if guns else ()
         self.angles = [0. if lo==hi else _limit(0.,lo,hi)[0]
                        for _,_,_,_,lo,hi in (row[:6] for row in self.layout)]
@@ -83,7 +92,6 @@ class MainSlots(object):
             ready.append(i)
         return out,ready
 
-    @staticmethod
-    def fire(w,owner,mounts):
-        mask = sum(1<<i for i in mounts)
+    def fire(self,w,owner,mounts):
+        mask = firing_mask(self.guns,mounts)
         return [select(owner.identity),w.method('Vehicle','shootGuns',[mask]),select()]

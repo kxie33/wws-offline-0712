@@ -223,6 +223,19 @@ def barrel_counts(guns,mounts):
     return [min(4,counts[index] if counts else guns['barrels']) for index in mounts]
 
 
+def client_mount(gun, index):
+    """Map simulation mounts to the fixed model's visual slots only."""
+    layout = gun.get('clientBarrels')
+    return gun.get('clientSlot', min(index, len(layout)-1)) if layout else index
+
+
+def client_barrel_id(gun, mount, barrel, secondary):
+    slot = client_mount(gun, mount if secondary is None else secondary)
+    if 'clientBarrels' in gun:
+        barrel %= gun['clientBarrels'][slot]
+    return slot | (128 if secondary is not None else 0) | (barrel << 5)
+
+
 def _local(point, center, yaw, radius):
     """Map the rotated arcade footprint to the unit circle."""
     dx, dz = point[0]-center[0], point[2]-center[2]
@@ -487,7 +500,7 @@ class Effects(object):
                     visual = ARP_TRACER_ALIASES[item][0]
                 shots.append(dict(paramsID=visual, pos=pos, dir=vector, tarPos=point, ownerID=owner.identity,
                                   salvoID=self.volley if secondary is None else -1, shotID=key,
-                                  gunBarrelID=(mount if secondary is None else secondary | 128) | (barrel << 5),
+                                  gunBarrelID=client_barrel_id(guns,mount,barrel,secondary),
                                   serverTimeLeft=native_time_left(delay), shooterHeight=pos[1], hitDistance=path))
         return packets(self.w, shots=shots)
 

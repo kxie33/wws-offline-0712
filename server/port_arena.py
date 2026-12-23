@@ -16,7 +16,7 @@ import arena_skills
 from arena_consumables import fitted
 from BattleDefinitions import (choose_map, dock_map_keys, map_catalog, OCEAN_MAP, queue_setting, queue_mode,
     native_battle_type, practice_mode, room_display_mode, TEAM_SIZES, RANDOM_QUEUE, COOP_QUEUE)
-from ship_extensions import extend
+from ship_extensions import extend, fit_batteries
 
 with open(os.path.join(ROOT,'data','arena.json'),'rb') as f:CATALOG=json.load(f)
 extend(CATALOG, 'arena')
@@ -169,7 +169,7 @@ def native_ship(state,sid):
     if ship['guns']:
         ship['guns'] = dict(ship['guns'],shipTier=tier)
     ship['secondaries'] = [dict(g,shipTier=tier) for g in ship['secondaries']]
-    return arena_skills.configure(ship,modules,skills)
+    return fit_batteries(arena_skills.configure(ship,modules,skills))
 
 def opponent(sid):
     if armor_belt_fixture():

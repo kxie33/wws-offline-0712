@@ -250,10 +250,7 @@ class SecondaryTests(unittest.TestCase):
         self.assertFalse(slot_visible(slot,180))
         self.assertFalse(slot_visible(slot,0))
 
-    def test_mixed_main_battery_encodes_the_actual_barrels_per_mount(self):
-        ship,bot,air = scene(4182718416)  # King George V: 4, 2, 4.
-        d = Duel(self.w,ship,bot,air)
-        packets = d.effects.shells(0.,d.player,d.bot.position,d.guns,0,[0,1,2],100)
+    def encoded_barrels(self,packets):
         row = self.w.aliases['SHOT']['fields']
         offset = sum(self.w.fixed_size(field['type']) for field in row[:7])
         size = self.w.fixed_size(dict(kind='SHOT'))
@@ -261,8 +258,55 @@ class SecondaryTests(unittest.TestCase):
         for packet in packets:
             payload = raw(packet)
             encoded.extend(ord(payload[1+i*size+offset]) for i in range(ord(payload[0])))
+        return encoded
+
+    def test_mixed_main_battery_encodes_the_actual_barrels_per_mount(self):
+        ship,bot,air = scene(4182718416)  # King George V: 4, 2, 4.
+        d = Duel(self.w,ship,bot,air)
+        packets = d.effects.shells(0.,d.player,d.bot.position,d.guns,0,[0,1,2],100)
+        encoded = self.encoded_barrels(packets)
         self.assertEqual(encoded,[i | (barrel<<5) for i,count in enumerate((4,2,4))
                                   for barrel in range(count)])
+
+    def test_fixed_hulls_keep_salvos_within_client_mounts_and_barrels(self):
+        from arena_main_slots import firing_mask
+        from arena_secondary import client_targets
+        from port_ships import SHIPS
+        ids = {v['index']:sid for sid,v in SHIPS.items()}
+        def fitted(code):
+            if code not in ids:
+                self.skipTest('Requires supplemental ship catalog')
+            sid = ids[code]
+            return native_ship(dict(ships=[(sid,_unfitted(True))],crews=(0,[],({},{}))),sid)
+
+        d = self.battle()
+        for code in ('PASB108','PASB109'):
+            guns = fitted(code)['secondaries']
+            self.assertEqual(len(guns),10)
+            self.assertEqual(client_targets(guns,[0]*10),[0]*8)
+            for i,gun in enumerate(guns):
+                active = [0]*10
+                active[i] = BOT
+                targets = client_targets(guns,active)
+                self.assertEqual(len(targets),8)
+                packets = d.effects.shells(0.,d.player,d.bot.position,gun,0,[0],100,secondary=i)
+                slot = targets.index(BOT)
+                self.assertEqual(self.encoded_barrels(packets),
+                                 [128 | slot | ((b%2)<<5) for b in range(gun['barrels'])])
+
+        for code,count,barrels in (('PISD109',8,2),('PBSC208',12,3),('PGSC020',9,2)):
+            ship = fitted(code)
+            gun = ship['guns']
+            mounts = range(gun['count'])
+            self.assertEqual(firing_mask(gun,mounts),7)
+            self.assertLessEqual(len(ship['systems']['guns']),3)
+            packets = d.effects.shells(0.,d.player,d.bot.position,gun,0,mounts,100)
+            encoded = self.encoded_barrels(packets)
+            self.assertEqual(len(encoded),count)
+            self.assertTrue(all((k&31)<3 and (k>>5)<barrels for k in encoded))
+        guns = fitted('PGSC020')['secondaries']
+        self.assertEqual(client_targets(guns,[BOT]*len(guns)),[BOT]*11+[0])
+        self.assertEqual(fitted('PRSC610')['secondaries'],[])
 
     def test_p_toggle_and_range_clear_targets_and_resume(self):
         d = self.battle()
