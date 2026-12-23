@@ -6,7 +6,7 @@ import sys
 import unittest
 
 from test_arena_duel import ArenaCodec, Duel, HAKURYU, MIDWAY, scene, cell, raw
-from arena_air import (AirWing, CATALOG, ATTACK_SHIP, ATTACK_GROUND, ATTACK_PLANE,
+from arena_air import (AirWing, CATALOG, FORMATION_ORIGIN, ATTACK_SHIP, ATTACK_GROUND, ATTACK_PLANE,
     POINT, ENEMY_SHIP, FRIEND_PLANE, ENEMY_PLANE, FOLLOW_PLANE, ESCORT_PLANE,
     MOVE_TO, LAND, LAUNCH, FLY, LANDING, LAUNCHING, READY, PREPARING, DISBANDED,
     ASSIGN_ORDER, CHANGE_GOAL, REMOVE_ORDER, CANCEL_ALL, EXIT_FIGHT)
@@ -293,6 +293,27 @@ class NativeOrders(unittest.TestCase):
                 # Torpedoes start under the same slots; their directions fan
                 # out to the widened aiming points carried by the live trails.
                 self.assertGreater(g['params']['disruptedSpread'][1],g['params']['spread'][1])
+
+    def test_close_manual_torpedo_entry_does_not_orbit(self):
+        # Place the entry gate just abeam, inside the turning circle. Exercise
+        # both a default bearing and a user-selected attack direction.
+        for angle, side in ((255, 1.), (0, -1.)):
+            self.start()
+            self.a.patrol_at = 999.
+            g = self.a.groups[2]
+            self.assertTrue(self.post(2, LAUNCH))
+            self.advance(18., lambda: g['state'] == FLY)
+            gate = shift(g['pos'], g['yaw'], 0., side * 12.)
+            yaw = g['yaw'] + math.pi * .5 if angle == 255 else math.pi
+            target = shift(gate, yaw, g['params']['entry'][1] + FORMATION_ORIGIN)
+            self.assertTrue(self.post(2, ATTACK_GROUND, POINT, 0, target[0], target[2], angle))
+            self.advance(12., lambda: g['lock'])
+            self.assertTrue(g['lock'], angle)
+            self.assertLess(distance(g['pos'], gate), .01)
+            self.assertLess(distance(g['lock'][1], target), .01)
+            packets = self.advance(5., lambda: not g['lock'])
+            self.assertEqual(sum(p['id'] == 133 for p in packets), 1)
+            self.assertEqual(g['route'][0]['id'], LAND)
 
     def test_torpedo_models_match_their_lanes_and_live_trails(self):
         self.a.patrol_at = 999.

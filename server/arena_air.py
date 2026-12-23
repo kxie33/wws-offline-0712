@@ -1577,17 +1577,19 @@ class AirWing(object):
         turn=max(-limit,min(limit,error))
         # Capture a moving approach gate as we fly through it, even if
         # its bearing swings past the nose between adjacent samples.
-        passing=(gap<=rate*dt and group['route'] and
-                 group['route'][0]['id'] in (ATTACK_GROUND,ATTACK_SHIP))
+        command=group['route'][0]['id'] if group['route'] else None
+        passing=gap<=rate*dt and command in (ATTACK_GROUND,ATTACK_SHIP)
         if returning(group):
             cruise=min(group['height'],height+max(0.,gap-rate)*.12)
             height=start[1]+max(-5.*dt,min(5.*dt,cruise-start[1]))
         if abs(error)<=limit:
             pos,arrived=_advance(group,target,speed*dt,height)
         else:
-            # A point inside the turn circle cannot be reached by circling it.
-            # Fly through until a tangent is available, then turn back in.
-            if gap<2.*speed/angular*abs(math.sin(error)):
+            # A fixed drop gate needs clearance for the entire turn. Using
+            # banked speed shrinks the circle, then acceleration widens it
+            # mid-turn and the squadron can orbit the gate indefinitely.
+            radius=(rate if command==ATTACK_GROUND else speed)/angular
+            if gap<2.*radius*abs(math.sin(error)):
                 turn=0.
             climb=max(-5.*dt,min(5.*dt,height-start[1]))
             pos=_ahead(start,yaw+turn*.5,speed*dt,start[1]+climb)
