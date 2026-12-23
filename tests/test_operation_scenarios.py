@@ -56,6 +56,72 @@ class Operations(unittest.TestCase):
         for _ in range(15):
             self.advance(2)
 
+    def test_whale_channel_waves_and_extraction(self):
+        import port_store
+        m=self.start('whale',8)
+        ships=self.s.values()
+        self.assertNotIn(1008,self.s)
+        self.assertEqual(len(ships),33)
+        self.assertEqual(list(m.support(self.a.duel.fleet,1.)),[])
+        m.deploy_wave(1.,ships)
+        m.tick(1.,ships)
+        self.assertIsNone(self.s[2001].smoke_ai)
+        for t in (21.,41.,61.):
+            self.assertEqual(m.tick(t,ships),[])
+        m.deploy_wave(181.,ships)
+        m.tick(181.,ships)
+        for key in (2005,2006):
+            ship=self.s[key]
+            self.assertFalse(ship.reserve)
+            self.a.duel._navigate(ship,None,[])
+            self.assertAlmostEqual(ship.driver.throttle,.5)
+            ship.driver.position=m.npc_goal(ship)
+            self.a.duel.clock+=10.
+            self.a.duel._navigate(ship,None,[])
+            self.assertEqual(ship.driver.throttle,0.)
+        for key in range(2001,2007):
+            self.s[key].hp=0
+        self.s[1001].driver.position=m.op.goal
+        m.tick(200.,ships)
+        self.assertTrue(m.returning)
+        def markers():
+            zones={z['name'] for z in m.native_state()['interactiveZones']}
+            self.assertNotIn('newport_repair',zones)
+            return {key for key in zones if key.startswith('whale_')}
+        self.assertEqual(markers(),{'whale_pass','whale_exit'})
+        self.assertEqual(m.exit.radius,100.)
+        self.assertEqual(m.exit.position,operations.WHALE_EXIT[::2])
+        m.deploy_wave(201.,ships)
+        self.assertTrue(self.s[2007].reserve)
+        m.deploy_wave(246.,ships)
+        for key in operations.NORTH_GUARDS:
+            ship=self.s[key]
+            self.assertTrue(ship.ship['anchored'])
+            self.assertFalse(ship.reserve)
+            self.assertGreater(ship.position[2],500.)
+        self.assertTrue(self.s[2013].reserve)
+        m.deploy_wave(286.,ships)
+        for key in operations.NE_SCREEN:
+            ship=self.s[key]
+            self.assertFalse(ship.reserve)
+            self.assertGreater(min(ship.position[::2]),300.)
+            self.assertFalse(ship.ship.get('anchored'))
+        self.s[1001].driver.position=operations.NORTH_PASS
+        m.tick(287.,ships)
+        self.assertEqual(markers(),{'whale_exit'})
+        for p in (m.op.start,(-330.,0.,470.)):
+            self.s[1001].driver.position=p
+            m.tick(288.,ships)
+            self.assertIsNone(m.outcome)
+        self.s[1001].driver.position=operations.WHALE_EXIT
+        m.tick(289.,ships)
+        self.assertEqual(m.outcome,'win')
+        self.a.battle_started=self.a.clock()-289.
+        self.a.settle(m.outcome)
+        state=port_store.read(self.a.db)
+        self.assertEqual(state['arenaTasks']['progress']['offline_ops'],1)
+        self.assertIn(261,[row.get('resourceId') for row in self.a.deltas])
+
     def test_high_refresh_whale_uses_three_samples_per_native_tick(self):
         import port_arena
         self.addCleanup(setattr,port_arena,'SIMULATION_HZ',port_arena.SIMULATION_HZ)

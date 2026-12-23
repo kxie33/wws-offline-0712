@@ -14,13 +14,25 @@ OBJECTIVES = (
     ('offline_sorties', u'离线任务 · 初次出航', 'isBattleCount', 3, 1, False, 1),
     ('offline_experience', u'离线挑战 · 积累经验', 'isXP', 1000, 3, False, 2),
     ('offline_personal', u'离线个人任务 · 远航', 'isBattleCount', 10, 1, True, 3),
+    ('offline_salvos', u'离线挑战 · 累计伤害', 'isDamage', 100000, 10, False, 1),
+    ('offline_hunt', u'离线挑战 · 击沉敌舰', 'isKillShips', 6, 8, False, 2),
+    ('offline_fire', u'离线挑战 · 引发火灾', 'isStartFire', 10, 6, False, 3),
+    ('offline_aa', u'离线挑战 · 击落飞机', 'isKillPlanes', 15, 6, False, 2),
+    ('offline_ops', u'离线挑战 · 行动胜场', 'isBattleResultCount', 3, 6, False, 1),
 )
+REWARDS = {
+    'offline_sorties': ('gold', 30), 'offline_experience': ('credits', 20000),
+    'offline_personal': ('freeXP', 1000), 'offline_salvos': ('freeXP', 250),
+    'offline_hunt': ('credits', 50000), 'offline_fire': ('credits', 30000),
+    'offline_aa': ('freeXP', 300), 'offline_ops': ('gold', 50),
+}
+CURRENCY = {'gold': u'金币', 'credits': u'银币', 'freeXP': u'全局经验'}
 LOCALES = ('zh_cn', 'zh_sg', 'zh_tw', 'zh', 'zh_CN', 'zh-cn', 'cn', 'en', 'ru',
            'be', 'uk', 'de', 'fr', 'es', 'cs', 'pl', 'tr', 'it', 'nl', 'es_mx',
            'pt_br', 'ja', 'th', 'ko')
 
 
-def initial(state, now=None):
+def window(now=None):
     # taskInfo.start/stop are Unix seconds; desc.stepped=0 is the visible root.
     # The server defines a monthly window in local China time, independent of
     # the PC locale. Tags, milestones and progress use separate collections.
@@ -29,13 +41,73 @@ def initial(state, now=None):
     year, month = shifted.tm_year, shifted.tm_mon
     start = calendar.timegm((year, month, 1, 0, 0, 0)) - 28800
     stop = start + calendar.monthrange(year, month)[1] * 86400
+    return start, stop
+
+
+def monthly(state, start):
+    saved = state.get('arenaTasks', {})
+    return saved if saved.get('start') == start else dict(start=start, progress={})
+
+
+def pay(state, result, key, prize, times, add):
+    currency, amount = prize
+    actual = add(state['wallet'], currency, amount * times)
+    result.setdefault('taskLoot', []).append([key, currency, actual, times])
+
+
+def receipt(result):
+    from collections import Counter
+    totals = Counter()
+    for _, key, amount, _ in result.get('taskLoot', []):
+        totals[key] += amount
+    names = dict(CURRENCY, boxes=u'资源箱', signals=u'信号旗', super=u'超级集装箱')
+    return u'　'.join(u'{} +{:,}'.format(names[key], totals[key])
+                     for key in sorted(totals) if totals[key])
+
+
+def advance(state, result, now, add):
+    from operations import MODES
+    from operation_tiers import split
+    mode = split(result.get('battleMode', 'coop'))[1]
+    operation_win = (result['outcome'] == 'win' and not result.get('estimated')
+                     and (mode == 'newport' or mode in MODES))
+    metrics = dict(isBattleCount=1, isXP=result['xp'], isDamage=result['damage'],
+                   isKillShips=result['kills'], isStartFire=result.get('fires', 0),
+                   isKillPlanes=result.get('planesDown', 0), isBattleResultCount=int(operation_win))
+    saved = monthly(state, window(now)[0])
+    progress = saved['progress']
+    paid = saved.setdefault('paid', {})
+    for tid, _, kind, goal, limit, _, _ in OBJECTIVES:
+        total = min(goal * limit, progress.get(tid, 0) + metrics[kind])
+        progress[tid] = total
+        # Old docks counted objectives but had no payout. Settle their existing
+        # milestones once on the next real result, never on a browser refresh.
+        count = total // goal
+        due = count - paid.get(tid, 0)
+        if due > 0:
+            pay(state, result, tid, REWARDS[tid], due, add)
+            paid[tid] = count
+    state['arenaTasks'] = saved
+
+
+def initial(state, now=None):
+    start, stop = window(now)
+    progress = monthly(state, start)['progress']
     tasks = {}
     for index, (tid, name, kind, count, limit, private, background) in enumerate(OBJECTIVES):
         # AS_SSEStep indexes the client's locale directly, including zh_sg.
-        titles = dict.fromkeys(LOCALES, name.encode('utf-8'))
+        # 1219756 has no local SSE claim gateway. Show the settled count and
+        # payment in the localized title without advertising claimable loot.
+        currency, amount = REWARDS[tid]
+        title = u'{} · {}/{} · 每档 {}{}'.format(name, progress.get(tid, 0),
+                                                count * limit, amount, CURRENCY[currency])
+        titles = dict.fromkeys(LOCALES, title.encode('utf-8'))
         desc = dict(id=tid, sortId=index, name=titles, private=private, limit=limit,
                     isDaily=False, isSingle=False, epicId=None, stepped=0, iconId=background)
-        tasks[tid] = dict(desc=desc, start=start, stop=stop, conditions=[(1, kind, dict(count=count))],
+        params = dict(count=count)
+        if kind == 'isBattleResultCount':
+            params['battleResult'] = 'win'
+        tasks[tid] = dict(desc=desc, start=start, stop=stop, conditions=[(1, kind, params)],
                           rewards=[])
     actions = dict(events={}, tasks=tasks, bonusTags={}, epics={}, tags={}, chains={}, isFull=True)
     # SSEProgressData(vehicles, tasks, epicTasks, epics, bonusTags)

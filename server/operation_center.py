@@ -15,7 +15,7 @@ from operation_tiers import BRACKETS,BY_KEY,DEFAULT,SHARED,choice
 
 MISSIONS = (
     ('newport','防守纽波特海军基地','基地防御',20,'在外围拦截三波敌舰，守住基地。防线未破时，接应罗密欧。靠近维修船可每秒恢复 0.5% 耐久。'),
-    ('whale','杀人鲸','港口突袭',25,'突入港湾，歼灭两批守军。清港后向西北撤离，无需追击增援。'),
+    ('whale','杀人鲸','港口突袭',25,'清除港内六艘守军，从大岛东侧沿水道北上，迎击东北增援后转向西。进入西北撤离圈即可获胜。本次行动没有维修船。'),
     ('raptor','营救猛禽','航路护送',25,'掩护维修船靠近受损航母猛禽号，在 3 公里内累计维修 90 秒，再护送航母向东撤离。维修船沉没后，友舰可接替抢修。'),
     ('annihilation','远海歼灭','海上截击',30,'掩护维修船，歼灭九波敌舰。双方 AI 各有战术偏好，可带两名军团成员出战。'),
     ('frontier','终极前沿','机场防御',25,'挡住四波来袭舰队，优先拦截进入南方机场防区的敌舰。守到超时或全歼敌军。'),
@@ -118,7 +118,7 @@ small{font-size:15px;letter-spacing:2px}.link{border-top:1px solid #366071;paddi
 footer{background:#0b293a;padding:16px;border-left:3px solid #65d8ce}
 @media(max-width:950px){.options{flex-wrap:wrap}.option{width:49%%;margin-bottom:10px}img{height:15vh}}
 @media(max-height:780px){main{padding:3vh 0}section{padding:13px}.options{margin:2vh 0}h2{font-size:29px}}
-</style><main><header><h1>行动中心</h1><a href="/asymmetric">返回战斗模式　›</a></header>
+</style><main><header><h1>行动中心</h1><a href="/tasks">挑战与战役　›</a><a href="/asymmetric">返回战斗模式　›</a></header>
 <p>选择作战等级。区间决定双方 AI 主力舰艇的等级，剧情目标与支援舰除外。你的舰船可以跨级参战。</p>
 <div class="options">%s</div><footer><div><small>出战舰船　</small>%s</div>
 <div><small>已保存　</small>%s</div></footer></main></html>"""

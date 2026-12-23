@@ -134,6 +134,7 @@ class Session(unittest.TestCase):
             before=port_store.read(self.db)
             self.dock(early=True)
             report=a.report
+            self.assertTrue(report['estimated'])
             self.assertEqual((report['outcome'],report['damage'],report['kills']),(outcome,12000,1))
             a.settle('left')
             state=port_store.read(self.db)
@@ -141,7 +142,8 @@ class Session(unittest.TestCase):
             self.assertEqual(state['arenaHistory'][0]['id'],report['id'])
             for key in ('credits','freeXP'):
                 self.assertGreater(report[key],0)
-                self.assertEqual(state['wallet'][key]-before['wallet'][key],report[key])
+                extra=sum(n for _,currency,n,_ in report.get('taskLoot',[]) if currency==key)
+                self.assertEqual(state['wallet'][key]-before['wallet'][key],report[key]+extra)
 
     def test_surviving_ally_can_be_watched_only_after_player_sinks(self):
         os.environ['WWS0712_QA_FLEET']='1'
@@ -248,6 +250,8 @@ class Session(unittest.TestCase):
     def test_eight_squadrons_to_native_results_and_second_battle(self):
         d = self.play()
         d.effects.dispersion_rng.seed(1234)
+        # Aircraft dispersion has its own generator. Keep the two-hit sortie reproducible.
+        d.air.bomb_rng.seed(5)
         a = self.arena
         escort = order(0,ESCORT_PLANE,FRIEND_PLANE,a.air.groups[3]['plane_id'])
         for index in (3,0,4,5,6,7):
@@ -288,11 +292,13 @@ class Session(unittest.TestCase):
         self.assertEqual(native['damage_bomb']+native['damage_tbomb']+native['damage_fire']+native['damage_flood'],report['damage'])
         self.assertEqual(native['shots_tbomb'],d.shots['airTorpedo'])
         self.assertEqual(native['shots_bomb'],d.shots['bomb'])
-        self.assertEqual(native['received_damage_main_he']+native['received_damage_fire'],report['received'])
+        self.assertEqual(sum(native['received_damage_'+channel] for channel in ('main_he','main_ap','fire')),
+                         report['received'])
         state = port_store.read(self.db)
         self.assertEqual(state['arenaHistory'],[report])
         for key in ('credits','freeXP'):
-            self.assertEqual(state['wallet'][key]-self.start['wallet'][key],report[key])
+            extra=sum(n for _,currency,n,_ in report.get('taskLoot',[]) if currency==key)
+            self.assertEqual(state['wallet'][key]-self.start['wallet'][key],report[key]+extra)
         self.assertEqual(dict(state['ships'])[HAKURYU][1],report['xp'])
         other = self.play(MIDWAY,queue=2)
         self.assertEqual(len(other.air.groups),6)
@@ -591,6 +597,7 @@ class Session(unittest.TestCase):
 
     def test_bombing_animation_precedes_release_and_delayed_impacts(self):
         d = self.play()
+        d.air.bomb_rng.seed(15)
         d.air.patrol_at = 999.
         key = d.air.groups[6]['plane_id']
         self.assertTrue(self.send(ASSIGN_ORDER,order(6,ATTACK_SHIP)))
@@ -613,7 +620,7 @@ class Session(unittest.TestCase):
         index,x,y,z,vx,vy,vz = struct.unpack('<B6f',drop)
         self.assertEqual((index,y,vy),(6,0.,0.))
         self.assertTrue(0.<abs(vx)+abs(vz)<5.)
-        # The moving target clears all four fixed pattern points. Timing
+        # The moving target clears all four seeded drop points. Timing
         # of a damaging drop is checked separately on a stationary hull.
         self.assertEqual(d.stats['bombHits'],0)
         self.assertEqual(d.stats['airDamage']+d.stats['fireDamage'],d.damage)
@@ -625,6 +632,7 @@ class Session(unittest.TestCase):
 
     def test_manual_dive_hits_only_on_target_and_can_be_reloaded(self):
         d = self.play()
+        d.air.bomb_rng.seed(5)
         # A stationary contact lets this test isolate the manually selected point.
         d._steer_bot = lambda:None
         d.air.patrol_at = 999.
@@ -632,8 +640,7 @@ class Session(unittest.TestCase):
         x,y,z = d.bot.position
         self.send(ASSIGN_ORDER,order(7,ATTACK_GROUND,POINT,0,x,z,0))
         self.advance(30.,lambda:d.shots['bomb'] and not any(e['kind']==BOMB for e in d.effects.pending))
-        # The displayed four points have lateral offsets .632, .807, .124
-        # and 1.018 from a hull with a maximum half-width of .767.
+        # Two of the four seeded drop points intersect the stationary deck.
         self.assertEqual((d.stats['bombHits'],d.shots['bomb']),(2,4))
         self.assertEqual(d.stats['airDamage'],3036)
         impact = [(t,ord(buf)) for t,m,buf in self.log if m==79 and ord(buf)!=6]

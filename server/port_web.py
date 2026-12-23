@@ -275,9 +275,10 @@ def asymmetric_page(server,params):
     </style><h1>战斗模式</h1><em>当前选择　%s</em>
     <form method="post" action="/asymmetric"><input type="hidden" name="form" value="%s">%s</form>
     <p>%s</p><a href="/division" style="width:auto;padding:12px 28px">军团与 AI 编队　›</a>
+    <a href="/tasks" style="width:auto;padding:12px 28px">挑战与战役　›</a>
     <a href="/arp-equipment" style="width:auto;padding:12px 28px">ARP 装备参数　›</a>
     <p>极限挑战　·　3 艘 X 级友舰　·　敌方至多 4 艘驱逐舰，0–2 艘航母<br>
-    行动　·　可跨级参战。占领补给圈可提升航速、缩短装填时间，靠近维修船每秒恢复 0.5%% 耐久。<br>
+    行动　·　可跨级参战。占领补给圈可提升航速、缩短装填时间。部分行动提供维修船，靠近可每秒恢复 0.5%% 耐久。<br>
     港口仍显示随机战。按 F8 可随时更改，选择普通随机战即可恢复。</p>
     """%(MODES[current],server.new_form('asymmetric'),''.join(cards),msg)).encode('utf8')
 
@@ -385,7 +386,7 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
                 return
         path=resource.strip('/')
         if path.startswith('roster/'):path='roster'
-        if path not in ('asymmetric','newport','division') and path not in PAGES:return self.send_error(404)
+        if path not in ('asymmetric','newport','division','tasks') and path not in PAGES:return self.send_error(404)
         params=None
         if write:
             if path not in ('asymmetric','newport') and path not in FORM_PAGES:return self.send_error(405)
@@ -406,6 +407,10 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
             msg=self.submit(db,path,params) if write else ''
             state=port_store.read(db)
         finally:db.close()
+        if path=='tasks':
+            import task_board
+            tab=parse_qs(target.query).get('chapter',['monthly'])[0]
+            return self.reply(task_board.render(state,tab),'text/html; charset=utf-8')
         nonce=self.server.new_form(path) if path in FORM_PAGES else ''
         if path=='division':
             import port_division

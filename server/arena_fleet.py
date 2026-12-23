@@ -940,6 +940,10 @@ class FleetDuel(Duel):
         return out
 
     def _navigate(self,state,target,known):
+        if getattr(state,'harbor_arrived',False):
+            # An intended stop must not trigger the stuck-ship recovery timer.
+            state.driver.throttle = state.driver.steer = 0.
+            return
         if state.ship.get('anchored'):
             # Keep turrets and AA operational without letting a carrier's air
             # controller, collision avoidance or the stuck watchdog move it.
@@ -961,6 +965,17 @@ class FleetDuel(Duel):
             return
         objectives = getattr(self,'objectives',None)
         station = objectives.npc_goal(state) if objectives else None
+        if getattr(objectives,'whale',False) and state.identity in (2005,2006):
+            # A short straight sortie ends with a stop, not a turn back into
+            # the dock. Keep the normal gun, torpedo and collision controllers.
+            if distance(state.position,station)<22.:
+                state.harbor_arrived = True
+            if getattr(state,'harbor_arrived',False):
+                state.driver.throttle = state.driver.steer = 0.
+            else:
+                self._npc_steer(state,station,.5,False)
+                nav.steer(self.clock,state,self.fleet.living(state.team),known)
+            return
         if hasattr(objectives,'supply'):
             station=objectives.supply.guide(state,self.clock) or station
         if getattr(objectives,'scripted',False):

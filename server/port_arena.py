@@ -7,6 +7,7 @@ from arena_fitting import apply_fitting, compact, concealment, sensor_consumable
 from native_bootstrap import DEFAULT_PLAYER_NAME,ROOT,account_calls,account_stats,player_name_bytes,stream
 from port_changes import call,blob
 import port_ships,port_store,port_items,port_changes,port_campaigns,arena_results,port_modifiers
+import port_tasks
 from arena_air import AirWing, CATALOG as AIR_DECKS
 from arena_armor import HullArmor
 from arena_duel import Duel
@@ -679,7 +680,7 @@ class Arena(object):
                     if action=='annihilation':
                         from port_division import muster
                         division=muster(state,self.extras)
-                    sizes=(9,newport.ENEMIES)
+                    sizes=(getattr(newport,'ALLIES',9),newport.ENEMIES)
                 elif challenge:
                     self.bot,self.extras,self.spawns=challenge_fleet()
                     sizes=(4,20)
@@ -804,10 +805,11 @@ class Arena(object):
             return
         ours,theirs=self.objectives.scores
         outcome=self.duel.outcome or self.objectives.outcome
+        estimated=not outcome
         if not outcome:
             outcome='win' if ours>theirs else 'loss' if ours<theirs else 'draw'
         print('arena end',self.identifier,'return_to_port',ours,theirs)
-        self.settle(outcome)
+        self.settle(outcome,estimated=estimated)
         # The interrupted client has no onBattleEnd window. Deliver the same
         # account deltas and a notice without sending a late results screen.
         self.results_prepared=True
@@ -851,10 +853,10 @@ class Arena(object):
             self.load_cancel_deadline=self.clock()+LOAD_CANCEL_GRACE
             return {}
         return self.enter('returning',wire=[select(),self.w.method('Avatar','onBattleInterrupted',[])])
-    def settle(self,outcome):
+    def settle(self,outcome,estimated=False):
         if self.report is not None:return
         battle_mode=getattr(self,'battle_mode','coop' if self.queue==COOP_QUEUE else 'random')
-        result=dict(battleMode=battle_mode,id=self.identifier,sid=self.ship['sid'],outcome=outcome,damage=self.duel.damage,
+        result=dict(battleMode=battle_mode,id=self.identifier,sid=self.ship['sid'],outcome=outcome,estimated=estimated,damage=self.duel.damage,
             kills=getattr(self.duel,'kills',int(self.duel.enemy_hp==0)),seconds=min(DURATION,max(0,int(self.clock()-self.battle_started))),
             **self.duel.stats)
         with self.db:
@@ -876,6 +878,15 @@ class Arena(object):
                 delta.append(account_stats(state))
             if self.campaign_before!=self.campaign_after:
                 delta.append(stream('onGetCampaigns',port_campaigns.initial(state)))
+            if before.get('arenaTasks')!=state.get('arenaTasks'):
+                delta.append(stream('receiveSSEState',port_tasks.initial(state)))
+            if report.get('taskLoot') or report.get('boxRenewed'):
+                notes=[]
+                if report.get('taskLoot'):
+                    notes.append(u'任务奖励　'+port_tasks.receipt(report))
+                if report.get('boxRenewed'):
+                    notes.append(u'集装箱已刷新，本场经验已计入新一轮。')
+                delta.append(port_changes.notice(u'　'.join(notes)))
             if not report['duplicate']:port_store.save(self.db,state)
         self.report=report
         self.deltas=delta

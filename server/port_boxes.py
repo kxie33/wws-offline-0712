@@ -24,7 +24,7 @@ RESOURCE_KEYS = {CREDITS:'credits', FREE_XP:'freeXP'}
 
 
 def refresh(state, now=None):
-    """Keep stored boxes. Shorten the old midnight timer without losing progress."""
+    """Maintain the client's countdown without expiring partially earned claims."""
     boxes = state['lootboxes']
     now = int(time.time() if now is None else now)
     due = boxes['dropAt']
@@ -32,7 +32,19 @@ def refresh(state, now=None):
         boxes['dropAt'] = now + INTERVAL
     elif now >= due:
         next_drop = due + ((now - due) // INTERVAL + 1) * INTERVAL
-        boxes.update(boughtToday=0, lootExp=0, dropAt=next_drop)
+        boxes['dropAt'] = next_drop
+
+
+def earn(state, xp, now):
+    """Only a settled battle starts the next set. Stored boxes are independent."""
+    refresh(state, now)
+    boxes = state['lootboxes']
+    renewed = boxes['boughtToday'] == len(PRICES)
+    if renewed:
+        boxes.update(boughtToday=0, lootExp=0, dropAt=now + INTERVAL)
+    cap = sum(PRICES[boxes['boughtToday']:])
+    boxes['lootExp'] = min(cap, boxes['lootExp'] + xp)
+    return renewed
 
 
 def roll(kind, rng=random):

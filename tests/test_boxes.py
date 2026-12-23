@@ -97,7 +97,7 @@ class TestBoxes(unittest.TestCase):
                         self.assertIn(port_items.ITEMS[key]['kind'],('Flags','Ability'))
             self.assertGreater(len(samples),5)
 
-    def test_three_hour_refresh_preserves_stored_boxes_and_migrates_old_timer(self):
+    def test_native_timer_never_erases_claims_or_partial_xp(self):
         self.claim(2)
         b = self.s['lootboxes']
         b['dropAt']=90000
@@ -106,9 +106,10 @@ class TestBoxes(unittest.TestCase):
         boxes.refresh(self.s,11799)
         self.assertEqual((b['boughtToday'],b['lootExp']),(1,35000))
         boxes.refresh(self.s,11800)
-        self.assertEqual((b['boughtToday'],b['lootExp'],b['dropAt']),(0,0,22600))
+        self.assertEqual((b['boughtToday'],b['lootExp'],b['dropAt']),(1,35000,22600))
         boxes.refresh(self.s,55001)
         self.assertEqual(b['dropAt'],65800)
+        self.assertEqual((b['boughtToday'],b['lootExp']),(1,35000))
         self.assertEqual(self.open_box(2)[0],2)
 
     def test_three_claims_and_restart(self):

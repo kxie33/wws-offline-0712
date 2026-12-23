@@ -44,9 +44,13 @@ class ArenaResultsTests(unittest.TestCase):
             self.assertEqual(result['crewXP'], earned)
             xp += earned
             self.assertEqual(dict(self.state['ships'])[self.sid][1], xp)
-            self.assertEqual(self.state['wallet']['credits'], before['wallet']['credits'] + result['credits'])
+            bonus = (20000, 0, 70000)[i]
+            self.assertEqual(sum(n for _, currency, n, _ in result.get('taskLoot', [])
+                                 if currency == 'credits'), bonus)
+            self.assertEqual(self.state['wallet']['credits'], before['wallet']['credits'] + result['credits'] + bonus)
+            self.assertEqual(self.state['wallet']['gold'] - before['wallet']['gold'], (0, 0, 30)[i])
             delta = port_changes.changes(before, self.state)
-            self.assertEqual(delta['moneyCR'], result['credits'])
+            self.assertEqual(delta['moneyCR'], result['credits'] + bonus)
             self.assertEqual(delta['moneyXP'], result['freeXP'])
             self.assertEqual(delta['changedShips'], {self.sid: {'exp': xp}})
             self.assertEqual(delta['lootboxes']['lootExp'], xp)
@@ -127,7 +131,9 @@ class ArenaResultsTests(unittest.TestCase):
         self.assertEqual(self.state['lootboxes']['lootExp'], sum(port_boxes.PRICES[1:]))
         self.assertEqual(self.state['lootboxes']['inStorage'], 1)
         self.assertEqual(self.state['arenaTasks']['progress'],
-                         dict(offline_sorties=3, offline_experience=3000, offline_personal=10))
+                         dict(offline_sorties=3, offline_experience=3000, offline_personal=10,
+                              offline_salvos=1000000, offline_hunt=28, offline_ops=0,
+                              offline_aa=0, offline_fire=0))
 
     def test_campaign_tier_single_battle_reselect_and_once_only_loot(self):
         kills, xp = 4286988208, 4285939632

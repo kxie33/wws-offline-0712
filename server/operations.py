@@ -27,6 +27,12 @@ class Operation(object):
     def roster(self,tier,draw=None):
         attackers = [code for wave in self.waves for code in wave]
         bot,extras,_ = n.roster(tier,attackers,draw)
+        if self is WHALE:
+            extras = [e for e in extras if e['id']!=n.REPAIR]
+            for avatar,e in enumerate(extras,4):
+                e['avatar']=avatar
+                if e['id'] in NORTH_GUARDS:
+                    e['ship']['anchored']=True
         for e in extras:
             if e['id']==n.ROMEO:
                 e['name']=':Vanguard:'
@@ -56,12 +62,21 @@ class Operation(object):
             for i,row in enumerate([None]+[e for e in extras if e['team']==team]):
                 if team:
                     center=self.fronts[self.times.index(self.schedule[i])]
+                    if self is WHALE and 2001+i in HARBOR_RUNS:
+                        center=HARBOR_RUNS[2001+i][0]
                 else:
                     center=self.start
                     if self is RAPTOR and row and row['id']==n.ROMEO:
                         center=STRANDED
                 p=spawn(center)
                 aim=self.goal if not team or self is FRONTIER else self.start
+                if self is WHALE and team:
+                    if 2001+i in HARBOR_RUNS:
+                        aim=HARBOR_RUNS[2001+i][1]
+                    elif 2001+i in NORTH_GUARDS:
+                        aim=NORTH_PASS
+                    elif 2001+i in NE_SCREEN:
+                        aim=(353.,0.,172.)
                 yaw=math.atan2(aim[0]-p[0],aim[2]-p[2])
                 if row is None:
                     starts.append(p)
@@ -70,16 +85,25 @@ class Operation(object):
                     row.update(position=p,yaw=yaw)
         return tuple(starts),tuple(angles)
 
-# Fixed offline roster. The first two groups defend the harbor. Only those
-# six count toward extraction. Reinforcement intervals follow Killer Whale.
+# The island north of the docks stretches to z=490. Approach the pass
+# from the east before turning west. Only the six harbor ships are required.
+WHALE_EXIT=(-455.,0.,450.)
+NORTH_PASS=(245.,0.,535.)
+NORTH_GUARDS=(2011,2012)
+NE_SCREEN=(2013,2014)
+HARBOR_RUNS={
+    2005:((338.,0.,-147.),(115.,0.,-127.)),
+    2006:((250.,0.,-90.),(114.,0.,-20.)),
+}
 WHALE=Operation('s01_NavalBase',(-350.,0.,350.),(200.,0.,0.),
-                [(150.,0.,100.),(300.,0.,-100.),(-450.,0.,80.),(170.,0.,470.),
+                [(150.,0.,100.),(300.,0.,-100.),(-450.,0.,80.),(102.,0.,550.),(382.,0.,375.),
                  (-440.,0.,210.),(60.,0.,450.),(-480.,0.,-80.),(340.,0.,400.)],
                 [('GD104','GC104','GB105'),('GC105','GB106','GB107'),
-                 ('JB006','GD105','GC104','JD106'),('GC106','GB104'),
+                 ('JB006','GD105','GC104','JD106'),('GC106','GB104'),('GC107','GD107'),
                  ('JB006','JC007'),('GB105','GC105','GD105'),
                  ('GB107','GC107','GD107'),('GB108','GC108','GD108')],
-                [0,180,780,945,1020,1110,1275,1395])
+                [0,180,780,945,1000,1080,1170,1275,1395])
+WHALE.ALLIES=8
 STRANDED=(-65.,0.,-85.)
 RAPTOR=Operation('s03_Labyrinth',(-320.,0.,-85.),(415.,0.,-85.),
                  [(0.,0.,-350.),(300.,0.,350.),(500.,0.,-350.)],
@@ -153,13 +177,13 @@ class Mission(n.Newport):
         if self.whale:
             # Control point coordinates are immutable on the client. Register both at match start.
             from arena_objectives import CaptureZone
-            self.exit = CaptureZone(1,(op.start[0],op.start[2]),150.,0,5,90.,6.,0)
+            self.exit = CaptureZone(1,WHALE_EXIT[::2],100.,0,5,90.,6.,0)
             self.exit.enabled = False
             self.zones.append(self.exit)
-            self.next_hint = 0.
+            self.passed_north = False
+            self.westbound = set()
             self.entered = False
             self.stage_times = list(op.times)
-            self.warned_waves = set()
             self.retimed = False
             self.convoy = op.start
 
@@ -169,6 +193,10 @@ class Mission(n.Newport):
             from arena_objectives import _native_ring, ACTIVE_RING, RESOURCE_ZONE
             state['interactiveZones'].append(_native_ring('whale_exit',self.exit.position,
                                                 self.exit.radius,ACTIVE_RING,RESOURCE_ZONE))
+            if not self.passed_north:
+                from arena_objectives import NEUTRAL_RING
+                state['interactiveZones'].append(_native_ring('whale_pass',NORTH_PASS[::2],
+                                                    80.,NEUTRAL_RING,RESOURCE_ZONE))
         return state
 
     def whale_phase(self,elapsed,ships):
@@ -180,10 +208,15 @@ class Mission(n.Newport):
                 s.team and s.identity<first and s.hp>0 for s in ships):
             self.stage_times[1] = min(self.stage_times[1],max(90.,elapsed))
         if self.returning and not self.retimed:
-            # Preserve the spacing of all later waves after an early clear.
+            # Trigger the interceptors while fast ships are still leaving the
+            # docks. Never postpone or withdraw an already deployed wave.
             self.retimed = True
-            advance = max(0.,self.stage_times[2]-max(300.,elapsed+45.))
-            self.stage_times[2:] = [t-advance for t in self.stage_times[2:]]
+            for i,delay in enumerate((12.,45.,85.,220.,370.,530.,670.),2):
+                self.stage_times[i]=min(self.stage_times[i],elapsed+delay)
+        if self.returning and player.position[2]>=165. and player.position[0]>140.:
+            # A fast ship can reach the eastern channel ahead of schedule.
+            for i,delay in enumerate((0.,6.,14.),2):
+                self.stage_times[i]=min(self.stage_times[i],elapsed+delay)
 
     def deploy_wave(self,elapsed,ships):
         if self.raptor and not self.initialized:
@@ -196,6 +229,8 @@ class Mission(n.Newport):
             self.whale_phase(elapsed,ships)
         for s in ships:
             if s.team:
+                if self.whale and s.identity<2007 and s.ship['species']=='Destroyer':
+                    s.smoke_ai=None
                 at=self.op.schedule[s.identity-2001]
                 s.reserve=elapsed<(self.stage_times[self.op.times.index(at)] if self.whale else at)
 
@@ -203,10 +238,18 @@ class Mission(n.Newport):
         if self.whale:
             if not state.team:
                 if self.returning:
-                    return self.op.start
-                if state.identity==n.REPAIR:
-                    return self.convoy
+                    if state.position[0]<0. or gap(state.position,NORTH_PASS)<80.:
+                        self.westbound.add(state.identity)
+                    if self.passed_north or state.identity in self.westbound:
+                        return WHALE_EXIT
+                    return NORTH_PASS
                 return self.op.goal
+            if state.identity in HARBOR_RUNS:
+                return HARBOR_RUNS[state.identity][1]
+            if state.identity in NORTH_GUARDS:
+                return state.position
+            if state.identity in NE_SCREEN:
+                return self.convoy
             if state.identity>=2001+sum(map(len,self.op.waves[:2])):
                 return tuple((a+b)*.5 for a,b in zip(self.convoy,self.op.start))
             # Hold the harbor; spread the two groups across its entrances.
@@ -218,6 +261,8 @@ class Mission(n.Newport):
         return self.op.start if self.returning and not state.team else self.op.goal
 
     def support(self,fleet,dt):
+        if self.whale:
+            return
         if self.raptor and self.heal_due:
             carrier=fleet.ships[n.ROMEO]
             if carrier.hp>0:
@@ -272,9 +317,10 @@ class Mission(n.Newport):
         alive=[s for s in roster.values() if s.hp>0]
         allies=[s for s in alive if not s.team and s.identity!=n.REPAIR]
         enemies=[s for s in alive if s.team]
-        self.escort=roster[n.REPAIR].position
-        self.lost=roster[n.REPAIR].hp<=0
-        self.repair_center=self.escort[0],self.escort[2]
+        if not self.whale:
+            self.escort=roster[n.REPAIR].position
+            self.lost=roster[n.REPAIR].hp<=0
+            self.repair_center=self.escort[0],self.escort[2]
         zone=self.zones[0]
         op=self.op
         wave=sum(self.clock>=t for t in (self.stage_times if self.whale else op.times))-1
@@ -288,12 +334,10 @@ class Mission(n.Newport):
             if not self.whale or not wave:
                 events.append(dict(kind='newport',voice=voice,
                                    text=first[op] if not wave else 'Enemy wave %d inbound'%(wave+1)))
-        if self.whale:
-            for i,at in enumerate(self.stage_times[2:],2):
-                if i not in self.warned_waves and at-30.<=self.clock<at:
-                    self.warned_waves.add(i)
-                    events.append(dict(kind='newport',voice='whale_wave',
-                                       fallback='Reinforcements in %ds'%int(at-self.clock)))
+            elif wave>=2:
+                direction=('west','north','northeast','west','north','west','northeast')[wave-2]
+                events.append(dict(kind='newport',voice='whale_wave',
+                                   fallback='Reinforcements from the '+direction+'.'))
         win=lose=False
         if op is WHALE:
             lose=roster[1001].hp<=0
@@ -307,20 +351,13 @@ class Mission(n.Newport):
                 self.returning=True
                 zone.enabled=False
                 self.exit.enabled=True
-                self.next_hint=self.clock+15.
-                events.append(dict(kind='newport',voice='whale_exit',text='Harbor clear! Return NW to the friendly circle or beyond.'))
-            dx,dz=op.start[0]-player[0],op.start[2]-player[2]
-            # The entire northwest corner beyond the extraction circle counts too.
-            win=self.returning and not lose and math.hypot(min(0.,dx),max(0.,dz))<=self.exit.radius
-            if not win and self.clock>=self.next_hint:
-                self.next_hint=self.clock+20.
-                if self.returning:
-                    text='Exit %s%s: %.1f km to NW sector' % (
-                        'N' if dz>0 else '', 'W' if dx<0 else '',
-                        max(0.,math.hypot(min(0.,dx),max(0.,dz))-self.exit.radius)*.03)
-                else:
-                    text='Harbor defenders left: %d. Interceptors optional.'%defenders
-                events.append(dict(kind='newport',text=text))
+                events.append(dict(kind='newport',voice='whale_exit',
+                                   text='Harbor clear! Take the north channel, then head west to the extraction circle.'))
+            win=self.returning and not lose and gap(player,WHALE_EXIT)<=self.exit.radius
+            if self.returning and not win and not self.passed_north and (
+                    gap(player,NORTH_PASS)<=80. or player[0]<0. and player[2]>300.):
+                self.passed_north=True
+                events.append(dict(kind='newport',text='Head west to the extraction circle.'))
         elif op is RAPTOR:
             self.rescue(roster,self.clock-before,events)
             allies=[s for s in allies if s.identity!=n.ROMEO]

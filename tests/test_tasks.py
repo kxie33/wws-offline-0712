@@ -17,6 +17,7 @@ class TestTasks(unittest.TestCase):
     def test_sse_collections(self):
         actions, progress = port_tasks.initial({})
         self.assertTrue(actions['isFull'])
+        self.assertEqual(len(actions['tasks']), 8)
         self.assertEqual(progress, ({}, {}, {}, {}, {}))
         collections = set()
         for task_id, row in actions['tasks'].items():
@@ -30,7 +31,8 @@ class TestTasks(unittest.TestCase):
             self.assertEqual(row['rewards'], [])
             for condition_id, kind, attributes in row['conditions']:
                 self.assertEqual(condition_id, 1)
-                self.assertIn(kind, ('isBattleCount', 'isXP'))
+                self.assertIn(kind, ('isBattleCount', 'isXP', 'isDamage', 'isStartFire',
+                                     'isKillShips', 'isKillPlanes', 'isBattleResultCount'))
                 self.assertGreater(attributes['count'], 0)
             if desc['private']:
                 collections.add('private')
@@ -59,7 +61,7 @@ class TestTasks(unittest.TestCase):
         size, crc = pickle.loads(binascii.unhexlify(stream['description']))
         self.assertEqual((len(raw), zlib.crc32(raw) & 0xffffffff), (size, crc & 0xffffffff))
         actions, progress = pickle.loads(zlib.decompress(raw))
-        self.assertEqual(len(actions['tasks']), 3)
+        self.assertEqual(len(actions['tasks']), 8)
         self.assertFalse(any(progress))
         self.assertIsNone(port_tasks.handle(state, 1, 6, [999]))
         self.assertIsNone(port_tasks.handle(state, 18, 5, []))

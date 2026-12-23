@@ -3,6 +3,7 @@
 import time
 
 import arena_campaign
+import epoch_campaign
 from campaign_rules import RULES as TASKS
 import port_boxes
 import port_campaigns
@@ -30,7 +31,7 @@ def _add(target, key, amount):
     return actual
 
 
-def _campaigns(state, result, ship, duel=None):
+def _campaigns(state, result, ship, duel=None, stats=None):
     saved = state.get('campaigns', {})
     active = saved.get('activeTasks', [])
     if not active:
@@ -38,7 +39,8 @@ def _campaigns(state, result, ship, duel=None):
     snapshot = port_campaigns.initial(state)[4]
     # A campaign reward must not itself count as battle income.
     income = result.copy()
-    stats = arena_campaign.statistics(duel) if getattr(duel,'fleet',None) else {}
+    if stats is None:
+        stats = arena_campaign.statistics(duel) if getattr(duel,'fleet',None) else {}
     for tid in list(active):
         if tid not in TASKS or snapshot[tid][0] != port_campaigns.ACTIVATED:
             continue
@@ -66,28 +68,6 @@ def _campaigns(state, result, ship, duel=None):
             looted.append(tid)
             for prize in prizes:
                 arena_campaign.grant(state,result,prize,_add)
-
-
-def _monthly(state, now):
-    tasks = port_tasks.initial(state, now)[0]['tasks']
-    start = next(iter(tasks.values()))['start']
-    current = state.get('arenaTasks', {})
-    if current.get('start') != start:
-        current = dict(start=start, progress={})
-    return current
-
-
-def _advance(state, result, now):
-    monthly = _monthly(state, now)
-    progress = monthly['progress']
-    metrics = {'isBattleCount': 1, 'isXP': result['xp']}
-    for tid, _, kind, goal, limit, _, _ in port_tasks.OBJECTIVES:
-        progress[tid] = min(goal * limit, progress.get(tid, 0) + metrics[kind])
-    state['arenaTasks'] = monthly
-    boxes = state['lootboxes']
-    port_boxes.refresh(state,now)
-    cap = sum(port_boxes.PRICES[boxes['boughtToday']:])
-    boxes['lootExp'] = min(cap, boxes['lootExp'] + result['xp'])
 
 
 def _commander(state, result, xp):
@@ -146,8 +126,15 @@ def _score(state, result, index, row, duel=None):
         state['accountPoints']=min(ACCOUNT_THRESHOLDS[-1],state['accountPoints']+1)
     state['ships'][index] = (sid, (row[0], row[1] + result['xp']) + row[2:])
     _commander(state, result, crew)
-    _advance(state, result, int(time.time()))
-    _campaigns(state, result, ship, duel)
+    now = int(time.time())
+    if port_boxes.earn(state, result['xp'], now):
+        result['boxRenewed'] = True
+    # Keep side prizes separate from battle earnings and the daily box counter.
+    # Only native campaign rewards may modify the report's income fields.
+    stats = arena_campaign.statistics(duel) if getattr(duel,'fleet',None) else {}
+    port_tasks.advance(state, result, now, _add)
+    epoch_campaign.advance(state, result, ship, stats, points, _add)
+    _campaigns(state, result, ship, duel, stats)
 
 
 def settle(state, result, duel=None):
@@ -174,6 +161,8 @@ def settle(state, result, duel=None):
                    duplicate=bool(history and result['id'] <= history[0]['id']))
     if 'battleMode' in result:
         summary['battleMode'] = result['battleMode']
+    if result.get('estimated'):
+        summary['estimated'] = True
     for field, _ in DETAILS:
         if field in result:
             value = result[field]
@@ -197,11 +186,11 @@ def settle(state, result, duel=None):
 def render(state):
     """Return a Unicode fragment for the fleet panel, with newest games first."""
     from port_web import title
-    progress = _monthly(state, int(time.time()))['progress']
+    progress = port_tasks.monthly(state, port_tasks.window()[0])['progress']
     tasks = [u'{}　{:,} / {:,}'.format(name.split(u' · ')[-1], progress.get(tid, 0), goal * limit)
-             for tid, name, _, goal, limit, _, _ in port_tasks.OBJECTIVES]
+             for tid, name, _, goal, limit, _, _ in port_tasks.OBJECTIVES[:3]]
     html = [u'<section class="arena-results"><h3>近期战绩</h3><p>本月任务　',
-            u'　·　'.join(tasks), u'</p>']
+            u'　·　'.join(tasks), u'</p><p><a href="/tasks">查看挑战和五个时代战役　›</a>　任务奖励单独入账。</p>']
     history = state.get('arenaHistory', [])
     if not history:
         return u''.join(html) + u'<p>暂无对局记录</p></section>'
@@ -233,6 +222,12 @@ def render(state):
                 labels[r['battleMode']]=band.label+u' 级 · '+labels[mode]
             if r['battleMode'] in labels:
                 details.insert(0,u'<span><b>'+labels[r['battleMode']]+u'</b></span>')
+        if r.get('taskLoot'):
+            details.append(u'<span>额外奖励　<b>'+port_tasks.receipt(r)+u'</b></span>')
+        if r.get('estimated'):
+            details.append(u'<span>提前返港 · 预估胜负不计入挑战胜场和五个时代的胜场或排名</span>')
+        if r.get('boxRenewed'):
+            details.append(u'<span>已开启新一轮集装箱</span>')
         if details:
             html.append(u'<tr class="arena-detail"><td colspan="9">' + u''.join(details) + u'</td></tr>')
         html.append(u'</tbody>')

@@ -45,7 +45,14 @@ class PortWebTests(unittest.TestCase):
         page=self.page('asymmetric')
         self.assertIn(u'0.5% 耐久',page)
         self.assertIn('href="/operations"',page)
+        self.assertIn('href="/tasks"',page)
         lobby=self.page('operations')
+        self.assertIn('href="/tasks"',lobby)
+        self.assertIn('href="/tasks"',self.page('results'))
+        self.assertIn(u'本月挑战',self.page('tasks'))
+        for i in range(1,6):
+            self.assertIn(u'最终任务',self.page('tasks?chapter='+str(i)))
+        self.assertFalse(self.events)
         self.assertEqual(lobby.count('href="/newport?band='),4)
         for band in ('coast','line','veteran','summit'):
             path='newport?band='+band
