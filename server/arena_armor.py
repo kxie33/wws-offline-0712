@@ -8,6 +8,8 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(ROOT,'data','armor-materials.json'),'rb') as stream:
     MATERIALS = json.load(stream)
 _meshes = {}
+# Adjacent mesh faces can be offset by a few microunits (0.3 mm here).
+FACE_GAP = 1.e-5
 # Native Hull defaults and ShipParamsBuilder's protection-zone ratio.
 DEFAULT_FLOOD_CHANCE = .333
 TORPEDO_BELT = frozenset(('Bulge','Cit_Bulge','Cit_Belt','Cit_Side','MidBelt','LowerBelt'))
@@ -127,6 +129,38 @@ def _ordered_layers(crossings):
     return plates
 
 
+def _ap_stop_section(crossings,stop,parts,entered):
+    """Credit a stopped, unarmed AP shell only inside a pierced HP location."""
+    # Generic panels (including rudders and gun mounts) also map to Hull.
+    # Neither those nor a barbette prove entry into a damage compartment.
+    active = set(entered)
+    active.discard('Hull')
+    in_citadel = False
+    # Keep zero-thickness exits here. They close a section without adding
+    # resistance. At the stop itself the shell is still on the near side.
+    for face in reversed(crossings):
+        if face['at']>=stop['at']-FACE_GAP:
+            continue
+        zone = _zone(face,parts)
+        if zone not in active:
+            continue
+        if face['plate']<=0. and face.get('entering'):
+            continue
+        # Only the current interval counts, never a previous visit.
+        active.remove(zone)
+        if (not face.get('entering') or face['name']=='Cit_Barbette'
+                or not face['name'].startswith(('Cas_','SSC_','SSCasemate','SS_','Bow_','St_','OCit_','Cit_'))):
+            continue
+        if zone!='Cit':
+            return zone
+        in_citadel = True
+    # An unarmed shell inside an exposed citadel gets ordinary damage only.
+    if in_citadel:
+        if not parts or 'Cas' in parts:
+            return 'Cas'
+        return 'SSC' if 'SSC' in parts else 'Hull'
+
+
 def shell_result(shell,crossings,speed,roll=.5,bomb=False,sections=None,factor=1.):
     """Resolve one game contact without mutating a target or its shared model.
 
@@ -193,6 +227,16 @@ def shell_result(shell,crossings,speed,roll=.5,bomb=False,sections=None,factor=1
             return explode(plates[index] if stop else plates[index-1],zone,location)
         return outcome('overpenetration' if crossed_hull else 'shatter',plates[max(0,index-1)])
 
+    def stopped(index,kind,arm_bomb=False):
+        hit = plates[index]
+        if entered and (fuse_at is not None or arm_bomb):
+            return terminal(index,hit['at'],True)
+        if entered and not bomb and shell['ammoType']=='AP':
+            zone = _ap_stop_section(crossings,hit,parts,entered)
+            if zone is not None:
+                return outcome('penetration',hit,zone,_location(first,hit['at']))
+        return outcome(kind,hit)
+
     for index,hit in enumerate(plates):
         if fuse_at is not None and hit['at']>=fuse_at:
             return terminal(index,fuse_at)
@@ -202,14 +246,10 @@ def shell_result(shell,crossings,speed,roll=.5,bomb=False,sections=None,factor=1
             low,high = shell['bulletRicochetAt'],shell['bulletAlwaysRicochetAt']
             ricochet = angle>=high or angle>low and roll<(angle-low)/max(1e-6,high-low)
             if ricochet:
-                if fuse_at is not None and entered:
-                    return terminal(index,hit['at'],True)
-                return outcome('ricochet',hit)
+                return stopped(index,'ricochet')
         effective = plate/max(.001,math.cos(math.radians(max(0.,angle-shell.get('bulletCapNormalizeMaxAngle',0.)))))
         if effective>penetration:
-            if entered and (fuse_at is not None or (bomb and entered_deck and effective>=threshold)):
-                return terminal(index,hit['at'],True)
-            return outcome('shatter',hit)
+            return stopped(index,'shatter',bomb and entered_deck and effective>=threshold)
         penetration -= effective
         if bomb and hit['name'] in HULL_DECKS:
             entered_deck = True

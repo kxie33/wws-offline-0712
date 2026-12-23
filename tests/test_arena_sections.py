@@ -52,6 +52,33 @@ class DamageLocations(unittest.TestCase):
             self.assertEqual((result['section'],result['kind'],result['damage']),('Cas','penetration',4884))
         self.assertEqual(self.resolve([panel('Bulge'),panel('Cit_Belt',.25,2000.)])['damage'],0)
 
+    def test_ap_floor_requires_a_live_inward_compartment_crossing(self):
+        screen = panel('Bulge',thickness=32.)
+        outer = panel('Cas_Belt',.1,25.)
+        for stop,kind in [(panel('Cit_Belt',.3,2000.),'shatter'),
+                          (panel('Cit_Deck',.3,100.,angle=86.),'ricochet')]:
+            for prefix in ([screen],[screen,dict(screen,at=.1,entering=False)],
+                           [panel('RudderSide',thickness=15.)],[panel('Cit_Barbette',thickness=15.)],
+                           [dict(outer,entering=False)],[dict(outer,at=.3)],
+                           [outer,dict(outer,at=.2,entering=False,plate=0.)],
+                           [outer,dict(outer,at=.2,entering=False)]):
+                hit = self.resolve(prefix+[stop])
+                pools = {}
+                self.assertEqual((hit['kind'],commit_damage(hit,pools),pools),(kind,0,{}))
+                self.assertFalse(hit.get('depleted_hit'))
+            hit = self.resolve([screen,outer,stop])
+            self.assertEqual((hit['kind'],hit['section'],commit_damage(hit,{})),
+                             ('penetration','Cas',4884))
+            self.assertEqual(self.resolve([screen,outer,stop],bomb=True)['kind'],kind)
+
+    def test_ap_floor_cannot_turn_unarmed_entry_into_full_citadel_damage(self):
+        hits = [panel('Cas_Belt',thickness=19.),panel('Cit_Deck',.1,19.),
+                panel('Cit_Belt',.4,2000.,inside=False)]
+        hit = self.resolve(hits)
+        self.assertEqual((hit['kind'],hit['section'],hit['damage']),('penetration','Cas',4884))
+        hits[1]['plate'] = 100.
+        self.assertEqual(self.resolve(hits)['kind'],'citadel')
+
     def test_only_inside_a_pierced_compartment_is_a_citadel(self):
         outer = panel('Cas_Belt')
         wall = panel('Cit_Belt',.25)
@@ -72,7 +99,10 @@ class DamageLocations(unittest.TestCase):
     def test_actual_angled_faces_distinguish_stopping_inside_and_continuing(self):
         hull = model('PGSC103')
         hits = hull.trace((3.,.16,0.),(-3.,-.14,0.),ORIGIN,0.)
-        self.assertEqual(self.resolve(hits,profile=hull.sections,roll=0.)['kind'],'ricochet')
+        # The shell enters the 10 mm casemate before bouncing off the slope.
+        stopped = self.resolve(hits,profile=hull.sections,roll=0.)
+        self.assertEqual((stopped['kind'],stopped['section'],stopped['damage']),
+                         ('penetration','SSC',4884))
         self.assertEqual(self.resolve(hits,profile=hull.sections,roll=.5)['kind'],'citadel')
         self.assertEqual(self.resolve(hits,profile=hull.sections,roll=.99)['kind'],'overpenetration')
 
@@ -165,7 +195,8 @@ class DamageLocations(unittest.TestCase):
         expected = [
             (0.,1.12,0,None,None,0),(0.,.86,1,None,None,0),(7.6,-1.,0,None,None,0),
             (0.,0.,0,'shatter',None,0),(0.,0.,1,'citadel','Cit',14800),
-            (0.,-1.65,1,'ricochet',None,0),(0.,-4.,1,'overpenetration',None,1480),
+            # The 27 mm casemate has already been pierced at the deck stop.
+            (0.,-1.65,1,'penetration','Cas',4884),(0.,-4.,1,'overpenetration',None,1480),
             (0.,-6.8,1,'penetration','Cas',4884),(5.5,0.,0,'penetration','Bow',2409),
             (5.5,0.,0,'penetration','Bow',2400),(5.5,0.,0,'penetration','Bow',1204),
             (-5.5,0.,0,'penetration','St',2409),(2.,-10.,0,'penetration','SS',2409),
