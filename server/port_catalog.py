@@ -74,6 +74,16 @@ def money(key,n):
 def cards(state,page):
     from port_web import title,offers
     wallet=state['wallet']
+    if page=='shop':
+        left=wallet.get('wowsPremiumLeft',0)
+        days,remaining=divmod(left,86400)
+        note='剩余 %d 天 %d 小时 %d 分钟'%(days,remaining//3600,remaining//60%60) if left else '尚未开启'
+        for key,term in sorted(port_items.PREMIUM_OFFERS.items()):
+            yield dict(key=key,name='战舰高级账号 · %d 天'%term,kind='Premium',sid=0,item=0,
+                       group='account',info='银币 +50%　经验 +65%',currency='gold',label='购买',
+                       price=port_items.PREMIUM_PRICES[term],note=note,maximum=1,
+                       desc='战斗银币增加 50%，舰船和舰长经验增加 65%，全局经验随之提高。'
+                            '续购会增加剩余时间，离线期间也会计时。仅限本机存档。')
     if page=='armory':
         ranks={'Ship':0,'Skin':1,'Camouflage':2,'Flags':3,'Modernization':4}
         for offer in sorted(port_arsenal.offers(state),key=lambda o:(ranks[o['kind']],o['id'])):
@@ -151,6 +161,8 @@ def tile(data):
     group=data['group']
     disabled='' if offer else ' owned'
     price=money(data['currency'],data['price']) if data['price'] else ''
+    art=('<div class="art"><img class="item" src="/art/premium.png" alt=""></div>'
+         if kind=='Premium' else image(data['sid'],data['item']))
     return ('''<article class="tile%s" data-id="%d" data-group="%s" data-kind="%s"
          data-nation="%s" data-level="%s" data-price="%s" data-limit="%d" data-buy="%d" data-locate="%d">
          <div class="cap">%s</div>%s
@@ -159,7 +171,7 @@ def tile(data):
          <div class="description">%s</div></article>'''%(
             disabled,key,group,kind,s.get('nation',''),s.get('level',''),data['price'],data['maximum'],int(offer),
             int(group=='premium' and data['label']=='已入港'),
-            data['info'],image(data['sid'],data['item']),data['name'],data['note'],price,data['label'],
+            data['info'],art,data['name'],data['note'],price,data['label'],
             cgi.escape(data['desc'],quote=True)))
 
 def catalog(state,page,nonce):
@@ -180,6 +192,7 @@ def catalog(state,page,nonce):
         sidebar.append('<h4>'+{'shop':'高级商店','profile':'我的舰队','inventory':'仓库'}[page]+'</h4>')
         category('','','全部',True)
     if page in ('shop','profile'):
+        if page=='shop':category('account','Premium',LABEL['Premium'])
         for k in ('AirCarrier','Battleship','Cruiser','Destroyer'):category('',k,LABEL[k])
         if page=='profile':
             sidebar.append('<a class="results-link" href="/results">近期战绩<span>›</span></a>')
@@ -330,7 +343,10 @@ def render(state,page,nonce,message=''):
             <p>在科技树中右击战舰即可研发和购买。在配件页下方点选升级槽。已购的永久涂装可在外观页重新安装。点击指挥官头像可分配技能点。</p>
             <p><a href="/tech-tree">查看 15.11 科技线与 0.7.12 舰船对应关系</a></p>
             <h3>商店与兵工厂</h3><p>选择商品查看详情，确认后扣除本机货币。高级商店战舰占用空位，需另行招募指挥官。兵工厂战舰礼包自带船位和指挥官。
-            常规补给入库后可到配件或外观页安装。</p><h3>近期战绩</h3>
+            常规补给入库后可到配件或外观页安装。</p>
+            <h3>高级账号</h3><p>在<a href="/shop">高级商店</a>选择“高级账号”，花费本机金币购买或续期。战斗银币增加 50%，舰船和舰长经验增加 65%，离线期间也会计时。</p>
+            <h3>补给箱</h3><p>每 3 小时一轮，累计获得 2,000、12,500、37,000 经验时各可领取一箱。刷新时本轮进度清零，已领取的箱子保留。普通选择有 3% 的概率获得超级补给箱，“试试您的运气”为 12%。</p>
+            <h3>近期战绩</h3>
             <p>从舰队页打开<a href="/results">近期战绩</a>，查看每局收入和本月任务进度。提前离开不结算奖励。</p>
             <h3>军团与基地</h3><p>创建本机军团，捐献银币获取石油，选择设施建设。每日基地补给在军团页领取。</p>
             <h3>离线设置</h3><p>打开<a href="/settings">设置</a>修改玩家名字，也可在港口按 F9。</p>

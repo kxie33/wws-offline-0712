@@ -277,9 +277,9 @@ YAMATO_SECONDARY = {
     4273980112:(3339698896,'PJPA911_Yamato_155_HE',60.,960.),
     4290757328:(3338650320,'PJPA912_Yamato_127_HE',50.,None)}
 
-MUSASHI_AP = {
+MUSASHI_SECONDARY = {
     4273980112:(3331310288,'PJPA919_Musashi_155_AP',4275028688,1080.),
-    4290757328:(3330261712,'PJPA920_Musashi_127_AP',4283417296,805.)}
+    4290757328:(3330261712,'PJPA920_Musashi_127_HE',YAMATO_SECONDARY[4290757328][0],805.)}
 
 
 def yamato_secondary(gun,musashi=False):
@@ -287,8 +287,8 @@ def yamato_secondary(gun,musashi=False):
     alias,_,_,velocity = YAMATO_SECONDARY[item]
     large = item==4273980112
     if musashi:
-        alias,_,_,velocity=MUSASHI_AP[item]
-        gun=dict(gun,ammoTypes=['AP'])
+        alias,_,_,velocity=MUSASHI_SECONDARY[item]
+        gun=dict(gun,ammoTypes=['AP' if large else 'HE'])
     return dict(gun,ammo=[[alias,velocity or speed,a,b]],
                 delay=3. if large else gun['delay']*.7,
                 distance=(14246. if large else 7200.)/30.,

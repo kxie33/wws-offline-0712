@@ -201,7 +201,11 @@ class ConsumablesTest(unittest.TestCase):
             self.assertEqual(set(g['ammo'][0][1] for g in s['secondaries']),
                              {1080.,805.} if sid==b.MUSASHI else {960.,725.})
             for g in s['secondaries']:
-                self.assertEqual(CATALOG['shells'][str(g['ammo'][0][0])]['ammoType'],'AP' if sid==b.MUSASHI else 'HE')
+                item = str(g['ammo'][0][0])
+                kind = 'AP' if sid==b.MUSASHI and g['ammo'][0][1]==1080. else 'HE'
+                self.assertEqual(g['ammoTypes'][0],kind)
+                self.assertEqual(CATALOG['shells'][item]['ammoType'],kind)
+                self.assertEqual(CATALOG['projectiles'][item]>0,kind=='HE')
 
     def test_cruiser_upgrades(self):
         from arena_balance import TAKAO_STEALTH, MAYA_CONTROL, TAKAO, MAYA

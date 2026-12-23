@@ -85,10 +85,7 @@ def _advance(state, result, now):
         progress[tid] = min(goal * limit, progress.get(tid, 0) + metrics[kind])
     state['arenaTasks'] = monthly
     boxes = state['lootboxes']
-    if now >= boxes['dropAt']:
-        if boxes['dropAt']:
-            boxes.update(boughtToday=0, lootExp=0)
-        boxes['dropAt'] = ((now + 28800) // 86400 + 1) * 86400 - 28800
+    port_boxes.refresh(state,now)
     cap = sum(port_boxes.PRICES[boxes['boughtToday']:])
     boxes['lootExp'] = min(cap, boxes['lootExp'] + result['xp'])
 

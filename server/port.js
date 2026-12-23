@@ -17,7 +17,7 @@
     function trim(s) {return s.toLowerCase().replace(/[\s　]/g, '');}
     function filter() {
         var category = groups[current], group = category ? get(category,'group') : '', kind = category ? get(category,'kind') : '',
-            query = trim(search.value), isShip = page !== 'armory' || kind === 'Ship' || kind === 'Skin',
+            query = trim(search.value), isShip = kind !== 'Premium' && (page !== 'armory' || kind === 'Ship' || kind === 'Skin'),
             found = 0, item, show, i;
         for(i=0;i<groups.length;i++) groups[i].className = i === current ? 'active' : '';
         if (nation) {

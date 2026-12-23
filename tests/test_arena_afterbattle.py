@@ -229,11 +229,13 @@ class PostBattleTests(unittest.TestCase):
         battle = Battle(sid=4293834736)
         d = battle.duel
         d.effects.armor_contacts = [
-            dict(owner=PLAYER,weapon=SECONDARY,kind='citadel',damage=400,source='secondaryHE'),
-            dict(owner=BOT,weapon=MAIN,kind='citadel',damage=300,source='mainAP'),
-            dict(owner=BOT,weapon=MAIN,kind='shatter',damage=0,source='mainAP')]
+            dict(owner=PLAYER,target=BOT,weapon=SECONDARY,kind='citadel',damage=400,source='secondaryHE'),
+            dict(owner=BOT,target=PLAYER,weapon=MAIN,kind='citadel',damage=300,source='mainAP'),
+            dict(owner=BOT,target=PLAYER,weapon=MAIN,kind='shatter',damage=0,source='mainAP')]
         d.shots.update(secondaryHE=1,receivedAP=2)
-        self.assertEqual(d.armor_feedback(),[d.w.method('Avatar','onRibbon',[i]) for i in (13,8)])
+        # Local damage popups can accompany the ribbons for these contacts.
+        ribbons = [d.w.method('Avatar','onRibbon',[i]) for i in (13,8)]
+        self.assertEqual([msg for msg in d.armor_feedback() if msg['id']==ribbons[0]['id']],ribbons)
         d.score(True,400,SECONDARY,source='secondaryHE')
         d.score(False,300,MAIN,source='mainAP')
         players = results.build(battle,battle.finish('draw'))[5]

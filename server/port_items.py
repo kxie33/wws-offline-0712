@@ -252,6 +252,20 @@ def equip(state,op,a,sid,systems):
     else:raise ValueError('Unknown equipment action')
     system[1]=(mask&3)|((mask>>(width+2))<<(len(items)+2))|sum(4<<i for i,k in enumerate(items) if k in gold)
 
+PREMIUM_PRICES = {1:250,3:650,7:1250,30:2500,180:13500,360:24000}
+# Local catalog keys do not overlap ship IDs or armory bundles.
+PREMIUM_OFFERS = {9000+days:days for days in PREMIUM_PRICES}
+
+
+def buy_premium(state, days, naval=True):
+    require(type(days) in (int,long) and days in PREMIUM_PRICES)
+    key = 'wowsPremiumLeft' if naval else 'premiumLeft'
+    duration = state['wallet'][key] + days*86400
+    require(duration <= 0x7fffffff)
+    debit(state,'gold',PREMIUM_PRICES[days])
+    state['wallet'][key] = duration
+
+
 def apply(state,op,a):
     if op=='SaveDogTag':
         doll=a['dollID']
@@ -281,9 +295,7 @@ def apply(state,op,a):
             state['wallet']['freeXP']+=n*25
     elif op in ('BuyPremiumAccount','BuyWOWSPremiumAccount'):
         days=int(str(a['type']).split('_')[-1])
-        debit(state,'gold',{1:250,3:650,7:1250,30:2500,180:13500,360:24000}[days])
-        key='premiumLeft' if op=='BuyPremiumAccount' else 'wowsPremiumLeft'
-        state['wallet'][key]+=days*86400
+        buy_premium(state,days,op=='BuyWOWSPremiumAccount')
     elif 'shipID' in a:
         sid=item_id(a,'shipID',('Ship',))
         ship=dict(state['ships']).get(sid)

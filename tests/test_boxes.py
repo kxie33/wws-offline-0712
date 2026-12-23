@@ -3,6 +3,7 @@ import binascii
 import cPickle
 import copy
 import os
+import random
 import sys
 import unittest
 
@@ -17,14 +18,18 @@ class TestBoxes(unittest.TestCase):
     def setUp(self):
         self.s = boxes.seed(native_bootstrap.starter(qa=True), grant_test=True)
 
-    def claim(self, kind):
+    def claim(self, kind, draw=99):
+        class FixedDraw(object):
+            def randrange(self,limit):
+                return draw
         before = copy.deepcopy(self.s)
-        self.assertTrue(boxes.apply(self.s, 'BuyLootbox', {'type': kind}))
+        self.assertTrue(boxes.apply(self.s, 'BuyLootbox', {'type': kind},FixedDraw()))
         changes = boxes.changes(before, self.s)
         self.assertEqual(port_tiny.loads(port_tiny.dumps(changes))['lootboxes'], self.s['lootboxes'])
         calls = boxes.notifications(before, self.s)
         self.assertEqual(calls[0]['name'], 'onChangeLootbox')
-        self.assertEqual(binascii.unhexlify(calls[0]['data']), '\x03add' + chr(kind) + chr(kind == 4))
+        actual = self.s['lootboxes']['curBoxType']
+        self.assertEqual(binascii.unhexlify(calls[0]['data']), '\x03add' + chr(actual) + chr(actual==5))
 
     def open_box(self, kind):
         before = copy.deepcopy(self.s)
@@ -59,6 +64,52 @@ class TestBoxes(unittest.TestCase):
             after = copy.deepcopy(self.s)
             self.assertEqual(self.open_box(kind), (0, None))
             self.assertEqual(after, self.s)
+
+    def test_super_is_awarded_not_requested(self):
+        for kind,threshold in ((1,3),(2,3),(3,3),(4,12),(34,3)):
+            self.s = boxes.seed(native_bootstrap.starter(qa=True), grant_test=True)
+            self.claim(kind,threshold)
+            self.claim(kind,threshold-1)
+            self.assertEqual(self.s['boxQueue'],[kind,5])
+            self.assertTrue(self.s['lootboxes']['isLucky'])
+            self.assertEqual(self.open_box(kind),(0,None))
+            self.s = native_msgpack.loads(native_msgpack.dumps(self.s))
+            actual,rewards = self.open_box(5)
+            self.assertEqual(actual,5)
+            self.assertEqual(len(rewards),3)
+            self.assertEqual(self.open_box(kind)[0],kind)
+        import arena_campaign
+        arena_campaign.grant(self.s,{},('box','EPIC',2),None)
+        self.assertEqual(self.s['boxQueue'],[5,5])
+
+    def test_rewards_vary_and_have_valid_unique_items(self):
+        import port_items
+        rng = random.Random(93)
+        for kind in (1,2,3,4,5,34):
+            samples=set()
+            for _ in range(100):
+                rewards=boxes.roll(kind,rng)
+                samples.add(tuple(rewards))
+                self.assertEqual(len(rewards),len(set(row[:2] for row in rewards)))
+                for tag,key,count in rewards:
+                    self.assertGreater(count,0)
+                    if tag=='Item':
+                        self.assertIn(port_items.ITEMS[key]['kind'],('Flags','Ability'))
+            self.assertGreater(len(samples),5)
+
+    def test_three_hour_refresh_preserves_stored_boxes_and_migrates_old_timer(self):
+        self.claim(2)
+        b = self.s['lootboxes']
+        b['dropAt']=90000
+        boxes.refresh(self.s,1000)
+        self.assertEqual(b['dropAt'],11800)
+        boxes.refresh(self.s,11799)
+        self.assertEqual((b['boughtToday'],b['lootExp']),(1,35000))
+        boxes.refresh(self.s,11800)
+        self.assertEqual((b['boughtToday'],b['lootExp'],b['dropAt']),(0,0,22600))
+        boxes.refresh(self.s,55001)
+        self.assertEqual(b['dropAt'],65800)
+        self.assertEqual(self.open_box(2)[0],2)
 
     def test_three_claims_and_restart(self):
         for kind, remaining in [(1, 35000), (3, 24500), (4, 0)]:

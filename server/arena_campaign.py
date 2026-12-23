@@ -198,8 +198,8 @@ def grant(state, result, prize, add):
             state['slots'] += 1
         commander(state,None,n,prize[2])
     elif kind=='box':
-        # Local boxes have a fixed reward pool, no event collection backend.
-        port_boxes._store(state,port_boxes._queue(state)+[4 if n.lower()=='epic' else 34]*prize[2])
+        kind = port_boxes.SUPER if n.lower()=='epic' else 34
+        port_boxes._store(state,port_boxes._queue(state)+[kind]*prize[2])
     elif kind=='badge':
         if n not in state['dogTags'][1]:
             state['dogTags'][1].append(n)

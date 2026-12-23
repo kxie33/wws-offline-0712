@@ -75,6 +75,11 @@ def offers(state,page):
 
 def trade(state,page,item,amount=1):
     if type(amount) not in (int,long) or not 1<=amount<=100:raise ValueError('Invalid amount')
+    if page=='shop' and item in port_items.PREMIUM_OFFERS:
+        if amount!=1:raise ValueError('One subscription per order')
+        days=port_items.PREMIUM_OFFERS[item]
+        port_items.buy_premium(state,days)
+        return '战舰高级账号 · %d 天'%days
     if page=='armory' and 0<item<1000:
         if amount!=1:raise ValueError('One bundle per order')
         return cgi.escape(port_arsenal.redeem(state,item)['name'])
@@ -329,7 +334,9 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
                         amount=int(params.get('amount',['1'])[0])
                         name=trade(state,path,item,amount)
                         msg={'inventory':'已出售','shop':'已购买','armory':'已入库'}[path]+'　'+name
-                        if path=='shop':
+                        if path=='shop' and item in port_items.PREMIUM_OFFERS:
+                            msg+='。已生效，剩余时间可在高级账号分类查看。'
+                        elif path=='shop':
                             state['activeShip']=item
                             msg+='（%s）。已入港。若被筛选隐藏，请在港口重置筛选。'%port_ships.SHIPS[item]['index']
                         if amount>1:msg+=' × '+str(amount)

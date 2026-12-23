@@ -33,7 +33,18 @@ def mo_write(entries):
             payload.extend(raw+b'\0')
     return head+table+payload
 
+def container_text(entries):
+    entries.update(
+        IDS_AVAILABLE_EXP_FOR_LOOTBOXES='本轮获得的经验',
+        IDS_LOOTBOX_EXP_HINT='本轮获得的经验可用于领取补给箱。每 3 小时刷新一次。',
+        IDS_LOOTBOX_HINT_0='每 3 小时一轮，每轮最多领取 3 个补给箱。普通选择有 3％ 的概率获得超级补给箱。',
+        IDS_LOOTBOX_HINT_1='本轮结束时未领取的进度清零，已经领取的箱子会保留。',
+        IDS_LOOTBOX_PURCHASE_WILL_BE_AVAILABLE_AFTER='本轮补给箱已全部领取。距离下次刷新',
+        IDS_CHANCE_LOOTBOX_DESC='有 12％ 的概率获得超级补给箱。未抽中时会获得一份随机奖励。')
+
+
 def equipment_art(entries,output,source):
+    container_text(entries)
     icons=output/'gui/modernization_icons'
     icons.mkdir(parents=True,exist_ok=True)
     (icons/'icon_modernization_PCM089_Myoko_Control.png').write_bytes(
@@ -55,7 +66,7 @@ def equipment_art(entries,output,source):
     for prefix in ('IDS_DOCK_CONSUME_DESCRIPTION_','IDS_DESC_'):
         entries[prefix+'PXY325_HIEI_RADAR']='探测 16.5 公里内舰船与 10 公里内鱼雷。持续 90 秒，冷却 80 秒，基础 3 次。'
     for code,title in (
-            ('PJPA919_Musashi_155_AP','155 mm AP · 1080 m/s'),('PJPA920_Musashi_127_AP','127 mm AP · 805 m/s'),
+            ('PJPA919_Musashi_155_AP','155 mm AP · 1080 m/s'),('PJPA920_Musashi_127_HE','127 mm HE · 805 m/s'),
             ('PJPA909_Yamato_HE','持续高爆压制 · 25 秒'),('PJPA910_Yamato_AP','AP 电磁 · 28 秒'),
             ('PJPA901_Hiei_HE','持续高爆压制 · 15 秒'),('PJPA902_Hiei_AP','AP 电磁 · 25 秒'),
             ('PJPA903_Hiei_AP5','AP 电磁 · 25 秒'),('PJPA916_Myoko_AP','妙高 AP 三连射 · 28.35 秒'),

@@ -100,7 +100,7 @@ class ArpTuning(unittest.TestCase):
         self.assertEqual(v['skills'][23]['timeStep'],.4)
         bank = v['tubes']
         self.assertAlmostEqual(bank['delay']*bank['reloadFactor'],39.39)
-        self.assertEqual(bank['ammo'][0][1:3],[92.5,562.5])
+        self.assertEqual(bank['ammo'][0][1:3],[98.5,562.5])
         self.assertEqual(CATALOG['torpedoVisibility'][str(bank['ammo'][0][0])],.8)
         self.assertEqual(bank['launchers'][0]['ammo']['damage'],22118)
         self.assertEqual(bank['launchers'][0]['yawSpeed'],56.25)

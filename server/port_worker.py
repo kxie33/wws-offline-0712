@@ -263,7 +263,8 @@ def main(pid):
                     state=port_store.read(db)
                     before=copy.deepcopy(state)
                     port_store.select_ship(state)
-                    if port_crew.expire(state):
+                    port_boxes.refresh(state,last_tick)
+                    if port_crew.expire(state) or before['lootboxes']!=state['lootboxes']:
                         before['activeShip']=state['activeShip']
                         calls=port_changes.updates(before,state)
                     if state!=before:port_store.save(db,state)

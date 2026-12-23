@@ -1,34 +1,72 @@
-"""1219756 local QA daily containers. Rewards are fixed local test grants."""
+"""Local container cycles, claims and one-shot random grants."""
 import binascii
 import cPickle
+import random
 import struct
 import time
 
 # GameEconomicParams._LOOT_PRICES_LIST stores increments. The client adds
 # the cumulative price of previously claimed containers to the remaining XP.
 PRICES = (2000, 10500, 24500)
+INTERVAL = 3 * 3600
+CHOICES = (1, 2, 3, 4, 34)
+SUPER = 5
+NORMAL_CHANCE, LUCKY_CHANCE = 3, 12
 ZULU, EQUAL_SPEED, SIERRA_MIKE = 4293750704, 4291653552, 4289556400
 DAMAGE_CONTROL, REPAIR_PARTY, DEFENSIVE_AA = 4284653488, 4283604912, 4282556336
 CREDITS, FREE_XP = 0, 16
-REWARDS = {
-    1: (('ResAdd', CREDITS, 50000), ('ResAdd', FREE_XP, 500), ('Item', ZULU, 3)),
-    2: (('Item', ZULU, 4), ('Item', EQUAL_SPEED, 4), ('Item', SIERRA_MIKE, 4)),
-    3: (('Item', DAMAGE_CONTROL, 3), ('Item', REPAIR_PARTY, 3), ('Item', DEFENSIVE_AA, 3)),
-    4: (('ResAdd', FREE_XP, 750),),
-    34: (('ResAdd', FREE_XP, 500), ('Item', EQUAL_SPEED, 3), ('Item', ZULU, 3)),
-}
+SIGNALS = (ZULU, EQUAL_SPEED, SIERRA_MIKE, 4285362096, 4286410672, 4287459248,
+           4284313520, 4283264944, 4280119216)
+SUPPLIES = (DAMAGE_CONTROL, REPAIR_PARTY, DEFENSIVE_AA, 4279410608, 4280459184,
+            4278362032, 4281507760)
+RARE = (4266487728, 4267536304, 4268584880, 4269633456, 4270682032)
+RESOURCE_KEYS = {CREDITS:'credits', FREE_XP:'freeXP'}
+
+
+def refresh(state, now=None):
+    """Keep stored boxes. Shorten the old midnight timer without losing progress."""
+    boxes = state['lootboxes']
+    now = int(time.time() if now is None else now)
+    due = boxes['dropAt']
+    if not due or due > now + INTERVAL:
+        boxes['dropAt'] = now + INTERVAL
+    elif now >= due:
+        next_drop = due + ((now - due) // INTERVAL + 1) * INTERVAL
+        boxes.update(boughtToday=0, lootExp=0, dropAt=next_drop)
+
+
+def roll(kind, rng=random):
+    """Generate a single manifest shared by the animation and the save."""
+    def items(pool, n, amounts):
+        return [('Item', key, rng.choice(amounts)) for key in rng.sample(pool,n)]
+
+    if kind == SUPER:
+        # At least one currency, plus a rare signal and a different bonus.
+        choices = [('ResAdd', CREDITS, rng.choice((300000,500000,750000,1000000))),
+                   ('ResAdd', FREE_XP, rng.choice((2500,5000,7500,10000)))]
+        rng.shuffle(choices)
+        bonus = rng.choice([choices[1], ('Item',rng.choice(SUPPLIES),rng.choice((15,20,30)))])
+        return [choices[0],bonus] + items(RARE,1,(10,15,25))
+    if kind == 2:
+        return items(SIGNALS,3,(3,4,5,6))
+    if kind == 3:
+        return items(SUPPLIES,3,(2,3,4,5))
+    if kind == 4:
+        return [rng.choice([('ResAdd',CREDITS,rng.choice((50000,100000,150000))),
+                            ('ResAdd',FREE_XP,rng.choice((500,750,1250))),
+                            ('Item',rng.choice(RARE),rng.choice((3,5,7)))])]
+    reward = (CREDITS, (50000,75000,100000,150000)) if kind == 1 else (FREE_XP, (500,750,1000,1500))
+    return [('ResAdd',reward[0],rng.choice(reward[1]))] + items(SIGNALS+SUPPLIES,2,(2,3,4))
 
 
 def seed(state,grant_test=False):
     """Initialize the timer. Only a new, explicitly isolated QA dock gets free claims."""
+    refresh(state)
     if state.get('qaBoxesInitialized'):
         return state
     boxes = state['lootboxes']
     if grant_test and not boxes['boughtToday'] and not boxes['inStorage']:
         boxes['lootExp'] = max(boxes['lootExp'], sum(PRICES))
-    if not boxes['dropAt']:
-        tomorrow = time.localtime(time.time() + 86400)
-        boxes['dropAt'] = int(time.mktime(tomorrow[:3] + (0, 0, 0, 0, 0, -1)))
     state['qaBoxesInitialized'] = True
     return state
 
@@ -44,19 +82,22 @@ def _queue(state):
 def _store(state, queue):
     state['boxQueue'] = queue
     current = queue[-1] if queue else 0
-    state['lootboxes'].update(inStorage=len(queue), curBoxType=current, isLucky=current == 4)
+    state['lootboxes'].update(inStorage=len(queue), curBoxType=current, isLucky=current == SUPER)
 
 
-def apply(state, op, args):
+def apply(state, op, args, rng=random):
     if op != 'BuyLootbox':
         return False
     kind = args.get('type')
-    if type(kind) not in (int, long) or kind not in REWARDS:
+    if type(kind) not in (int, long) or kind not in CHOICES:
         raise ValueError('Unavailable container type')
+    refresh(state)
     boxes = state['lootboxes']
     bought = boxes['boughtToday']
     if not 0 <= bought < len(PRICES) or boxes['lootExp'] < PRICES[bought]:
         raise ValueError('Insufficient container XP or daily limit reached')
+    if rng.randrange(100) < (LUCKY_CHANCE if kind == 4 else NORMAL_CHANCE):
+        kind = SUPER
     _store(state, _queue(state) + [kind])
     boxes['lootExp'] -= PRICES[bought]
     boxes['boughtToday'] += 1
@@ -97,17 +138,21 @@ def handle(state, gateway, command, args):
     # The client takes a transaction lock before cmdI1, even for a stale
     # selection. A None rewards payload releases it and reports the failure.
     if (not queue or len(args) != 1 or type(args[0]) not in (int, long)
-            or args[0] != queue[-1] or args[0] not in REWARDS):
+            or args[0] != queue[-1] or args[0] not in CHOICES+(SUPER,)):
         return _response(0, None)
     kind = queue[-1]
+    manifest = roll(kind)
     rewards = [(tag, {'idx' if tag == 'Item' else 'type': key, 'count': count})
-               for tag, key, count in REWARDS[kind]]
+               for tag, key, count in manifest]
     calls = _response(kind, rewards)
-    for tag, key, count in REWARDS[kind]:
-        if tag == 'Item':
-            storage = state['storage']
-            storage[key] = storage.get(key, 0) + count
-        else:
-            state['wallet'][{CREDITS: 'credits', FREE_XP: 'freeXP'}[key]] += count
+    grants = []
+    for tag, key, count in manifest:
+        account, field = (state['storage'],key) if tag == 'Item' else (state['wallet'],RESOURCE_KEYS[key])
+        total = account.get(field,0) + count
+        if total > 0xffffffff:
+            return _response(0, None)
+        grants.append((account,field,total))
+    for account,field,total in grants:
+        account[field] = total
     _store(state, queue[:-1])
     return calls

@@ -291,7 +291,7 @@ def _balance_load(*args, **kwargs):
         main = arp_guns('A_Artillery',('HP_JGM_1','HP_JGM_2','HP_JGM_3'),'JGM777_460mm45_Type96_ARP2020')
         secondary = arp_guns('A_ATBA',('HP_JGS_1','HP_JGS_2'),'JGS778_155mm60_Type3_ARP2020')
         replacements={}
-        for old,(ident,key,source,velocity) in MUSASHI_AP.items():
+        for old,(ident,key,source,velocity) in MUSASHI_SECONDARY.items():
             shell=GameParams.dataByID[source]
             publish(key,replace_fields(shell,id=ident,name=key,index=key[:7],bulletSpeed=velocity))
             replacements[YAMATO_SECONDARY[old][1]]=key
@@ -519,7 +519,7 @@ def _balance_load(*args, **kwargs):
     for source,(ident,key) in ARP_TRACER_ALIASES.items():
         publish(key,replace_fields(GameParams.dataByID[source],name=key,index=key[:7],id=ident))
     tracers = list(HIEI_SHELLS.values())+list(YAMATO_SHELLS.values())
-    tracers += list(ARP_TRACER_ALIASES.values())+list(YAMATO_SECONDARY.values())+list(MUSASHI_AP.values())
+    tracers += list(ARP_TRACER_ALIASES.values())+list(YAMATO_SECONDARY.values())+list(MUSASHI_SECONDARY.values())
     for ammo in list(ARP_AMMO.values())+list(MYOKO_AMMO.values()):
         tracers.extend(pair for source,pair in ammo.items() if source!=ARP_TORP)
     for record in tracers:

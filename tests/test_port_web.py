@@ -311,6 +311,39 @@ class PortWebTests(unittest.TestCase):
         self.assertEqual(self.state(), saved)
         self.assertEqual(len(self.events), 1)
 
+    def test_premium_shop_renewal_replay_and_expiry(self):
+        import port_items
+        wallet=self.initial['wallet']
+        page=self.page('shop')
+        self.assertIn(u'高级账号',page)
+        for key,days in port_items.PREMIUM_OFFERS.items():
+            self.assertIn('data-price="%d"'%port_items.PREMIUM_PRICES[days],self.tile(page,key))
+        token=self.form('shop')
+        response=self.page('shop',form=token,item=9001,operation='buy')
+        self.assertIn(u'已生效',response)
+        self.assertEqual(self.last_delta()['moneyGL'],-250)
+        self.assertEqual(self.last_delta()['wows_premium'],86400)
+        self.assertIn(u'已过期',self.page('shop',form=token,item=9001,operation='buy'))
+        self.assertIn(u'无法完成',self.page('shop',form=self.form('shop'),item=9001,amount=2))
+        self.page('shop',form=self.form('shop'),item=9003,operation='buy')
+        reloaded=port_store.load_profile(self.path,self.prefs)
+        self.assertEqual(reloaded['wallet']['gold'],wallet['gold']-900)
+        self.assertAlmostEqual(reloaded['wallet']['wowsPremiumLeft'],4*86400,delta=20)
+        self.assertEqual(reloaded['activeShip'],self.initial['activeShip'])
+        self.assertEqual(reloaded['slots'],self.initial['slots'])
+        reloaded['wallet']['gold']=0
+        reloaded['wowsPremiumLeftUntil']=1
+        db=sqlite3.connect(self.path)
+        try:
+            with db:
+                db.execute('UPDATE dock SET data=? WHERE id=1',
+                           (sqlite3.Binary(port_store.codec.dumps(reloaded)),))
+        finally:
+            db.close()
+        self.assertEqual(self.state()['wallet']['wowsPremiumLeft'],0)
+        self.assertIn(u'无法完成',self.page('shop',form=self.form('shop'),item=9001))
+        self.assertEqual(self.state()['wallet']['gold'],0)
+
     def test_arsenal_berth_commander_and_ship_specific_skin(self):
         prices = dict((r['id'], r['price']) for r in port_arsenal.offers(self.initial))
         self.assertIn(u'需要战舰', self.tile(self.page('armory'), 101))
