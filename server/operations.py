@@ -432,8 +432,8 @@ class Annihilation(n.Newport):
             for key in self.pending:
                 if key in self.reinforcements:
                     slot=2001+(key-2001)%(3*self.size)
-                    duel.add_enemy(self.reinforcements[key],*self.spawns[slot])
-                out.extend(duel.enter_enemy(key))
+                    duel.add_reinforcement(self.reinforcements[key],*self.spawns[slot])
+                out.extend(duel.enter_reinforcement(key))
             self.pending=[]
             self.detached_at=None
         return out

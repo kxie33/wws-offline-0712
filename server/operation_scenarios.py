@@ -9,6 +9,7 @@ CARGO=(1009,1007)
 CONVOYS=('aegis','arctic','narai')
 LOW=('hive','swarm','trial')
 LIBERTY=4291049456
+RELIEF=((1010,4182685680,':Relief_New_Orleans:'),(1011,4181637104,':Relief_Baltimore:'))
 VIP={'hermes':(4181669712,':Ruan:'),'pacific':(3720263664,':San_Diego:'),
      'hive':(4267685872,':Carrier:')}
 
@@ -17,16 +18,21 @@ def gap(a,b):
     return math.hypot(a[0]-b[0],a[2]-b[2])
 
 
+def fitted_ship(sid):
+    import port_arena,port_ships
+    return port_arena.native_ship(dict(ships=[(sid,port_ships._unfitted(True))],
+                                       crews=(0,[],({},{}))),sid)
+
+
 def roster(op,tier):
-    import port_arena,port_ships,arena_armor
+    import port_ships,arena_armor
     def replace(row,sid,name):
-        ship=port_arena.native_ship(dict(ships=[(sid,port_ships._unfitted(True))],
-                                         crews=(0,[],({},{}))),sid)
+        ship=fitted_ship(sid)
         ship['escort_only']=True
         row.update(name=name,ship=ship)
     # Retain the native queue and the repair vessel. No tier lock on the player.
     level=min(5,max(3,tier)) if op.mode in LOW else max(tier,6)
-    bot,extras,_=n.roster(level,[c for w in op.waves for c in w.ships])
+    bot,extras,_=n.roster(level,[c for w in op.formations for c in w.ships])
     for row in extras:
         k=row['id']
         if op.mode in CONVOYS and k in CARGO:
@@ -37,6 +43,10 @@ def roster(op,tier):
                 # Some installs have only the Liberty visual. Use a complete auxiliary
                 # hull rather than mixing its silhouette with the wrong hit boxes.
                 replace(row,3439605008,name)
+            # The repair tender uses the same auxiliary hull in some installs.
+            # Disable weapons on the convoy's private loadouts only.
+            row['ship'].update(transport=True,guns=None,tubes=[],secondaries=[],aa=[],
+                               auras=[0.]*len(row['ship']['auras']),consumables={})
         elif k==1009 and op.mode in VIP:
             replace(row,*VIP[op.mode])
         elif k==1009:
@@ -47,7 +57,13 @@ def roster(op,tier):
         elif k==1007 and op.mode=='hive':
             row['name']=':Flagship:'
         elif row['team']:
-            w=op.waves[op.groups[k-2001]]
+            group=op.groups[k-2001]
+            w=op.formations[group]
+            if w.role=='anchorage':
+                row['ship']['anchored']=True
+                side='West' if group==len(op.waves) else 'East'
+                slot=k-2001-op.groups.index(group)
+                row['name']=':%s_%s:'%(side,'CV' if not slot else 'Guard_%d'%slot)
             if w.role=='carrier' and row['ship']['species']=='AirCarrier':
                 row['ship']['escort_only']=True
             if w.role=='runner' and row['ship']['species']=='Destroyer':
@@ -74,9 +90,14 @@ def deploy(op,spec,sea,extras):
         for i,row in enumerate([None]+[e for e in extras if e['team']==team]):
             center,aim=op.start,op.route[0]
             if team:
-                w=op.waves[op.groups[i]]
+                w=op.formations[op.groups[i]]
                 center=w.origin
                 if w.role=='screen':
+                    aim=op.start
+                elif w.role=='anchorage':
+                    slot=i-op.groups.index(op.groups[i])
+                    if slot:
+                        center=point(center[0]+(-65 if slot==1 else 65),center[2]-50)
                     aim=op.start
             elif row and row['id'] in CARGO and op.mode in ('aegis','arctic'):
                 center=op.route[CARGO.index(row['id']) if op.mode=='arctic' else 0]
@@ -119,8 +140,11 @@ class ScenarioMission(n.Newport):
         self.repaired=0.
         self.smoke_started=False
         self.positions={}
+        self.reinforcements={}
         self.groups=dict((2001+i,g) for i,g in enumerate(op.groups))
-        self.roles=dict((k,op.waves[g].role) for k,g in self.groups.items())
+        self.roles=dict((k,op.formations[g].role) for k,g in self.groups.items())
+        self.anchorages={i:sorted(k for k,g in self.groups.items() if g==len(op.waves)+i-1)
+                         for i in range(1,len(op.formations)-len(op.waves)+1)}
         self.leaders=[2001+op.groups.index(i) for i in range(len(op.waves))]
         self.runners=set(k for k,g in self.groups.items() if self.roles[k]=='runner'
                          and k-self.leaders[g]<2)
@@ -132,10 +156,24 @@ class ScenarioMission(n.Newport):
             z.income=z.payout=0
         self.mark()
 
+    def prepare_roster(self,bot,extras):
+        # Register owners in the original room snapshot. Their hulls, sensors
+        # and batteries are created only after the beachhead has been saved.
+        if self.mode_key!='cherry':
+            return []
+        avatar=max(e['avatar'] for e in extras)+1
+        for i,(k,sid,name) in enumerate(RELIEF):
+            self.reinforcements[k]=dict(id=k,avatar=avatar+i,account=-k,name=name,
+                                        team=0,ship=fitted_ship(sid))
+        return [self.reinforcements[k] for k in sorted(self.reinforcements)]
+
     def mark(self):
         for i,z in enumerate(self.zones):
             z.enabled=not self.wreck and (i==self.stage or self.mode_key=='hive')
             z.owner=0 if (i in self.occupied or (self.mode_key=='cherry' and i==0)) else NEUTRAL
+            if i in self.anchorages:
+                z.enabled=self.stage>0 and i not in self.occupied
+                z.owner=0 if i in self.occupied else 1
             z.progress=min(1.,self.holds[i]/30.)
             z.invader=1-z.owner if z.owner in (0,1) else 0
             if not 0<self.holds[i]<30:
@@ -192,9 +230,26 @@ class ScenarioMission(n.Newport):
                     s=self.fleet[2001]
                     s.hp=int(s.full*.55)
         for k,s in self.fleet.items():
-            s.reserve=self.groups.get(k,-1)>self.wave
+            group=self.groups.get(k,-1)
+            s.reserve=self.wave<group<len(self.op.waves)
+            if self.roles.get(k)=='anchorage':
+                # One active air wing at a time. All moored ships are already
+                # present, targetable and capable of self-defense from t=0.
+                s.deck_held=group!=len(self.op.waves)+self.stage-1
             if self.mode_key=='aegis' and k in CARGO:
                 s.detained=not self.stage
+
+    def relief_position(self,duel,k):
+        # Prefer the western approach, slide south if the player occupies it.
+        # If every spot is blocked, wait and try again on the next tick.
+        sea=duel.player.terrain
+        west,south,east,north=duel.player.bounds
+        for x in (-500,-435,-565,-370):
+            for z in (-220,-285,-155,-350,-415):
+                p=point(x,z)
+                if (west+30<x<east-30 and south+30<z<north-30 and sea.water(p,22.)
+                        and all(gap(p,s.position)>=55. for s in duel.fleet.living())):
+                    return p
 
     def reinforce(self,duel):
         # Swarm opens with the crippled ship already under a destroyer's smoke.
@@ -203,7 +258,21 @@ class ScenarioMission(n.Newport):
             smoke=next((s.smoke_ai for s in self.fleet.values() if s.team and s.smoke_ai),None)
             if smoke:
                 duel.smoke.start(2001,duel.clock,self.fleet[2001].position,dict(smoke.spec,workTime=10.))
-        return []
+        out=[]
+        if self.stage and self.reinforcements and not self.outcome:
+            for k,entry in sorted(self.reinforcements.items()):
+                if k in duel.fleet.ships:
+                    continue
+                p=self.relief_position(duel,k)
+                if p is None:
+                    break
+                aim=self.route[self.stage]
+                duel.add_reinforcement(entry,p,math.atan2(aim[0]-p[0],aim[2]-p[2]))
+                self.fleet[k]=duel.fleet.ships[k]
+                out.extend(duel.enter_reinforcement(k))
+            if out:
+                self.say('Allied cruiser support arriving from the west.')
+        return out
 
     def support(self,fleet,dt):
         if self.mode_key=='hermes' and self.wait_until is not None and not self.stage:
@@ -251,6 +320,8 @@ class ScenarioMission(n.Newport):
             objective=self.route[0 if k==1007 else 1 if k==1009 else k%2]
         if s.team:
             role=self.roles[k]
+            if role=='anchorage':
+                return s.position
             if role=='guard':
                 return self.positions[k]
             if role=='runner':
@@ -264,6 +335,11 @@ class ScenarioMission(n.Newport):
             if role=='screen':
                 return point((self.op.start[0]+objective[0])/2.,(self.op.start[2]+objective[2])/2.)
             return objective
+        if k in self.reinforcements:
+            targets=[self.fleet[j] for j in self.anchorages[self.stage] if self.alive(j)]
+            if targets:
+                target=min(targets,key=lambda ship:gap(ship.position,s.position))
+                return point(target.position[0]+(-75. if k%2 else 75.),target.position[2]-140.)
         if k in self.vip:
             if m=='arctic':
                 return self.route[-1]
@@ -407,6 +483,27 @@ class ScenarioMission(n.Newport):
             if self.group_clear(3):
                 return 'win'
 
+    def cherry(self,dt):
+        if not self.stage:
+            if self.overrun(0,dt):
+                return 'loss'
+            if not (self.group_clear(0) and self.group_clear(1)):
+                return
+            self.holds[0]=0.
+            self.advance('Beachhead safe. Destroy both carrier groups. No capture required.')
+            if self.wave==1 and self.warning!=2:
+                self.due=min(self.due,self.clock+120.)
+        # Allow either attack order and count early kills. Reinforcements
+        # outside the two anchored groups are not part of the main objective.
+        for i,keys in sorted(self.anchorages.items()):
+            if i not in self.occupied and not any(self.alive(k) for k in keys):
+                self.occupied.add(i)
+                self.say('%s carrier group destroyed.'%('West' if i==1 else 'East'))
+        pending=sorted(set(self.anchorages)-self.occupied)
+        if not pending:
+            return 'win'
+        self.stage=pending[0]
+
     def resolve(self,dt):
         m=self.mode_key
         if not self.fighters:
@@ -419,14 +516,10 @@ class ScenarioMission(n.Newport):
             return self.intercept()
         if m=='trial':
             return self.trial(dt)
+        if m=='cherry':
+            return self.cherry(dt)
         if not self.stage:
-            if m=='cherry':
-                if self.overrun(0,dt):
-                    return 'loss'
-                if self.group_clear(0) and self.group_clear(1):
-                    self.holds[0]=0.
-                    self.advance('Beachhead safe. Neutralize the two airfields.')
-            elif not self.alive(2001):
+            if not self.alive(2001):
                 self.advance('Damaged battleship sunk. Secure both sectors.')
         else:
             guard=self.stage+1

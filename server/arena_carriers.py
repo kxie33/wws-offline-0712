@@ -416,7 +416,7 @@ class FleetAir(object):
         out += d.air.tick(d.w,elapsed)
         if not d.passive_target:
             for wing in self.npcs:
-                if not wing.retired:
+                if not wing.retired and not getattr(wing.state,'deck_held',False):
                     wing.advance(self.view,out,elapsed)
         self._visibility(out)
         self.aa_delta += dt

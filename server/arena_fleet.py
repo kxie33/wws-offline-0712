@@ -634,18 +634,22 @@ class FleetDuel(Duel):
                 out.append(state.driver.update())
         return out
 
-    def add_enemy(self,entry,position,yaw):
+    def add_reinforcement(self,entry,position,yaw):
         key,ship=entry['id'],entry['ship']
-        if key in self.fleet.ships:
+        if key in self.fleet.ships or any(s.avatar==entry['avatar'] for s in self.fleet.ships.values()):
             raise ValueError('Duplicate reinforcement ID')
         # Avoid materializing on a ship that sailed to the previous wave's spawn.
         if any(distance(s.position,position)<48. for s in self.fleet.living()):
+            if self.player.terrain:
+                raise ValueError('Occupied reinforcement station')
             points=[(x,0.,z) for x in range(-510,511,85) for z in range(85,511,85)]
             position=min((p for p in points if all(distance(p,s.position)>=48. for s in self.fleet.living())),
                          key=lambda p:distance(position,p))
         driver=Driver(ship['motion'],position,yaw,key)
-        driver.bounds,driver.terrain=self.player.bounds,None
-        state=ShipState(driver,ship,1,entry['avatar'],entry['account'],entry['name'])
+        driver.bounds,driver.terrain=self.player.bounds,self.player.terrain
+        state=ShipState(driver,ship,entry['team'],entry['avatar'],entry['account'],entry['name'])
+        if driver.terrain:
+            driver.shore_clearance=min(6.,max(2.,state.collider.radius*.36))
         if self.effects.armored:
             driver.armor=HullArmor(ship['armor'])
         self.modules[key]=Modules(ship,driver)
@@ -657,19 +661,20 @@ class FleetDuel(Duel):
         self.shots_by_owner[key]=Counter()
         self.air.aa_zones[key]=ship['auras']
         self.air.aa_tracking[key]=0
-        self.effects.damage_factors[key]=.70
-        self.effects.main_dispersion[key]=self.effects.main_dispersion.get(key,1.)*1.35
+        if state.team:
+            self.effects.damage_factors[key]=.70
+            self.effects.main_dispersion[key]=self.effects.main_dispersion.get(key,1.)*1.35
 
-    def enter_enemy(self,key):
+    def enter_reinforcement(self,key):
         state=self.fleet.ships[key]
         ship=state.ship
         self.sight.invalidate_contacts()
         self.map_at=self.clock
         props=dict(owner=state.avatar,shipConfig=dict(shipId=ship['sid'],cd=ship['cd']),
-                   teamId=1,isBot=1,isAlive=1,uiEnabled=0,health=float(state.hp),speedSignDir=1,
+                   teamId=state.team,isBot=1,isAlive=1,uiEnabled=0,health=float(state.hp),speedSignDir=1,
                    airDefenseTargetId=[0]*len(ship['auras']),targetLocalPos=0xffff,
                    crewModifiersCompactParams=ship['crewModifiers'])
-        print('annihilation enter',key,state.avatar,state.name,ship['sid'])
+        print('operation reinforcement',state.team,key,state.avatar,state.name,ship['sid'])
         state.marker_after=self.clock+1.
         return [select()]+self.w.entity(
             'Vehicle',key,state.avatar,state.position,state.yaw,props)+[select()]
@@ -936,6 +941,11 @@ class FleetDuel(Duel):
         return out
 
     def _navigate(self,state,target,known):
+        if state.ship.get('anchored'):
+            # Keep turrets and AA operational without letting a carrier's air
+            # controller, collision avoidance or the stuck watchdog move it.
+            state.driver.throttle=state.driver.steer=state.driver.speed=state.driver.rudder=0.
+            return
         nav = state.navigation
         if self.clock<nav.next_plan:
             return
@@ -1004,6 +1014,9 @@ class FleetDuel(Duel):
             state.last_seen[contact.identity] = contact.position,self.clock
         if getattr(operation,'scripted',False) and operation.stopped(state):
             state.driver.throttle = state.driver.steer = 0.
+            return []
+        if state.ship.get('transport'):
+            self._navigate(state,None,known)
             return []
         if getattr(operation,'raptor',False) and state.identity in (1008,1009):
             goal = operation.npc_goal(state)
@@ -1253,6 +1266,10 @@ class FleetDuel(Duel):
         moving = sorted(self.fleet.living(),key=lambda s:s.identity)
         collisions = self.ship_contacts.resolve([s.collider for s in moving],previous_positions,delta)
         for state in moving:
+            if state.ship.get('anchored'):
+                # Ramming still deals its normal damage, but cannot drag a
+                # moored objective away from the marked location.
+                state.driver.position=previous_positions[state.identity]
             out += state.driver.motion_updates(self.w)
         for owner,target,damage in collisions:
             out += self.score(owner==PLAYER,damage,source='ram',target=target,owner=owner,settle=False)

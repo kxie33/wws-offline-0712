@@ -14,13 +14,16 @@ def wave(at,x,z,role,ships):
 
 
 class Scenario(object):
-    def __init__(self,mode,name,kind,minutes,brief,key,start,route,waves):
+    def __init__(self,mode,name,kind,minutes,brief,key,start,route,waves,stations=()):
         self.mode,self.KEY,self.DURATION=mode,key,minutes*60
         self.brief=(mode,name,kind,minutes,brief)
         self.start=point(*start)
         self.route=[point(*p) for p in route]
         self.waves=waves
-        self.groups=[i for i,w in enumerate(waves) for _ in w.ships]
+        # Permanent stations enter with the initial scene. Only mobile groups
+        # participate in the wave clock and reinforcement warnings.
+        self.formations=list(waves)+list(stations)
+        self.groups=[i for i,w in enumerate(self.formations) for _ in w.ships]
         self.ENEMIES=len(self.groups)
 
     def terrain(self):
@@ -66,13 +69,13 @@ SCENARIOS=(
         wave(520,-585,90,'pursue','GD107 GC106 GC108'),
         wave(695,-515,575,'intercept','GD106 GD107 GD108 GC107')]),
     Scenario('cherry',u'绽放',u'滩头反击',20,
-             u'先守住滩头，击退两批夜袭舰队。随后北上，依次消灭两处机场的守军并控制标记海域。当前省略照明弹。',
+             u'守住滩头，击退两波夜袭后与友军巡洋舰会合。北上摧毁西、东两处固定航母群，包括航母与护航舰。标记圈只指示目标，无需占领。',
              's10_USS_CL',(20,-575),[(-45,-300),(-300,245),(325,395)],[
         wave(0,-435,-215,'raid','JD004 JD105 JC005 JC007'),
         wave(140,440,-70,'raid','JD106 JC005 JC007 JC008'),
-        wave(330,-465,345,'guard','JC007 JC008 JD105 JD106'),
-        wave(495,460,530,'guard','JC007 JD107 JC009 JC008'),
-        wave(670,25,685,'pursue','JD106 JD108 JC007')]),
+        wave(570,25,685,'pursue','JD106 JD108 JC007')],stations=[
+        wave(0,-300,245,'anchorage','JA006 JC005 JC007'),
+        wave(0,325,395,'anchorage','JA009 JC007 JC008')]),
     Scenario('arctic',u'北极船团',u'极地救援',25,
              u'在西侧两处会合区接应失散货轮。每处至少一艘友方作战舰靠近即可引航。完成两处搜索，护送至少一艘货轮抵达东侧。',
              '35_NE_north_winter',(-530,-485),[(-445,-135),(-285,365),(550,295)],[

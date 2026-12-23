@@ -1,5 +1,6 @@
 """Exercise both the real offline queue and mission transitions without a live save."""
 import unittest
+import struct
 import test_arena_asymmetric as fixtures
 import BattleDefinitions
 import port_web
@@ -75,7 +76,7 @@ class Operations(unittest.TestCase):
             for k,s in self.s.items():
                 self.assertTrue(self.a.terrain.water(s.position,16.),(op.mode,k))
                 self.assertTrue(all(gap(s.position,u.position)>36. for u in self.s.values() if s!=u))
-                self.assertEqual(s.reserve,m.groups.get(k,0)>0)
+                self.assertEqual(s.reserve,0<m.groups.get(k,0)<len(op.waves))
             list(self.a.duel.prepare_initial_routes())
             self.a.duel.tick(1.)
             m.tick(1.,self.s.values())
@@ -164,7 +165,7 @@ class Operations(unittest.TestCase):
             self.assertEqual(m.outcome,'loss')
 
     def test_islands_and_beach(self):
-        for mode in ('swarm','pacific','cherry'):
+        for mode in ('swarm','pacific'):
             m=self.start(mode)
             self.all_waves()
             self.clear()
@@ -178,6 +179,121 @@ class Operations(unittest.TestCase):
         for _ in range(15):
             self.advance(2)
         self.assertEqual(m.outcome,'loss')
+
+    def test_cherry_anchored_groups_and_early_eastern_kills(self):
+        m=self.start('cherry')
+        d=self.a.duel
+        self.assertEqual(len(m.anchorages),2)
+        positions={}
+        for i,keys in m.anchorages.items():
+            self.assertEqual(len(keys),3)
+            self.assertIn(keys[0],d.fleet_air.wings)
+            self.assertTrue(self.s[keys[0]].deck_held)
+            for k in keys:
+                s=self.s[k]
+                self.assertTrue(s.ship['anchored'])
+                self.assertTrue(m.near(k,i))
+                self.assertFalse(s.reserve)
+                positions[k]=s.position
+                s.driver.throttle=s.driver.steer=1.
+        for t in range(1,9):
+            d.tick(t*.5)
+            m.tick(d.clock,self.s.values())
+        for k,p in positions.items():
+            self.assertEqual(self.s[k].position,p)
+        self.assertFalse(d.fleet_air.flying(1))
+        for k in m.anchorages[2]:
+            self.s[k].hp=0
+        self.assertEqual(m.stage,0)
+        for g in (0,1):
+            if g:
+                self.advance(m.due-m.clock)
+            for k in m.groups:
+                if m.groups[k]==g:
+                    self.s[k].hp=0
+            self.advance()
+        self.assertEqual(m.occupied,{2})
+        self.assertEqual(m.stage,1)
+        self.assertEqual([z.enabled for z in m.zones],[False,True,False])
+        self.hold()
+        self.assertIsNone(m.outcome)
+        for k in m.anchorages[1][:-1]:
+            self.s[k].hp=0
+        self.advance()
+        self.assertIsNone(m.outcome)
+        self.s[m.anchorages[1][-1]].hp=0
+        self.advance()
+        self.assertEqual(m.outcome,'win')
+        self.assertTrue(m.remaining)  # mobile counterattack is optional
+
+    def test_cherry_relief_enters_once_and_can_fight(self):
+        from port_arena import roster,pack
+        m=self.start('cherry',7)
+        a,d=self.a,self.a.duel
+        ids=sorted(m.reinforcements)
+        self.assertEqual(len(ids),2)
+        def vehicles(frames):
+            return [struct.unpack('<I',f['data'].decode('hex')[1:5])[0]
+                    for f in frames if f['id']==12]
+        rows=roster(a.ship,a.bot,a.extras+[m.reinforcements[k] for k in ids])
+        self.assertIn(pack(rows).encode('hex'),a.scene[1]['data'])
+        for k in ids:
+            self.assertIn(k,a.public_roster)
+            self.assertNotIn(k,self.s)
+            self.assertNotIn(k,vehicles(a.scene))
+        self.assertFalse(m.reinforce(d))
+        for t in (1.,90.):
+            for k,g in m.groups.items():
+                if g==int(t>1):
+                    self.s[k].hp=0
+            d.tick(t)
+            m.tick(t,self.s.values())
+        self.assertEqual(m.stage,1)
+        self.s[1001].driver.position=(-500.,0.,-220.)
+        frames=d.tick(91.)
+        self.assertEqual(vehicles(frames),ids)
+        self.assertFalse(m.reinforce(d))
+        self.assertFalse(self.s[m.anchorages[1][0]].deck_held)
+        self.assertTrue(self.s[m.anchorages[2][0]].deck_held)
+        d.tick(93.)
+        d.sight.update(force=True)
+        for k in ids:
+            s=self.s[k]
+            self.assertTrue(s.visible)
+            self.assertEqual(s.team,0)
+            self.assertIn(k,d.sight.profiles)
+            self.assertIn(k,d.air.aa_zones)
+            self.assertEqual(d.effects.damage_factors.get(k,1.),1.)
+            self.assertIs(s.driver.terrain,a.terrain)
+            self.assertTrue(a.terrain.water(s.position,18.))
+            self.assertGreater(gap(s.position,self.s[1001].position),48.)
+            self.assertTrue(s.ship['guns'])
+            self.assertIn(s,d.fleet.hostiles(2009))
+        self.assertEqual(len(self.s),len(set(s.avatar for s in self.s.values())))
+        self.assertEqual(len(self.s),len(set(s.account for s in self.s.values())))
+        self.s[ids[0]].hp=0
+        self.assertTrue(a.roster_updates())
+        self.assertFalse(m.reinforce(d))
+        self.assertEqual(self.s[ids[0]].hp,0)
+
+    def test_transport_weapons_are_local_to_the_convoy(self):
+        for mode in ('aegis','arctic','narai'):
+            m=self.start(mode)
+            d=self.a.duel
+            for k in CARGO:
+                s=self.s[k]
+                self.assertTrue(s.ship['transport'])
+                for key in ('guns','secondaries','tubes','aa','consumables'):
+                    self.assertFalse(s.ship[key])
+                self.assertFalse(any(d.air.aa_zones[k]))
+                self.assertEqual(d._npc(s,.5),[])
+                self.assertGreater(s.driver.maximum,0.)
+                self.assertNotIn(k,getattr(d.fleet_air,'wings',{}))
+            self.assertFalse(self.s[1008].ship.get('transport'))
+            self.assertTrue(self.s[1008].ship['secondaries'])
+        self.start('hive')
+        self.assertFalse(self.s[1009].ship.get('transport'))
+        self.assertFalse(self.s[1007].ship.get('transport'))
 
     def test_express(self):
         m=self.start('tokyo')
