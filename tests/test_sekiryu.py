@@ -101,6 +101,26 @@ class Sekiryu(unittest.TestCase):
         self.assertEqual(state['crews'][0],cap+2)
         self.assertFalse(port_crew.deliver_arp(state,sekiryu.SHIP))
 
+    def test_stealth_outperforms_the_upgraded_standard_module(self):
+        import port_items
+        dedicated = next(k for k,v in balance.SEKIRYU_MODS.items() if v[1]==4)
+        standard = next(k for k,v in port_items.ITEMS.items()
+                        if v.get('name')==balance.SEKIRYU_MODS[dedicated][2])
+        def stats(item=None):
+            state = copy.deepcopy(self.state)
+            if item:
+                slots = dict(state['ships'])[sekiryu.SHIP][3][0]
+                state['storage'][item] = 1
+                port_items.equip_mod(state,'InstallModernization',dict(slot=4,modernizationID=item),
+                                     port_ships.SHIPS[sekiryu.SHIP],slots)
+            return port_arena.native_ship(state,sekiryu.SHIP)
+        base, regular, solar = stats(), stats(standard), stats(dedicated)
+        for source in ('ship','plane'):
+            self.assertAlmostEqual(solar['visibility'][source],base['visibility'][source]*.80)
+            self.assertLess(solar['visibility'][source],regular['visibility'][source])
+        self.assertAlmostEqual(solar['targetShift'],base['targetShift']*1.20)
+        self.assertGreater(solar['targetShift'],regular['targetShift'])
+
     def test_fitting_and_isolation(self):
         import port_items, arena_effects
         ship = port_ships.SHIPS[sekiryu.SHIP]

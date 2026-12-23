@@ -485,7 +485,7 @@ for slot,(label,template,effects) in enumerate((
         ('Bulkhead','PCM020_DamageControl_Mod_I',dict(burnProb=.85,floodProb=.85)),
         ('Service','PCM009_FlightControl_Mod_I',dict(airplanesPrepareTime=.70)),
         ('Drive','PCM024_Engine_Mod_II',dict(engineForwardUpTime=.70,engineBackwardUpTime=.70,SGRepairTime=.8)),
-        ('Stealth','PCM027_ConcealmentMeasures_Mod_I',dict(visibilityDistCoeff=.88,shootShift=1.05)),
+        ('Stealth','PCM027_ConcealmentMeasures_Mod_I',dict(visibilityDistCoeff=.80,shootShift=1.20)),
         ('Airframe','PCM017_Airplanes_Mod_III',dict(airplanesFighterVitalityTime=1.30,airplanesBomberVitalityTime=1.30)),
         ('Boost','PCM016_FlightControl_Mod_II',dict(airplanesSpeed=1.20)),
         ('Escort','PCM018_AirDefense_Mod_III',dict(AAAura=1.15,GSShotDelay=.90)))):

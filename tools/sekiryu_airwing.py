@@ -250,14 +250,14 @@ def interface(client,stage):
         ('隔离舱','起火和进水概率 -15%。'),
         ('整备工场','所有舰载机整备时间 -30%。'),
         ('动力调节','前进和倒车达到最大功率的时间 -30%，舵机修复时间 -20%。'),
-        ('光学遮蔽','被侦测距离 -12%，敌方炮弹散布 +5%。'),
+        ('光学遮蔽','海面和空中被侦测距离 {visibilityDistCoeff:+.0%}，敌方对本舰的炮弹散布半径 {shootShift:+.0%}。'),
         ('机体强化','战斗机、鱼雷机和俯冲轰炸机生命值 +30%。'),
         ('航空推进','舰载机飞行速度 +20%。'),
         ('近卫火控','防空伤害 +15%，副炮装填时间 -10%。')]
-    for code,slot,_,_,_ in balance.SEKIRYU_MODS.values():
+    for code,slot,_,_,effects in balance.SEKIRYU_MODS.values():
         title,desc = labels[slot]
         entries['IDS_TITLE_'+code.upper()] = '赤龙专属 · '+title
-        entries['IDS_DESC_'+code.upper()] = desc
+        entries['IDS_DESC_'+code.upper()] = desc.format(**{k:v-1 for k,v in effects.items()})
         badge(slot).save(icons/('icon_modernization_'+code+'.png'))
     for _,stock,_,code,_,_ in balance.SEKIRYU_PLANES:
         entries['IDS_'+code.upper()] = 'ARP '+entries['IDS_'+stock.upper()]
