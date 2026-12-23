@@ -20,6 +20,26 @@ use wgtk::app::client::element::{SetGameTime, TickSync, UpdateFrequencyNotificat
 // Derive both clock messages from elapsed time so stalls do not shift the clock.
 const GAME_TICKS_PER_SECOND: u8 = 7;
 
+// Yield to the native movement clock even when the response directory or
+// client socket stays busy. Never interrupt an individual response or bundle.
+pub struct BattleWork {
+    deadline: Instant,
+}
+
+impl BattleWork {
+    const SLICE: Duration = Duration::from_millis(4);
+
+    pub fn new(start: Instant) -> Self {
+        Self { deadline: start + Self::SLICE }
+    }
+
+    pub fn yield_due(&mut self, now: Instant) -> bool {
+        if now < self.deadline { return false; }
+        self.deadline = now + Self::SLICE;
+        true
+    }
+}
+
 fn game_ticks(elapsed: Duration) -> u32 {
     let ticks = elapsed.as_nanos() * u128::from(GAME_TICKS_PER_SECOND) / 1_000_000_000;
     ticks.min(u128::from(u32::MAX)) as u32
@@ -71,11 +91,24 @@ struct MotionTiming {
     max_snapshot_gap: Duration,
     empty_ticks: u64,
     pending_empty_ticks: u64,
+    first_snapshot: Option<Instant>,
+    slow_snapshots: u64,
+    sources_since_snapshot: u64,
+    frame_age_ms: Option<u64>,
+    worst_gap: Option<serde_json::Value>,
 }
 
 impl MotionTiming {
+    fn worker_frame(&mut self, published_ms: u64, received_ms: u64) {
+        // Wall-clock changes must never feed the monotonic game clock.
+        if let Some(age) = received_ms.checked_sub(published_ms) {
+            self.frame_age_ms = self.frame_age_ms.max(Some(age));
+        }
+    }
+
     fn source_batch(&mut self, now: Instant) {
         self.source_batches += 1;
+        self.sources_since_snapshot += 1;
         if let Some(previous) = self.latest_source.replace(now) {
             self.max_source_gap = self.max_source_gap.max(now.duration_since(previous));
         }
@@ -84,9 +117,23 @@ impl MotionTiming {
     fn snapshot(&mut self, now: Instant, carries_positions: bool) {
         if carries_positions {
             self.snapshots += 1;
+            let first = *self.first_snapshot.get_or_insert(now);
             if let Some(previous) = self.latest_snapshot.replace(now) {
-                self.max_snapshot_gap = self.max_snapshot_gap.max(now.duration_since(previous));
+                let gap = now.duration_since(previous);
+                if gap > Duration::from_millis(200) { self.slow_snapshots += 1; }
+                if gap > self.max_snapshot_gap {
+                    self.max_snapshot_gap = gap;
+                    self.worst_gap = Some(serde_json::json!({
+                        "sinceFirstSnapshotMs": now.duration_since(first).as_millis() as u64,
+                        "sourceBatches": self.sources_since_snapshot,
+                        "maxWorkerFrameAgeMs": self.frame_age_ms,
+                        "lastSourceAgeMs": self.latest_source.map(|t| now.duration_since(t).as_millis() as u64),
+                        "clockOnlyTicks": self.pending_empty_ticks,
+                    }));
+                }
             }
+            self.sources_since_snapshot = 0;
+            self.frame_age_ms = None;
             self.empty_ticks += std::mem::take(&mut self.pending_empty_ticks);
         } else if self.latest_snapshot.is_some() {
             // Only count misses bounded by actual snapshots. The clock also
@@ -102,6 +149,8 @@ impl MotionTiming {
             "snapshots": self.snapshots,
             "clockOnlyTicksBetweenSnapshots": self.empty_ticks,
             "maxSnapshotGapMs": self.max_snapshot_gap.as_secs_f64() * 1000.,
+            "snapshotsOver200Ms": self.slow_snapshots,
+            "worstSnapshotGap": self.worst_gap,
         })
     }
 }
@@ -325,6 +374,14 @@ impl WowsBase {
 
     pub fn address(&self) -> io::Result<SocketAddr> { self.socket.addr() }
 
+    pub fn in_battle(&self) -> bool {
+        self.peers.values().any(|peer| peer.account_created && peer.player_type == 1)
+    }
+
+    pub fn worker_frame(&mut self, published_ms: u64, received_ms: u64) {
+        self.motion_timing.worker_frame(published_ms, received_ms);
+    }
+
     /// Called only under the existing isolated --battle-experiment gate.
     /// Build 1219756 registers tickSync as a single-byte timestamp. Only
     /// Avatar (entity 1) is in battle, Account (entity 3) stays on port time.
@@ -371,7 +428,24 @@ impl WowsBase {
         Ok(())
     }
 
-    pub fn take_requests(&mut self) -> Vec<(SocketAddr, Option<u32>, u16, u8, Vec<u8>)> { std::mem::take(&mut self.requests) }
+    pub fn take_requests(&mut self) -> Vec<(SocketAddr, Option<u32>, u16, u8, Vec<u8>)> {
+        let mut requests = std::mem::take(&mut self.requests);
+        // Avatar 43 only replaces cursor[weapon] (entity prefix + <3fB>).
+        // Collapse adjacent samples before writing IPC files. A shot, a lock,
+        // another weapon or any request with a reply is always a barrier.
+        requests.dedup_by(|later, earlier| {
+            if let ((a, None, 1, 43, new), (b, None, 1, 43, old)) = (later, earlier) {
+                if a == b && new.len() == 17 && old.len() == 17
+                    && new[..4] == [0; 4] && old[..4] == [0; 4]
+                    && matches!(new[16], 0 | 2) && new[16] == old[16] {
+                    std::mem::swap(new, old);
+                    return true;
+                }
+            }
+            false
+        });
+        requests
+    }
 
     pub fn diagnostics(&self) -> serde_json::Value {
         serde_json::json!({"packetsReceived": self.received_packets, "keepalivesSent": self.keepalives_sent,
@@ -587,6 +661,50 @@ mod battle_clock_tests {
     }
 
     #[test]
+    fn cursor_bursts_keep_the_last_aim_before_each_order() {
+        let mut base = WowsBase::bind("127.0.0.1:0".parse().unwrap(), 1).unwrap();
+        let address = "127.0.0.1:12000".parse().unwrap();
+        let aim = |x: u8, weapon| {
+            let mut data = vec![0; 17];
+            data[4..8].copy_from_slice(&f32::from(x).to_le_bytes());
+            data[16] = weapon;
+            (address, None, 1, 43, data)
+        };
+        let shot = (address, None, 1, 45, vec![0; 4]);
+        let mut reply = aim(6, 2);
+        reply.1 = Some(7);
+        let mut other = aim(8, 2);
+        other.0 = "127.0.0.1:12001".parse().unwrap();
+        base.requests = vec![aim(1,0), aim(2,0), aim(3,0), shot.clone(), aim(4,0),
+            aim(5,2), reply.clone(), aim(7,2), other.clone()];
+        assert_eq!(base.take_requests(), vec![aim(3,0), shot, aim(4,0), aim(5,2), reply, aim(7,2), other]);
+        assert!(base.take_requests().is_empty());
+    }
+
+    #[test]
+    fn busy_socket_and_slow_response_batches_service_the_movement_clock() {
+        let start = Instant::now();
+        for (count, ms) in [(128, 1), (16, 77)] {
+            let mut work = BattleWork::new(start);
+            let mut previous = Some(0);
+            let mut ticks = Vec::new();
+            let mut checks = 0;
+            for i in 1..=count {
+                let elapsed = Duration::from_millis(i * ms);
+                if work.yield_due(start + elapsed) {
+                    checks += 1;
+                    if let Some(stamp) = battle_tick(elapsed, &mut previous) {
+                        ticks.push(stamp.tick);
+                    }
+                }
+            }
+            assert_eq!(checks, if ms == 1 { 32 } else { 16 });
+            // Even a 1.232 s response batch serves all eight due ticks.
+            assert_eq!(ticks, (1..=game_ticks(Duration::from_millis(count * ms)) as u8).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
     fn motion_timing_distinguishes_source_gaps_and_unsent_positions() {
         let mut timing = MotionTiming::default();
         let start = Instant::now();
@@ -596,15 +714,25 @@ mod battle_clock_tests {
         timing.snapshot(at(143), true);
         timing.snapshot(at(286), false);
         timing.source_batch(at(315));
+        timing.worker_frame(300, 315);
+        timing.worker_frame(420, 415);
+        timing.worker_frame(410, 415);
         timing.source_batch(at(415));
         timing.snapshot(at(429), true);
-        timing.snapshot(at(572), false);
+        timing.source_batch(at(535));
+        timing.snapshot(at(572), true);
+        timing.snapshot(at(715), false);
         let diagnostics = timing.diagnostics();
-        assert_eq!(diagnostics["sourceBatches"], 3);
-        assert_eq!(diagnostics["snapshots"], 2);
+        assert_eq!(diagnostics["sourceBatches"], 4);
+        assert_eq!(diagnostics["snapshots"], 3);
         assert_eq!(diagnostics["clockOnlyTicksBetweenSnapshots"], 1);
         assert_eq!(diagnostics["maxSourceGapMs"], 185.);
         assert_eq!(diagnostics["maxSnapshotGapMs"], 286.);
+        assert_eq!(diagnostics["snapshotsOver200Ms"], 1);
+        assert_eq!(diagnostics["worstSnapshotGap"], serde_json::json!({
+            "sinceFirstSnapshotMs": 286, "sourceBatches": 2, "maxWorkerFrameAgeMs": 15,
+            "lastSourceAgeMs": 14, "clockOnlyTicks": 1,
+        }));
     }
 }
 

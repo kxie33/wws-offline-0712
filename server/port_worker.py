@@ -168,14 +168,16 @@ def main(pid):
     timer = ctypes.windll.winmm if arena else None
     precise_timer = False
     previous_gc = None
-    profile = ready.get('testProfile') and arena is not None
+    profile = ready.get('testProfile')
     last_frame = None
+    next_report = 0.
     try:
         while kernel.WaitForSingleObject(handle,0)==258 and not os.path.exists(os.path.join(STATE,'stop.flag')):
             running = arena is not None and arena.phase=='running'
             if running!=(previous_gc is not None):
                 previous_gc=battle_collections(running,previous_gc)
                 last_frame=None
+                next_report=0.
             if timer and running!=precise_timer:
                 if running:
                     precise_timer = timer.timeBeginPeriod(1)==0
@@ -193,7 +195,7 @@ def main(pid):
             # takes long enough that the very next tick is already due.
             if request is None or request_budget==0:
                 request_budget=REQUESTS_PER_TICK
-                if profile and running:
+                if running:
                     frame_start=arena.clock()
                 try:
                     outgoing=arena.tick() if arena and login else {}
@@ -201,20 +203,25 @@ def main(pid):
                     traceback.print_exc()
                     outgoing=arena.recover()
             if outgoing:
-                if profile and running:
+                if running:
                     before_publish=arena.clock()
+                    # Local IPC metadata only. Use wall time across processes,
+                    # never to advance physics or timestamp a native packet.
+                    outgoing['frameUnixMs']=int(time.time()*1000)
                 arena.serial+=1
                 # Publish the physics frame before handling input against
                 # that frame, even when the next tick will already be due.
                 tick_name='%d-%012d-arena-%012d.json'%(pid,seq,arena.serial)
                 publish(os.path.join('native-responses',tick_name),
                         dict(outgoing,serverPid=pid,loginNumber=login,request=tick_name),ipc)
-                if profile and running and arena.phase=='running':
+                if running and arena.phase=='running':
                     now=arena.clock()
                     cost=now-frame_start
                     gap=now-last_frame if last_frame is not None else 0.
                     last_frame=now
-                    if cost>.045 or gap>.08:
+                    if (profile and (cost>.045 or gap>.08)) or (
+                            now>=next_report and (cost>.08 or gap>.12)):
+                        next_report=now+1.
                         events=arena.duel.effects.pending
                         sys.stdout.write('arena timing %s cost_ms %s gap_ms %s pending %s trails %s simulation_ms %s publish_ms %s\n'%(
                             round(arena.duel.clock,3),round(cost*1000.,2),round(gap*1000.,2),len(events),

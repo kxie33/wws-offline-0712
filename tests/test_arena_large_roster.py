@@ -235,7 +235,7 @@ class LargeRoster(unittest.TestCase):
         clock = port_arena.time = Clock()
         arena = Arena(None)
         arena.duel = self.duel
-        arena.duel.step_interval = 1./port_arena.SIMULATION_HZ
+        arena.duel.step_interval = 1./arena.simulation_hz
         arena.random_battle = DOMINATION
         arena.objectives = self.duel.objectives = Objectives(DOMINATION)
         arena.objective_state = arena.objectives.native_state()
@@ -254,7 +254,7 @@ class LargeRoster(unittest.TestCase):
         for poll in xrange(1,5):
             clock.now = arena.at + .05 + poll*.01
             self.assertFalse(arena.tick())
-        self.assertEqual(arena.objectives.clock,1./port_arena.SIMULATION_HZ)
+        self.assertEqual(arena.objectives.clock,1./arena.simulation_hz)
 
     def test_mode_selection_uses_queue_one_and_arms_race_tier_gate(self):
         import sqlite3

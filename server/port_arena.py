@@ -64,8 +64,11 @@ LOAD_TIMEOUT_TEXT=u'战斗加载超时（%s），已返回港口。本局未结�
 LOAD_FAILURE_TEXT=u'战斗加载中断（%s），已返回港口。本局未结算，请重新排队。'
 RESULTS_AFTER_DOCK=.25
 BATTLE_STARTED,BATTLE_COUNTDOWN,BATTLE_WAITING=0,1,2
-# Three simulation samples per native 7 Hz movement clock.
-SIMULATION_HZ=21
+# The 1219756 transport sends one position per ship per 7 Hz clock tick.
+# Some installed refresh-rate patches raise SIMULATION_HZ to 63 on import.
+# More than three samples per tick just builds a queue of obsolete positions.
+MAX_SIMULATION_HZ=3*7
+SIMULATION_HZ=MAX_SIMULATION_HZ
 RANDOM_TEAM_SIZE=TEAM_SIZES[RANDOM_QUEUE]
 COOP_TEAM_SIZE=TEAM_SIZES[COOP_QUEUE]
 RANDOM_QUEUE_SECONDS=12
@@ -580,6 +583,7 @@ class Arena(object):
         self.w=ArenaCodec()
         self.db=db
         self.clock=clock or time.time
+        self.simulation_hz=min(SIMULATION_HZ,MAX_SIMULATION_HZ)
         self.phase='port'
         self.at=0
         self.results_due=0.
@@ -954,7 +958,7 @@ class Arena(object):
         else:
             self.duel=Duel(self.w,self.ship,self.bot,self.air)
         self.duel.effects.trace_match=self.identifier
-        self.duel.step_interval=1./SIMULATION_HZ
+        self.duel.step_interval=1./self.simulation_hz
         self.preloaded_armor.clear()
         self.armor_preload=iter(())
         self.initial_routes=iter(())
@@ -1101,7 +1105,7 @@ class Arena(object):
             before_tick=self.duel.clock
             # Use the latest simulation deadline. Polling jitter must not
             # shift future samples or make a delayed step replay old packets.
-            sample=int(elapsed*SIMULATION_HZ)/float(SIMULATION_HZ)
+            sample=int(elapsed*self.simulation_hz)/float(self.simulation_hz)
             updates=[]
             if left!=self.remaining:
                 self.remaining=left

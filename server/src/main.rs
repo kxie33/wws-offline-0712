@@ -259,12 +259,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .filter(|entry| entry.as_ref().map_or(true, |e| e.file_name().to_string_lossy().ends_with(".json")))
                 .collect::<Result<Vec<_>, _>>()?;
             responses.sort_by_key(|entry| entry.file_name());
+            let mut work = wows_base::BattleWork::new(Instant::now());
             for entry in responses.into_iter().take(16) {
                 let Some(claimed) = claim_response(&entry.path())? else { break; };
                 let outgoing: serde_json::Value = serde_json::from_slice(&fs::read(&claimed)?)?;
                 let transient = outgoing["transient"].as_bool() == Some(true);
                 if outgoing["serverPid"].as_u64() == Some(std::process::id() as u64)
                     && outgoing["loginNumber"].as_u64() == Some(counts.1) {
+                    if let Some(ms) = outgoing["frameUnixMs"].as_u64() {
+                        let received = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
+                        base.worker_frame(ms, received);
+                    }
                     let peers = send_streams(&mut base, &outgoing, allow_battle_wire)?;
                     if !transient { record(&mut log, json!({"event":"native-request-response-sent", "request":outgoing["request"], "peers":peers}))?; }
                 }
@@ -272,6 +277,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     else { fs::rename(&claimed, processed_dir.join(entry.file_name()).with_extension("processed")) };
                 if let Err(error) = retired {
                     if !queue_file_unavailable(&error) { return Err(error.into()); }
+                }
+                if allow_battle_wire && work.yield_due(Instant::now()) && base.in_battle() {
+                    base.sync_battle_clock(&mut last_battle_tick)?;
                 }
             }
         }
@@ -281,19 +289,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Drain the game socket before waiting on LoginApp. The original client
         // sends frequent acknowledgment-only packets; reading one per 100 ms
         // lets them bury gameplay requests and makes a healthy channel time out.
+        let in_battle = allow_battle_wire && base.in_battle();
+        let mut work = wows_base::BattleWork::new(Instant::now());
         for _ in 0..128 {
-        match base.poll(Duration::from_millis(1)) {
-            Ok(Some(event)) => {
-                if event != "wows-idle-packet" && event != "wows-base-method id=0x92 bytes=8" { record(&mut log, json!({"event": event}))?; }
-                if native_experiment && event.contains("wows-account-creation-sent") && root.join("data/native-bootstrap.json").is_file() {
-                    bootstrap_due = Some(Instant::now() + Duration::from_millis(350));
-                }
-            },
-            Ok(None) => break,
-            Err(error) => record(&mut log, json!({"event":"base-protocol-error", "kind":format!("{:?}",error.kind()), "detail":error.to_string()}))?,
-        }
+            match base.poll(Duration::from_millis(1)) {
+                Ok(Some(event)) => {
+                    if event != "wows-idle-packet" && event != "wows-base-method id=0x92 bytes=8" { record(&mut log, json!({"event": event}))?; }
+                    if native_experiment && event.contains("wows-account-creation-sent") && root.join("data/native-bootstrap.json").is_file() {
+                        bootstrap_due = Some(Instant::now() + Duration::from_millis(350));
+                    }
+                },
+                Ok(None) => break,
+                Err(error) => record(&mut log, json!({"event":"base-protocol-error", "kind":format!("{:?}",error.kind()), "detail":error.to_string()}))?,
+            }
+            if in_battle && work.yield_due(Instant::now()) {
+                base.sync_battle_clock(&mut last_battle_tick)?;
+                break;
+            }
         }
         for (peer, request_id, entity_type, method, data) in base.take_requests() {
+            if in_battle && work.yield_due(Instant::now()) {
+                base.sync_battle_clock(&mut last_battle_tick)?;
+            }
             // 1219756 sends an unchanged camera position every rendered frame.
             // Discrete controls, including orders and button edges, always pass.
             if entity_type == 3 { view = [None, None]; }
@@ -325,7 +342,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             fs::write(&temporary, serde_json::to_vec(&document)?)?;
             fs::rename(temporary, requests_dir.join(format!("{name}.json")))?;
         }
-        match app.poll_until(Instant::now() + Duration::from_millis(if allow_battle_wire { 10 } else { 100 })) {
+        let login_wait_ms = if in_battle { 2 } else if allow_battle_wire { 10 } else { 100 };
+        match app.poll_until(Instant::now() + Duration::from_millis(login_wait_ms)) {
             login::Event::Timeout => (),
             login::Event::Ping(ping) => {
                 counts.0 += 1;

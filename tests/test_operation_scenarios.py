@@ -56,6 +56,33 @@ class Operations(unittest.TestCase):
         for _ in range(15):
             self.advance(2)
 
+    def test_high_refresh_whale_uses_three_samples_per_native_tick(self):
+        import port_arena
+        self.addCleanup(setattr,port_arena,'SIMULATION_HZ',port_arena.SIMULATION_HZ)
+        port_arena.SIMULATION_HZ=63
+        self.start('whale',8)
+        a=self.a
+        self.assertAlmostEqual(a.duel.step_interval,1./21)
+        now=[100.]
+        a.clock=lambda:now[0]
+        a.at=0.
+        a.tick()
+        self.assertEqual(a.phase,'running')
+        updates=[]
+        for i in range(1,64):
+            now[0]=a.at+i/63.+.00001
+            before=a.duel.clock
+            frame=a.tick()
+            if a.duel.clock>before:
+                self.assertTrue(frame['transient'])
+                updates.append(i)
+        self.assertEqual(updates,range(3,64,3))
+        # Resume on the current deadline without replaying missed frames.
+        now[0]=a.at+1.36
+        self.assertTrue(a.tick()['transient'])
+        self.assertAlmostEqual(a.duel.clock,28./21)
+        self.assertFalse(a.tick())
+
     def test_catalog_and_rotation(self):
         maps,settings=BattleDefinitions.dock_maps()
         self.assertEqual(len(maps),len(set(maps)))

@@ -148,6 +148,8 @@ class WorkerTest(unittest.TestCase):
         if not os.path.isdir(self.root):
             os.makedirs(self.root)
         self.folder = tempfile.mkdtemp(dir=self.root,prefix='ocean-worker-test-')
+        # A saved F8 operation must not replace the scripted practice battle.
+        self.replace(port_web,'MODE_FILE',os.path.join(self.folder,'battle-mode.json'))
         # Use the maps advertised by this session, not a cached daily
         # login from an earlier launch of the installed service.
         os.mkdir(os.path.join(self.folder,'data'))
@@ -397,8 +399,11 @@ class WorkerTest(unittest.TestCase):
         self.assertTrue(in_tick.wait(2.))
         self.submit(137,reply=False)
         release_tick.set()
-        self.assertTrue(self.read()['transient'])
+        frame = self.read()
+        self.assertTrue(frame['transient'])
+        self.assertGreater(frame['frameUnixMs'],0)
         response = self.read()
+        self.assertNotIn('frameUnixMs',response)
         self.assertEqual(response['request'],'%d-%012d.json'%(self.pid,self.sequence))
         self.assertEqual([packet['id'] for packet in response['wireMessages']],[26,69])
 
