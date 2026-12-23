@@ -5,6 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'server'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools'))
 import native_bootstrap
 import port_arena
 import port_items
@@ -124,6 +125,37 @@ class XiPortTests(unittest.TestCase):
             # F9 and native use the same dock entry. Neither route may grant a duplicate.
             params = dict(ship=[SHIPS[child]['index']], operation=['unlock-super'])
             self.assertRaises(ValueError, port_tech_tree.apply, state, params)
+
+    @unittest.skipUnless(port_ships.NATIVE_RESEARCH, 'requires the native research overlay')
+    def test_client_resolves_local_ship_names_before_calculating_xp_deficits(self):
+        import native_balance
+        class GameParams(object):
+            data = {}
+
+        class PriceList(object):
+            def getPrice(self, obj, currency):
+                return prices.get((obj, currency))
+
+        prices = {}
+        for sid, route in port_ships.NATIVE_RESEARCH.items():
+            marker = type('Ship', (), dict(id=sid, offlineResearchID=sid))
+            GameParams.data[str(route['name'])] = marker()
+            prices[sid, 'XP'] = route['xp']
+            prices[sid, 'CR'] = route['credits']
+        # A local model code need not encode the imported ship's numeric ID.
+        # The login screen builds these rows before an account is loaded.
+        exec native_balance.RESEARCH_PRICES in dict(PriceList=PriceList, GameParams=GameParams)
+        lookup = PriceList()
+        for sid,route in port_ships.NATIVE_RESEARCH.items():
+            name = str(route['name'])
+            self.assertEqual(max(0,lookup.getPrice(name,'XP')-0),route['xp'])
+            self.assertEqual(lookup.getPrice(name,'CR'),route['credits'])
+            self.assertEqual(lookup.getPrice(sid,'XP'),route['xp'])
+        GameParams.data['stock'] = type('Stock', (), dict(id=9))()
+        GameParams.data['variant'] = type('Variant', (), dict(id=8,offlineResearchID=9))()
+        for name in ('stock','variant','unknown'):
+            prices[name,'XP'] = 123
+            self.assertEqual(lookup.getPrice(name,'XP'),123)
 
     @unittest.skipUnless(port_ships.NATIVE_RESEARCH, 'requires the native research overlay')
     def test_native_and_web_research_share_cost_and_ship_id(self):

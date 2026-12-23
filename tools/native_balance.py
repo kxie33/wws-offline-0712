@@ -550,7 +550,8 @@ def _balance_load(*args, **kwargs):
         info = replace_fields(fields(vessel)['ShipUpgradeInfo'],costGold=0,costSaleGold=0,
                               costXP=route['xp'],costCR=route['credits'])
         group = 'upgradeable' if route['parent'] else 'start'
-        publish(fields(vessel)['name'],replace_fields(vessel,group=group,ShipUpgradeInfo=info))
+        publish(fields(vessel)['name'],replace_fields(vessel,group=group,ShipUpgradeInfo=info,
+                                                       offlineResearchID=int(key)))
         if route['parent']:
             links.append((route['parent'],route['source'].encode('ascii'),int(key)))
     if not plan:
@@ -615,6 +616,34 @@ load = _dive_load
 """
 
 
+RESEARCH_PRICES = """
+# The price list is keyed by numeric ID. ShipInfoSystem also asks for a
+# price by name before login. Some imported names use a local model index
+# which 1219756 converts to the wrong ID, leaving the XP deficit undefined.
+_research_original_price = PriceList.getPrice
+def _research_price(self, obj, currency):
+    if isinstance(obj, basestring):
+        ship = GameParams.data.get(obj)
+        sid = getattr(ship, 'offlineResearchID', None)
+        if sid is not None and ship.id == sid:
+            obj = sid
+    return _research_original_price(self, obj, currency)
+
+PriceList.getPrice = _research_price
+"""
+
+
+def research_prices(raw):
+    code = decode(raw)
+    if code.co_filename == 'OfflineResearchPrices':
+        code = marshal.loads(base64.b64decode(code.co_consts[2]))
+    if not {'GameParams', 'PriceList', 'GlobalPriceList'}.issubset(code.co_names):
+        raise ValueError('Expected the 1219756 price list')
+    original = base64.b64encode(marshal.dumps(code))
+    prefix = 'import marshal,base64\nexec marshal.loads(base64.b64decode(%r)) in globals()\n' % original
+    return wrap(raw,compile(prefix+RESEARCH_PRICES,'OfflineResearchPrices','exec'))
+
+
 def build(source, dest, manifest, install_carrier=False):
     """Stage the overlay and matching installation record together."""
     with open(manifest, 'rb') as stream:
@@ -655,6 +684,10 @@ def build(source, dest, manifest, install_carrier=False):
         prefix = 'import marshal,base64\nexec marshal.loads(base64.b64decode(%r)) in globals()\n' % original
         updated = wrap(raw,compile(prefix+rules+HOOK+DIVE_HOOK+carrier, 'OfflineFittingBalance', 'exec'))
         changes = {name:updated}
+        prices = 'scripts/CommonPrices.pyc'
+        changes[prices] = research_prices(src.read(prices))
+        if prices not in record['modules']:
+            record['modules'].append(prices)
         if carrier:
             from native_sekiryu import slot_patch
             slots = 'scripts/m61dc8260.pyc'
