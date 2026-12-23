@@ -104,6 +104,8 @@ class Asymmetric(unittest.TestCase):
         for wave in range(9):
             self.assertEqual(len(d.fleet.ships),max(33,9+8*(wave+1)))
             self.assertEqual(len(d.fleet.living(1)),8)
+            self.assertTrue(all(s.ocean is not None for s in d.fleet.living(1)))
+            self.assertEqual(len(set(s.ocean for s in d.fleet.ships.values() if s.team and s.ocean)),8*(wave+1))
             for s in d.fleet.living(1):
                 self.assertNotIn(s.identity,last)
                 self.assertEqual(s.hp,s.full)

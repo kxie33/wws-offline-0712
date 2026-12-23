@@ -159,6 +159,7 @@ class ShipState(object):
         self.shore_reverse = None
         self.navigation = Navigation(driver.identity) if driver.identity!=PLAYER else None
         self.standoff = Standoff(ship, random.Random()) if self.navigation else None
+        self.ocean = None
         self.secondary_ready = [0.]*len(ship['secondaries'])
         self.secondary_targets = [0]*len(ship['secondaries'])
         self.fire = None
@@ -971,6 +972,12 @@ class FleetDuel(Duel):
             self._npc_steer(state,station,objectives.throttle(state))
             nav.steer(self.clock,state,self.fleet.living(state.team),known)
             return
+        if state.ocean and state.ocean.role!='balanced':
+            order=state.ocean.helm(self.clock,state,target,known,self.fleet,station)
+            if order:
+                self._npc_steer(state,*order)
+                nav.steer(self.clock,state,self.fleet.living(state.team),known)
+                return
         if getattr(objectives,'newport',False) and distance(state.position,station)>65.:
             self._npc_steer(state,station,.92)
             nav.steer(self.clock,state,self.fleet.living(state.team),known)
@@ -1032,6 +1039,8 @@ class FleetDuel(Duel):
             self._npc_steer(state,operation.npc_goal(state),.65,False)
             return []
         target = npc_target(state,known)
+        if state.ocean and state.ocean.role in ('hunter','sniper','torpedo'):
+            target=state.ocean.target(self.clock,state,known,target)
         if getattr(operation,'scripted',False):
             target=operation.priority(state,known) or target
         if getattr(operation,'newport',False) and state.identity in (2016,2017) and operation.success:

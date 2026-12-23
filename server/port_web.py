@@ -12,7 +12,7 @@ HOST='127.0.0.1:20714'
 BASE='http://'+HOST
 PAGES={'armory':'兵工厂','shop':'高级商店','inventory':'仓库','roster':'军团','guide':'港口指南','tech-tree':'新版科技线',
        'profile':'账号','results':'近期战绩','settings':'设置'}
-FORM_PAGES=('roster','shop','armory','inventory','settings','tech-tree')
+FORM_PAGES=('roster','shop','armory','inventory','settings','tech-tree','division')
 KINDS={'Flags':'信号旗','Camouflage':'涂装','Ability':'消耗品','Modernization':'升级品','Ensign':'旗帜'}
 NATIONS={'Japan':'日本','USA':'美国','Germany':'德国','Russia':'苏联','United_Kingdom':'英国','Pan_Asia':'泛亚','Poland':'波兰','Commonwealth':'联邦','Italy':'意大利','France':'法国','Pan_America':'泛美'}
 _locale='texts/zh_cn/LC_MESSAGES/global.mo'
@@ -269,7 +269,8 @@ def asymmetric_page(server,params):
     strong,b,small,span{display:block}strong{font-size:34px;margin:16px}small{color:#ffda80;margin-top:15px}
     </style><h1>战斗模式</h1><em>当前选择　%s</em>
     <form method="post" action="/asymmetric"><input type="hidden" name="form" value="%s">%s</form>
-    <p>%s</p><a href="/arp-equipment" style="width:auto;padding:12px 28px">ARP 装备参数　›</a>
+    <p>%s</p><a href="/division" style="width:auto;padding:12px 28px">军团与 AI 编队　›</a>
+    <a href="/arp-equipment" style="width:auto;padding:12px 28px">ARP 装备参数　›</a>
     <p>极限挑战　·　3 艘 X 级友舰　·　敌方至多 4 艘驱逐舰，0–2 艘航母<br>
     行动　·　可跨级参战。占领补给圈可提升航速、缩短装填时间，靠近维修船每秒恢复 0.5%% 耐久。<br>
     港口仍显示随机战。按 F8 可随时更改，选择普通随机战即可恢复。</p>
@@ -315,6 +316,9 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
                         raise ValueError('Invalid shop action')
                     elif path=='roster':
                         msg=port_clan.apply(state,params)
+                    elif path=='division':
+                        import port_division
+                        msg=port_division.apply(state,params)
                     elif path=='settings':
                         msg=port_modifiers.apply(state,params)
                     elif path=='tech-tree':
@@ -336,7 +340,7 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
                 if calls:self.server.notify(calls)
                 return msg
             except (ValueError,KeyError,OverflowError) as exc:
-                if path=='roster' and exc.args and isinstance(exc.args[0],unicode):
+                if path in ('roster','division') and exc.args and isinstance(exc.args[0],unicode):
                     return cgi.escape(exc.args[0])
                 if path=='settings':
                     if params.get('operation')==['playerName']:
@@ -358,7 +362,8 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
                 band=parse_qs(target.query).get('band',['veteran'])[0]
                 if band not in operation_center.BY_KEY:
                     return self.send_error(404)
-                return self.reply(operation_center.page(self.server,None,band),'text/html; charset=utf-8')
+                preview=parse_qs(target.query).get('action',[None])[0]
+                return self.reply(operation_center.page(self.server,None,band,preview),'text/html; charset=utf-8')
             if resource=='/newport-briefing.png':
                 with open(os.path.join(ROOT,'newport_briefing.png'),'rb') as image:
                     return self.reply(image.read(),'image/png')
@@ -373,7 +378,7 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
                 return
         path=resource.strip('/')
         if path.startswith('roster/'):path='roster'
-        if path not in ('asymmetric','newport') and path not in PAGES:return self.send_error(404)
+        if path not in ('asymmetric','newport','division') and path not in PAGES:return self.send_error(404)
         params=None
         if write:
             if path not in ('asymmetric','newport') and path not in FORM_PAGES:return self.send_error(405)
@@ -382,7 +387,7 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
                 return self.send_error(403)
             try:n=int(self.headers.get('Content-Length','0'))
             except ValueError:return self.send_error(400)
-            if not 0<n<=(4096 if path in ('roster','settings') else 256):return self.send_error(400)
+            if not 0<n<=(4096 if path in ('roster','settings','division') else 256):return self.send_error(400)
             if self.headers.gettype()!='application/x-www-form-urlencoded':return self.send_error(415)
             params=parse_qs(self.rfile.read(n),keep_blank_values=True)
         if path=='newport':
@@ -395,6 +400,10 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
             state=port_store.read(db)
         finally:db.close()
         nonce=self.server.new_form(path) if path in FORM_PAGES else ''
+        if path=='division':
+            import port_division
+            kind=parse_qs(target.query).get('kind',['Destroyer'])[0]
+            return self.reply(port_division.render(state,nonce,msg,kind),'text/html; charset=utf-8')
         self.reply(render(state,path,nonce,msg),'text/html; charset=utf-8')
 
 def start(notify,port=20714,database=None):

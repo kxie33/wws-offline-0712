@@ -573,6 +573,36 @@ class PortWebTests(unittest.TestCase):
         self.assertEqual(self.state()['wallet']['credits'], 3750 * balance)
         self.assertEqual(self.state()['storage'].get(CAMOUFLAGE, 0), 0)
 
+    def test_ocean_division_web_management(self):
+        import port_division
+        def post(action,**params):
+            return self.page('division',action=action,form=self.form('division'),**params)
+        before=self.state()
+        self.assertIn('href="/division"',self.page('asymmetric'))
+        self.assertIn(u'免费创建军团',self.page('division'))
+        self.assertIn(u'北海',post('create',name=u'北海',tag='NAVY'))
+        self.assertIn('href="/division"',self.page('roster'))
+        kind='Battleship'
+        pool=port_division.ships()[kind]
+        self.assertIn(u'狙击',self.page('division?kind=Battleship'))
+        oldtoken=self.form('division')
+        self.page('division',form=oldtoken,action='recruit',kind=kind,role='sniper',callsign='Vega',sid=pool[0])
+        uid=self.state()['localClan']['officers'][0]['uid']
+        self.assertIn(u'已提交',self.page('division',form=oldtoken,action='deploy',uid=uid))
+        self.assertIn(u'僚舰 01',post('deploy',uid=uid))
+        self.assertIn('Orion',post('edit',uid=uid,kind=kind,role='push',callsign='Orion',sid=pool[-1]))
+        self.assertEqual(self.state()['localClan']['officers'][0]['sid'],pool[-1])
+        self.assertIn('value="annihilation" checked',self.page('newport?band=veteran&action=annihilation'))
+        post('reserve',uid=uid)
+        post('release',uid=uid)
+        self.assertEqual(len(self.state()['localClan']['officers']),1)
+        post('release',uid=uid,confirm='yes')
+        state=self.state()
+        self.assertEqual(state['localClan']['officers'],[])
+        for key in ('ships','slots','activeShip','crews'):
+            self.assertEqual(state[key],before[key])
+        self.assertEqual(state['wallet']['credits'],before['wallet']['credits'])
+
     def test_chinese_clan_and_oil_donation(self):
         name, about = u'远洋舰队', u'本地测试军团'
         result = self.page('roster', form=self.form('roster'), action='create',

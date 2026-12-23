@@ -17,7 +17,7 @@ MISSIONS = (
     ('newport','防守纽波特海军基地','基地防御',20,'在外围拦截三波敌舰，守住基地。防线未破时，接应罗密欧。靠近维修船可每秒恢复 0.5% 耐久。'),
     ('whale','杀人鲸','港口突袭',25,'突入港湾，歼灭两批守军。清港后向西北撤离，无需追击增援。'),
     ('raptor','营救猛禽','航路护送',25,'掩护维修船靠近受损航母猛禽号，在 3 公里内累计维修 90 秒，再护送航母向东撤离。维修船沉没后，友舰可接替抢修。'),
-    ('annihilation','远海歼灭','海上截击',30,'歼灭九波敌舰。西北、正北、东北轮流出现增援。掩护维修船，在时限内清除全部目标。'),
+    ('annihilation','远海歼灭','海上截击',30,'掩护维修船，歼灭九波敌舰。双方 AI 各有战术偏好，可带两名军团成员出战。'),
     ('frontier','终极前沿','机场防御',25,'挡住四波来袭舰队，优先拦截进入南方机场防区的敌舰。守到超时或全歼敌军。'),
 )+tuple(op.brief for op in SCENARIOS)
 KEYS = tuple(row[0] for row in MISSIONS)
@@ -124,7 +124,7 @@ footer{background:#0b293a;padding:16px;border-left:3px solid #65d8ce}
 <div><small>已保存　</small>%s</div></footer></main></html>"""
 
 
-def page(server,params,band_key='veteran'):
+def page(server,params,band_key='veteran',preview=None):
     import port_web
     message = ''
     if params is not None:
@@ -154,6 +154,8 @@ def page(server,params,band_key='veteran'):
     band=BY_KEY[band_key]
     keys=KEYS if band==DEFAULT else SHARED
     checked=current if current in CHOICES and CHOICES[current][0]==band else choice(band,keys[0])
+    if params is None and preview in keys:
+        checked=choice(band,preview)
     cards = []
     for key in keys:
         _,name,kind,minutes,description=CATALOG[key]
@@ -204,7 +206,7 @@ footer{border:0;border-top:1px solid #497481}footer p{margin-top:6px}button{curs
 <div class="brief"><h2 id="title">%s</h2><p id="details">%s</p>
 <p class="supply">补给圈内无敌舰时，连续驻留 6 秒即可占领。首圈限前 4 分钟，航速 +%d%%。次圈武器装填时间 −10%%。全队作战舰受益至本局结束。</p></div>
 <div class="cards %s">%s</div>
-<aside class="route" id="route"><div><h2>远海歼灭 · 来袭方向</h2><p>清场后整备，留意下一波方向。</p></div>
+<aside class="route" id="route"><div><h2>远海歼灭 · 来袭方向</h2><a href="/division">管理军团编队　›</a></div>
 <section><small>第 1 / 4 / 7 波</small><h2>西北 ↘</h2></section>
 <section><small>第 2 / 5 / 8 波</small><h2>正北 ↓</h2></section>
 <section><small>第 3 / 6 / 9 波</small><h2>东北 ↙</h2></section></aside>

@@ -103,6 +103,11 @@ def purchase_cost(state, shipLevel, costCR):
     return costCR * (100 - discount) // 100
 
 
+def capacity(state):
+    # Headquarters I raises the initial 30 places to 35, including the player.
+    return modifier(state,'headquarters') or 30
+
+
 def _summary(benefits):
     return '　'.join('{} {:,}'.format(label, amount) for _, label, amount in benefits)
 
@@ -117,7 +122,7 @@ def apply(state, params):
         clan = _identity(params)
         clan.update(founded=_today(), oil=0, contributed=0, base={})
         state['localClan'] = clan
-        return '本机军团已创建，你是唯一成员。'
+        return '本机军团已创建，可免费招募 AI 成员。'
     if not clan:
         raise ValueError('请先创建本机军团。')
     if action == 'edit':
@@ -291,7 +296,7 @@ def _rules(clan):
         <p>各设施独立升级。同一舰级按已建成的最高适用等级计算，百分比不叠加。
         造船厂折扣适用于科技树银币购舰，预览显示原价，实际扣款时结算。
         海军大学增加战舰经验，设计局增加全局经验，海军学院增加指挥官经验，均在对局结束时结算。
-        单人军团仅有一名成员。其余原版百分比和人数上限仅供查看，基地补给按「本机补给规则」计算。</p>
+        军团总部提高成员上限，军团长占用一席。其余原版百分比仅供查看，基地补给按「本机补给规则」计算。</p>
         <table><tr><th>设施</th><th>等级</th><th>石油</th><th>原版效果</th><th>条件</th></tr>{}</table>
         </details>'''.format(''.join(rows))
 
@@ -315,11 +320,13 @@ def render(state, nonce, message=''):
         return ''.join(parts)
     parts.append('''<div class="panel"><div class="sidebar"><small>海军基地　 /　 本机单人军团</small>
         <div class="mark"><b>[{}]</b>　{}</div>
-        <small>成立于 {}　·　成员 1 人</small>
+        <small>成立于 {}　·　成员 {} / {} 人</small>
+        <div class="line"><a href="/division" style="color:#83f5de">招募 AI 成员与管理编队　›</a></div>
         <div class="line">{}　<span class="value">军团长</span>
         <br><small>个人累计贡献　{:,} 石油</small></div>
         <div class="line">{} 可用石油　<b>{:,}</b></div><div class="oil">'''.format(
-            _escape(clan['tag']), _escape(clan['name']), _date(clan['founded']), _escape(player_name(state)),
+            _escape(clan['tag']), _escape(clan['name']), _date(clan['founded']),
+            1+len(clan.get('officers',[])),capacity(state),_escape(player_name(state)),
             clan['contributed'], _icon('oil'), clan['oil']))
     parts.append(_form(nonce, 'donate', '<select name="oil">' + ''.join(
         '<option value="{}">{:,} 银币　兑换 {:,} 石油</option>'.format(n, n*CREDITS_PER_OIL, n)
@@ -352,7 +359,7 @@ def render(state, nonce, message=''):
         <div class="intro">{}</div><div class="edit">{}</div></details>'''.format(
         _escape(clan['about'] or '暂无军团介绍'), _identity_form(nonce, clan)))
     parts.append('<details class="summary leave"><summary>退出并解散军团</summary><div class="edit">'
-                 '<p>你是唯一成员。退出后将永久删除军团、基地、贡献记录和剩余石油，已捐献的银币不会退回。</p>')
+                 '<p>退出后将永久删除军团、AI 成员及战绩、基地、贡献记录和剩余石油，已捐献的银币不会退回。</p>')
     parts.append(_form(nonce, 'disband',
         '<label>输入当前军团标签 <b>{}</b> 确认<input name="confirmTag" maxlength="5" required></label>'
         '<label><input type="checkbox" name="confirm" value="yes" required> 我确认解散军团并放弃剩余石油</label>'

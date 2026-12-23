@@ -361,6 +361,9 @@ class Annihilation(n.Newport):
     waves=9
     size=8
     def __init__(self):
+        import random
+        self.tactics_rng=random.Random()
+        self.division={}
         Objectives.__init__(self,STANDARD,duration=self.op.DURATION)
         self.zones=[]
         self.repair_center=None
@@ -400,16 +403,21 @@ class Annihilation(n.Newport):
         return key>=2001+self.size
 
     def deploy_wave(self,elapsed,ships):
+        from ocean_tactics import assign
         if self.outcome or self.next_at is None or elapsed<self.next_at:
             return
         if self.wave>=3 and (self.detached_at is None or elapsed-self.detached_at<1.):
             return
         rows={s.identity:s for s in ships if s.team}
         if not self.spawns:
+            assign([s for s in ships if not s.team],self.tactics_rng,
+                   {key:member['role'] for key,member in self.division.items()})
             for key,s in rows.items():
                 self.spawns[key]=(s.position,s.yaw)
                 s.reserve=True
         first=2001+self.wave*self.size
+        if first in rows:
+            assign([rows[k] for k in range(first,first+self.size)],self.tactics_rng)
         for key in range(first,first+self.size):
             if key in rows:
                 rows[key].reserve=False
@@ -440,11 +448,16 @@ class Annihilation(n.Newport):
             self.detached_at=duel.clock
             print('annihilation retire before wave=%d first=%d' % (self.wave+1,first))
         if self.pending:
+            arrivals=[]
             for key in self.pending:
                 if key in self.reinforcements:
                     slot=2001+(key-2001)%(3*self.size)
                     duel.add_reinforcement(self.reinforcements[key],*self.spawns[slot])
+                    arrivals.append(duel.fleet.ships[key])
                 out.extend(duel.enter_reinforcement(key))
+            if arrivals:
+                from ocean_tactics import assign
+                assign(arrivals,self.tactics_rng)
             self.pending=[]
             self.detached_at=None
         return out

@@ -672,6 +672,9 @@ class Arena(object):
                     return None
                 if operation:
                     self.bot,self.extras,self.spawns=newport.roster(band.levels[0],draw=FleetDraw(band,action))
+                    if action=='annihilation':
+                        from port_division import muster
+                        division=muster(state,self.extras)
                     sizes=(9,newport.ENEMIES)
                 elif challenge:
                     self.bot,self.extras,self.spawns=challenge_fleet()
@@ -729,6 +732,8 @@ class Arena(object):
                                            score_only=queue==RANDOM_QUEUE)
                 if operation:
                     from operation_support import Support
+                    if action=='annihilation':
+                        self.objectives.division=division
                     goal=(mission.route[0] if hasattr(mission,'route') else mission.goal if mission
                           else (newport.BASE[0],0.,newport.BASE[1]))
                     self.objectives.supply=Support(band,self.spawns[0],goal,self.terrain,
@@ -857,6 +862,9 @@ class Arena(object):
             self.premium_type=2 if wallet.get('wowsPremiumLeft') else 1 if wallet.get('premiumLeft') else 0
             state=copy.deepcopy(before)
             report=arena_results.settle(state,result,self.duel)
+            if not report['duplicate'] and outcome!='left' and getattr(self.objectives,'division',None):
+                from port_division import record
+                record(state,self.objectives.division,self.duel.fleet,outcome)
             self.campaign_before=before.get('campaigns',{})
             self.campaign_after=state.get('campaigns',{})
             delta=port_changes.updates(before,state)
