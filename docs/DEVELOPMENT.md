@@ -1,5 +1,19 @@
 # 开发与验证
 
+## 离线行动的本地资源
+
+行动入口在港口的 F8 菜单中。`server/scenario_catalog.py` 记录新增行动的地图、编队和波次时间，`server/operation_scenarios.py` 负责护航、拦截、占领与胜负判断。战斗逻辑由离线端实现，不依赖官方服务器。当前未设置舰船等级门槛。
+
+在已有离线版的开发环境中，使用 Python 3 从本机资源生成地图碰撞缓存和可选的简报图索引。下例使用环境变量指向两个客户端的根目录。
+
+```powershell
+python -B tools/operation_resources.py "$env:OFFLINE_CLIENT" dist/operations --official "$env:WOWS_CLIENT" --build 13699633
+```
+
+将输出的 `s07_Advance.json`、`s09_LePVE.json`、`s10_USS_CL.json` 与 `operation_art.json` 放在离线端的 `operations.py` 旁。省略 `--official` 和 `--build` 可只生成旧版地图缓存。新版简报图按本机索引读取，包版本或校验不匹配时使用旧版地图图像。索引含本机路径，生成文件不入库。
+
+使用离线端的 Python 2.7 和本地数据运行 `tests/test_operation_scenarios.py`、`tests/test_port_web.py`、`tests/test_arena_asymmetric.py` 与 `tests/test_arena_matchmaking.py` 的 unittest 套件。测试使用独立存档，覆盖任务触发、失败条件、网页排队和普通匹配隔离。
+
 ## 可独立运行的部分
 
 从仓库根目录执行。Rust 使用支持 Edition 2024 的稳定版与 Windows MSVC 工具链。以下命令中的 `python` 指 Python 3.10 或更新版本。

@@ -171,7 +171,9 @@ class Matchmaking(unittest.TestCase):
         self.match(self.ships[1],2)
 
     def test_cooperative_ignores_random_only_scenario_and_map_overrides(self):
-        os.environ.update(WWS0712_RANDOM_BATTLE='ArmsRace',WWS0712_BATTLE_MAP='00_CO_ocean')
+        # Ocean is eligible at tier I. Use a high-tier map that cannot win a
+        # legitimate draw, so this specifically detects a leaked override.
+        os.environ.update(WWS0712_RANDOM_BATTLE='ArmsRace',WWS0712_BATTLE_MAP='40_Okinawa')
         a=self.match(self.ships[1],2)
         self.assertIn(a.objectives.mode,('standard','domination'))
-        self.assertNotEqual(a.map_key,'00_CO_ocean')
+        self.assertNotEqual(a.map_key,'40_Okinawa')

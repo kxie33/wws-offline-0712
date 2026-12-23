@@ -638,7 +638,7 @@ class Arena(object):
             import port_web
             self.battle_mode=port_web.selected_mode() if queue==RANDOM_QUEUE else 'coop'
             import newport, operations
-            mission=operations.MODES.get(self.battle_mode)
+            mission=operations.select(self.battle_mode,tier)
             operation=bool(mission or self.battle_mode=='newport')
             if mission:
                 newport=mission

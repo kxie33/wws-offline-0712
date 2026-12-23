@@ -187,7 +187,8 @@ class ShipRegistry(object):
         return [s for s in self.ships.values() if s.hp>0 and not getattr(s,'reserve',False) and (team is None or s.team==team)]
 
     def hostiles(self,owner):
-        return [s for s in self.living() if s.team!=self.ships[owner].team]
+        return [s for s in self.living() if s.team!=self.ships[owner].team and
+                not getattr(s,'detained',False)]
 
     def apply(self,owner,target,points,kind,source,count=1):
         attacker,victim = self.ships.get(owner),self.ships.get(target)
@@ -951,6 +952,13 @@ class FleetDuel(Duel):
             return
         objectives = getattr(self,'objectives',None)
         station = objectives.npc_goal(state) if objectives else None
+        if getattr(objectives,'scripted',False):
+            if distance(state.position,station)<12.:
+                state.driver.throttle = state.driver.steer = 0.
+                return
+            self._npc_steer(state,station,objectives.throttle(state))
+            nav.steer(self.clock,state,self.fleet.living(state.team),known)
+            return
         if getattr(objectives,'newport',False) and distance(state.position,station)>65.:
             self._npc_steer(state,station,.92)
             nav.steer(self.clock,state,self.fleet.living(state.team),known)
@@ -994,6 +1002,9 @@ class FleetDuel(Duel):
                  if self.sight.is_spotted(state.team,s) and self.sight.in_view(state,s)]
         for contact in known:
             state.last_seen[contact.identity] = contact.position,self.clock
+        if getattr(operation,'scripted',False) and operation.stopped(state):
+            state.driver.throttle = state.driver.steer = 0.
+            return []
         if getattr(operation,'raptor',False) and state.identity in (1008,1009):
             goal = operation.npc_goal(state)
             if (state.identity==1009 and not operation.underway) or (
@@ -1006,9 +1017,13 @@ class FleetDuel(Duel):
             self._npc_steer(state,operation.npc_goal(state),.65,False)
             return []
         target = npc_target(state,known)
+        if getattr(operation,'scripted',False):
+            target=operation.priority(state,known) or target
         if getattr(operation,'newport',False) and state.identity in (2016,2017) and operation.success:
             target=next((s for s in known if s.identity==1009),target)
         self._navigate(state,target,known)
+        if getattr(operation,'scripted',False) and state.ship.get('escort_only') and not state.ship['guns']:
+            return []
         if target is None:
             return state.main_slots.update(self.w,state.driver,None,None,delta,self.clock)[0]
         gap = distance(state.position,target.position)

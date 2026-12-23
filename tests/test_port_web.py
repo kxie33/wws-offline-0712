@@ -46,13 +46,14 @@ class PortWebTests(unittest.TestCase):
         self.assertIn(u'0.5% 耐久',page)
         page=self.page('newport')
         self.assertIn(u'接应罗密欧',page)
-        self.assertNotIn(u'艘',page)
+        self.assertNotIn(u'敌舰数量',page)
         self.assertIn(u'0.5%',page)
-        self.assertEqual(page.count('type="radio"'),5)
+        self.assertEqual(page.count('type="radio"'),15)
         self.assertIn(u'进入行动',page)
         self.assertIn(u'仅选择',page)
         self.assertEqual(page.count(' checked'),1)
-        for mode in ('newport','whale','raptor','frontier','annihilation','random'):
+        import operation_center
+        for mode in operation_center.KEYS+('random',):
             if mode!='random':
                 page=self.page('newport')
                 self.assertIn('value="'+mode+'"',page)
@@ -89,6 +90,9 @@ class PortWebTests(unittest.TestCase):
         self.server.notify=receive
         for mode in operation_center.KEYS:
             self.assertEqual(self.request('/art/operation-'+mode+'.png')[0],'image/png')
+            url = operation_center.port_art.operation_url(mode)
+            self.assertIn(url,self.page('newport'))
+            self.assertEqual(self.request(url)[0],'image/jpeg' if url.endswith('.jpg') else 'image/png')
             key = re.search('name="form" value="([^"]+)"',self.page('newport')).group(1)
             self.assertIn(u'已加入排队',self.page('newport',form=key,choice=mode,intent='launch'))
             self.assertEqual(self.events[-1],('queued',mode,True))

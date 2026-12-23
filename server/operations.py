@@ -2,10 +2,16 @@
 import json, math, os
 import newport as n
 from arena_objectives import Objectives, STANDARD, WIN_SCORE
+from scenario_catalog import SCENARIOS, Scenario
+from operation_scenarios import ScenarioMission
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
 def gap(a,b):
     return math.hypot(a[0]-b[0],a[2]-b[2])
+
+def operation_terrain(key):
+    with open(os.path.join(ROOT,key+'.json'),'rb') as f:
+        return n.Terrain.from_catalog(json.load(f))
 
 class Operation(object):
     DURATION = 1500
@@ -16,8 +22,7 @@ class Operation(object):
         self.ENEMIES = len(self.schedule)
 
     def terrain(self):
-        with open(os.path.join(ROOT,self.KEY+'.json'),'rb') as f:
-            return n.Terrain.from_catalog(json.load(f))
+        return operation_terrain(self.KEY)
 
     def roster(self,tier):
         attackers = [code for wave in self.waves for code in wave]
@@ -96,8 +101,19 @@ OCEAN=OpenSea('00_CO_ocean',(0.,0.,-150.),(0.,0.,0.),
         'GC105 JB006 JD106 GC104 JC034 GB105 JC012 JC009',
         'GB106 JC034 GC106 JD106 JC012 JB006 GC105 JC009')],[0,1,2])
 MODES={'whale':WHALE,'raptor':RAPTOR,'frontier':FRONTIER,'annihilation':OCEAN}
+MODES.update((op.mode,op) for op in SCENARIOS)
+
+def select(mode,tier):
+    op=MODES.get(mode)
+    if mode=='trial' and tier<=4:
+        # Never register a carrier (or an unkillable reserve) for the short routes.
+        return Scenario(*op.brief,key=op.KEY,start=op.start[::2],
+                        route=[op.route[0][::2]],waves=op.waves[:2 if tier<=2 else 3])
+    return op
 
 def mission_for(op):
+    if isinstance(op,Scenario):
+        return ScenarioMission(op)
     return Annihilation() if op is OCEAN else Mission(op)
 
 

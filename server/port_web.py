@@ -5,6 +5,7 @@ import BaseHTTPServer,SocketServer,threading,os,sqlite3,gettext,cgi,base64,copy,
 from urlparse import urlsplit,parse_qs
 import port_store,port_ships,port_items,port_changes,port_clan
 import port_art,port_arsenal,port_modifiers
+import operation_center
 from native_bootstrap import ROOT
 
 HOST='127.0.0.1:20714'
@@ -118,6 +119,8 @@ MODE_FILE=os.path.join(ROOT,'saves','f8-mode.txt')
 MODES={'annihilation':'行动 · 远海歼灭','whale':'行动 · 杀人鲸','raptor':'行动 · 营救猛禽','frontier':'行动 · 终极前沿','newport':'行动 · 防守纽波特','random':'普通随机战','challenge':'极限挑战','asymmetric1':'不对称作战 I','asymmetric2':'不对称作战 II'}
 
 
+MODES.update((key,'行动 · '+name) for key,name,_,_,_ in operation_center.MISSIONS)
+
 def select_asymmetric(mode):
     if mode not in MODES:
         raise ValueError('Unknown queue mode')
@@ -136,7 +139,6 @@ def selected_mode():
 
 
 def newport_briefing(server):
-    import operation_center
     return operation_center.page(server,None)
 
 
@@ -256,8 +258,8 @@ def asymmetric_page(server,params):
                                 ('newport','纽波特防守','20 分钟 · 三波防守与三路总攻',100),
                                 ('random','12 对 12','同级及相邻等级混合',120)]:
         if key=='newport':
-            cards.append('<a href="/newport" class="%s"><b>行动</b><strong>行动简报</strong><span>纽波特 · 杀人鲸</span><small>营救猛禽 · 终极前沿 · 远海歼灭</small></a>' %
-                         ('active' if current==key else ''))
+            cards.append('<a href="/newport" class="%s"><b>行动</b><strong>行动简报</strong><span>护航 · 防御 · 突袭</span><small>共 %d 项行动 · 查看任务和地图</small></a>' %
+                         ('active' if current in operation_center.KEYS else '',len(operation_center.KEYS)))
             continue
         cards.append('<button name="choice" value="%s" class="%s"><b>%s</b><strong>%s</strong>'
                      '<span>%s</span><small>基础收益 %d%%</small></button>'%
@@ -387,7 +389,6 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
             if self.headers.gettype()!='application/x-www-form-urlencoded':return self.send_error(415)
             params=parse_qs(self.rfile.read(n),keep_blank_values=True)
         if path=='newport':
-            import operation_center
             return self.reply(operation_center.page(self.server,params),'text/html; charset=utf-8')
         if path=='asymmetric':
             return self.reply(asymmetric_page(self.server,params),'text/html; charset=utf-8')

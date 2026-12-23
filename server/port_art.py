@@ -1,5 +1,6 @@
 """Read-only access to the 1219756 client's own GUI art, by catalog identifier."""
-import os,struct,zlib
+import json,os,struct,zlib
+from scenario_catalog import SCENARIOS
 from native_bootstrap import ROOT
 from port_ships import SHIPS
 from ship_extensions import PACKAGE
@@ -41,8 +42,15 @@ def manifest(catalog):
     for mode,asset in [('newport','pcvo004_op_01_04_s02_naval_defense'),
                        ('whale','pcvo002_op_01_02_s01_navalbase'),
                        ('raptor','pcvo003_op_01_03_s03_labyrinth'),
-                       ('frontier','pcvo009_op_02_02_s06_atoll')]:
+                       ('frontier','pcvo009_op_02_02_s06_atoll'),
+                       ('aegis','pcvo001_op_01_01_37_ridge'),
+                       ('narai','pcvo008_op_02_03_s07_advance'),
+                       ('hermes','pcvo010_op_09_s09_lepve'),
+                       ('cherry','pcvo011_op_10_s10_uss_cl')]:
         bind('operation-'+mode+'.png','pve/operation_briefing/'+asset+'.png')
+    for op in SCENARIOS:
+        if '/art/operation-'+op.mode+'.png' not in art:
+            bind('operation-'+op.mode+'.png','maps_bg/'+op.KEY+'.png')
     bind('operation-annihilation.png','ship_previews/PJSB018.png')
     for sid,ship in SHIPS.items():
         bind('s%d.png'%sid,'ship_previews/'+ship['index']+'.png')
@@ -64,6 +72,39 @@ def manifest(catalog):
     return art
 
 ART=manifest(index())
+
+def operation_art(index_path):
+    # An update to the optional modern client must never block port startup.
+    result={}
+    try:
+        with open(index_path,'rb') as stream:
+            data=json.load(stream)
+        package=data['package']
+        if os.path.basename(package)!='gui_0001.pkg' or os.path.getsize(package)!=data['size']:
+            return result
+        with open(package,'rb') as stream:
+            for op in SCENARIOS:
+                if op.mode not in data['entries']:
+                    continue
+                offset,codec,size,crc,length=data['entries'][op.mode]
+                if not (0<size<=2097152 and 0<length<=2097152 and codec in (0,5)):
+                    continue
+                stream.seek(offset)
+                raw=stream.read(size)
+                if codec:
+                    raw=zlib.decompressobj(-15).decompress(raw,length+1)
+                if (raw.startswith(b'\xff\xd8') and len(raw)==length and
+                        zlib.crc32(raw)&0xffffffff==crc):
+                    result['/art/operation-'+op.mode+'.jpg']=(raw,)
+    except (IOError,OSError,TypeError,ValueError,KeyError,OverflowError,zlib.error):
+        pass
+    return result
+
+ART.update(operation_art(os.path.join(os.path.dirname(os.path.abspath(__file__)),'operation_art.json')))
+
+def operation_url(mode):
+    base='/art/operation-'+mode
+    return base+('.jpg' if base+'.jpg' in ART else '.png')
 if '/art/s3762206512.png' in ART:
     ART['/art/s3247355696.png']=ART['/art/s3762206512.png']
 # Only fixed, catalogued filenames may be served outside gui_0001.pkg.
@@ -93,6 +134,8 @@ def _loose_art():
 _loose_art()
 
 def load(path):
+    if isinstance(ART[path],tuple) and len(ART[path])==1:
+        return ART[path][0]
     if isinstance(ART[path],basestring):
         with open(ART[path],'rb') as stream:
             data=stream.read(1024*1024+1)

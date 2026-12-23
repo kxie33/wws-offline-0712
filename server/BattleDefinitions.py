@@ -2,6 +2,7 @@
 import os
 import json
 import random
+from scenario_catalog import NATIVE_SPACES
 
 
 RANDOM_MODES = {
@@ -133,11 +134,13 @@ def random_map(mode,key=OCEAN_MAP,keys=None):
     return setting
 
 
+OPERATION_MAPS=['s02_Naval_Defense','s01_NavalBase','s03_Labyrinth','s06_Atoll']+list(NATIVE_SPACES)
+
 def dock_map_keys():
     if practice_mode():
         return [OCEAN_MAP]
     keys = set(key for mode in RANDOM_MODES.values() for key in random_map_options(mode))
-    return [OCEAN_MAP]+sorted(keys-{OCEAN_MAP,'s02_Naval_Defense'})+['s02_Naval_Defense','s01_NavalBase','s03_Labyrinth','s06_Atoll']
+    return [OCEAN_MAP]+sorted(keys-{OCEAN_MAP}-set(OPERATION_MAPS))+OPERATION_MAPS
 
 
 def queue_setting(mode,key,queue,keys=None):
@@ -162,7 +165,7 @@ def dock_maps():
                 mode=RANDOM_MODES[name]
                 options = advertised_maps(mode)
                 if queue==RANDOM_QUEUE and name=='Standard':
-                    options = options+['s02_Naval_Defense','s01_NavalBase','s03_Labyrinth','s06_Atoll']
+                    options = options+[key for key in OPERATION_MAPS if key not in options]
                 for key in options:
                     settings.append(queue_setting(mode,key,queue,keys))
     return ['spaces/'+key for key in keys],settings
