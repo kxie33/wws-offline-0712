@@ -62,14 +62,33 @@ def _offline_like(original, value):
 
 
 def _offline_load():
-    import json
     import ResMgr
 
     result = _offline_original_load()
     section = ResMgr.openSection('content/offline_ships.json')
     if section is None:
         return result
-    document = json.loads(section.asBinary)
+    # Parsing the ship pack creates many short-lived, acyclic containers.
+    # Let reference counting release the whole document before the next
+    # cycle scan. Leave the engine's own loader and GC policy untouched.
+    try:
+        import gc
+    except ImportError:
+        gc = None
+    resume = gc is not None and gc.isenabled()
+    if resume:
+        gc.disable()
+    try:
+        _offline_register(section.asBinary)
+    finally:
+        if resume:
+            gc.enable()
+    return result
+
+
+def _offline_register(payload):
+    import json
+    document = json.loads(payload)
     if document['schema'] != 1 or document['build'] != 1219756:
         raise ValueError('Incompatible supplemental ship data')
     names, identities = {}, {}
@@ -140,7 +159,6 @@ def _offline_load():
         names[name.encode('ascii')] = identities[item.id] = replacement
     GameParams.data.update(names)
     GameParams.dataByID.update(identities)
-    return result
 
 
 load = _offline_load
