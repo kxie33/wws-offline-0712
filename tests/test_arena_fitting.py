@@ -1,5 +1,6 @@
 """In-memory 1219756 ShipConfig.cd tests. No database or client."""
 import copy
+import json
 import os
 import struct
 import sys
@@ -10,6 +11,7 @@ import native_bootstrap
 import native_msgpack
 import port_items
 import port_ships
+import ship_extensions
 from arena_codec import ArenaCodec
 from arena_effects import CATALOG
 from arena_fitting import compact, concealment, sensor_consumables
@@ -27,6 +29,20 @@ def unpack(data):
 
 class BattleCatalogTests(unittest.TestCase):
     """Check the actual base and extension data loaded by the offline client."""
+    def test_ocean_boarding_preserves_server_modules(self):
+        # Brest drops the template torpedo unit. Amalfi replaces every ID.
+        cases = ((4075730768, (3200006148, 3200006150, 0, 3200006147, 3200006149)),
+                 (4181636848, (3200015002, 3200015000, 0, 3200015003, 3200015001)))
+        if not all(sid in port_ships.SHIPS for sid, _ in cases):
+            self.skipTest('Supplemental cruisers unavailable')
+        for sid, expected in cases:
+            ship = port_ships.SHIPS[sid]
+            stock = port_ships._stock(ship)
+            data = list(port_ships._unfitted(True))
+            data[2] = struct.pack('<I', stock['_Hull'])
+            self.assertEqual(unpack(compact(sid, data))[1:6], expected)
+            self.assertEqual(port_ships._installed(ship, data[2]), stock)
+
     def test_profiles_match_all_client_slots(self):
         def check(row, key):
             profiles = row.get('dispersion')
@@ -172,13 +188,25 @@ class ArenaFittingTests(unittest.TestCase):
     def test_catalog_and_native_finishes(self):
         types = ('_Hull', '_Artillery', '_Torpedoes', '_Suo', '_Engine',
                  '_FlightControl', '_Fighter', '_TorpedoBomber', '_DiveBomber')
+        records = {}
+        if ship_extensions.PACKAGE:
+            with open(ship_extensions.CLIENT_DATA, 'rb') as stream:
+                records = json.load(stream)['records']
         count = 0
         for sid, ship in port_ships.SHIPS.items():
             row = port_ships._unfitted(True)
             words = unpack(compact(sid, row))
             self.assertEqual(words[0], 9)
             expected = {spec['type']: int(key) for key, spec in ship['modules'].items() if not spec['prev']}
-            self.assertEqual({k: v for k, v in zip(types, words[1:10]) if v}, expected)
+            # For fixed imports, check the wire slots independently against the
+            # client's own upgrade tree, including hull-mounted torpedoes.
+            record = records.get(ship['name'], {})
+            tree = record.get('$components', {}).get('ShipUpgradeInfo', {}).get('$set', {})
+            units = [records[k] for k in tree if k in records and records[k]['typeinfo']['type'] == 'Unit']
+            if units and record['group'] == 'special' and ship['species'] != 'AirCarrier':
+                expected = {'_' + unit['typeinfo']['species'][:-4]: unit['id'] for unit in units}
+                self.assertEqual(len(expected), len(units), ship['name'])
+            self.assertEqual({k: v for k, v in zip(types, words[1:10]) if v}, expected, ship['name'])
             for key in ship['permoflages']:
                 row[3][1][0][:] = [key]
                 self.assertEqual(unpack(compact(sid, row))[10:], (0, 1, key, 0, 0, 0, 0, 0))

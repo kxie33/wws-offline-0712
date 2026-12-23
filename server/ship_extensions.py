@@ -46,7 +46,42 @@ def is_gold_base(base):
     return not any(module['prev'] for module in modules) and len({module['type'] for module in modules}) == len(modules)
 
 
-def validate(package, client_path=CLIENT_DATA):
+def _fixed_battle_units(entry, record, by_name, template):
+    """Resolve a fully replaced, single-loadout surface ship's client units."""
+    tree = record.get('$components', {}).get('ShipUpgradeInfo', {})
+    if (entry['group'] != 'special' or not template or
+            entry['species'] not in ('Cruiser', 'Battleship', 'Destroyer') or
+            tree.get('$derive') != [template['name'], 'ShipUpgradeInfo']):
+        return
+    # Some imports retain the template's unit IDs in the server tables even
+    # when the client drops that whole tree. Never guess across upgrade paths.
+    inherited = {m['name'] for m in template['modules'].values()}
+    if not inherited.issubset(tree.get('$drop', ())):
+        return
+    required = {'_Hull', '_Artillery', '_Engine', '_Suo'}
+    modules = entry['modules']
+    kinds = {m['type'] for m in modules.values()}
+    if (len(kinds) != len(modules) or any(m['prev'] for m in modules.values()) or
+            kinds not in (required, required | {'_Torpedoes'})):
+        return
+    units = {}
+    for name, row in tree.get('$set', {}).items():
+        unit = by_name.get(name)
+        if not unit or unit['typeinfo']['type'] != 'Unit':
+            continue
+        species = unit['typeinfo']['species']
+        if not species.endswith('Unit') or row['$set'].get('prev') != '':
+            return
+        kind = '_' + species[:-4]
+        if kind in units:
+            return
+        units[kind] = unit['id']
+    # A hull may supply its own launchers without a separate torpedo unit.
+    if set(units) == required and set(units.values()) != set(map(int, modules)):
+        return units
+
+
+def validate(package, client_path=CLIENT_DATA, battle_units=None):
     if package['schema'] != 1 or package['build'] != BUILD:
         raise ValueError('Incompatible supplemental ship package')
     if _digest(client_path) != package['clientSha256']:
@@ -122,6 +157,11 @@ def validate(package, client_path=CLIENT_DATA):
             raise ValueError('Unknown supplemental research destination: ' + sid)
         if any(mid not in known_modules for mid in entry['modules']):
             raise ValueError('Missing supplemental client module: ' + sid)
+        if battle_units is not None:
+            template = stock.get(stock_names.get(record.get('$template')))
+            units = _fixed_battle_units(entry, record, client['records'], template)
+            if units:
+                battle_units[int(sid)] = units
         if any(items.get(str(key), {}).get('kind') not in ('Camouflage', 'Permoflage', 'Skin')
                for key in entry['permoflages']):
             raise ValueError('Missing supplemental finish in port inventory: ' + sid)
@@ -176,7 +216,8 @@ def validate(package, client_path=CLIENT_DATA):
     return package
 
 
-PACKAGE = validate(_read(SERVER_DATA)) if os.path.isfile(SERVER_DATA) else {}
+BATTLE_UNITS = {}
+PACKAGE = validate(_read(SERVER_DATA), battle_units=BATTLE_UNITS) if os.path.isfile(SERVER_DATA) else {}
 
 
 def extend(catalog, section):

@@ -7,6 +7,7 @@ import arena_skills
 import arena_balance
 from port_items import ITEMS, modernization_slots, modernization_allowed
 from port_ships import SHIPS, _installed
+from ship_extensions import BATTLE_UNITS
 
 
 # ShipConfig 56/36-37 uses the order of UNIT_TYPE_NAMES (m95445475, filter
@@ -144,7 +145,10 @@ def compact(sid, ship_data):
     _require(owned and isinstance(packed, str))
     fitted = _installed(ship, packed)
     _require(set(fitted).issubset(_TYPES))
-    words = [len(_TYPES)] + [fitted.get(kind, 0) for kind in _TYPES]
+    # Only the outgoing ShipConfig uses the client's replacement module IDs.
+    # Inventory, combat stats and saved fittings still use the server IDs.
+    units = BATTLE_UNITS.get(sid, fitted)
+    words = [len(_TYPES)] + [units.get(kind, 0) for kind in _TYPES]
 
     # m61dc8260 33/1, 33/7-9: four ordered systems. For preallocated
     # systems 15/17 reads a prefix of existing slots. Preserve explicit
