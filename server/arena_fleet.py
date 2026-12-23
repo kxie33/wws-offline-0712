@@ -962,6 +962,8 @@ class FleetDuel(Duel):
             return
         objectives = getattr(self,'objectives',None)
         station = objectives.npc_goal(state) if objectives else None
+        if hasattr(objectives,'supply'):
+            station=objectives.supply.guide(state,self.clock) or station
         if getattr(objectives,'scripted',False):
             if distance(state.position,station)<12.:
                 state.driver.throttle = state.driver.steer = 0.
@@ -1185,6 +1187,17 @@ class FleetDuel(Duel):
     def apply_objective_bonuses(self,delta,changed):
         if getattr(self.objectives,'newport',False):
             out=[]
+            supply=getattr(self.objectives,'supply',None)
+            if supply and (supply.speed!=1. or supply.reload!=1.):
+                for s in self.fleet.living(0):
+                    if (s.identity==1008 or s.ship.get('escort_only') or
+                            s.identity in getattr(self.objectives,'vip',())):
+                        continue
+                    s.driver.operation_speed=supply.speed
+                    if s.driver.reload_factor!=supply.reload:
+                        s.driver.reload_factor=supply.reload
+                        if s.identity==PLAYER:
+                            out+=[select(PLAYER)]+self.reload_modifiers(supply.reload)+[select()]
             for s in self.objectives.support(self.fleet,delta):
                 if s.identity==PLAYER:
                     self.hp=s.hp

@@ -638,8 +638,10 @@ class Arena(object):
             import port_web
             self.battle_mode=port_web.selected_mode() if queue==RANDOM_QUEUE else 'coop'
             import newport, operations
-            mission=operations.select(self.battle_mode,tier)
-            operation=bool(mission or self.battle_mode=='newport')
+            from operation_tiers import split,FleetDraw
+            band,action=split(self.battle_mode)
+            mission=operations.select(action,tier,band)
+            operation=bool(mission or action=='newport')
             if mission:
                 newport=mission
             self.duration=newport.DURATION if operation else DURATION
@@ -669,7 +671,7 @@ class Arena(object):
                 if self.random_battle=='arms_race' and tier not in (9,10,11):
                     return None
                 if operation:
-                    self.bot,self.extras,self.spawns=newport.roster(tier)
+                    self.bot,self.extras,self.spawns=newport.roster(band.levels[0],draw=FleetDraw(band,action))
                     sizes=(9,newport.ENEMIES)
                 elif challenge:
                     self.bot,self.extras,self.spawns=challenge_fleet()
@@ -725,6 +727,12 @@ class Arena(object):
                         print('arena objectives seed',self.map_key,seed)
                 self.objectives=(operations.mission_for(mission) if mission else newport.Newport(lanes)) if operation else Objectives(self.random_battle,seed,DURATION,layout,pickups,center,
                                            score_only=queue==RANDOM_QUEUE)
+                if operation:
+                    from operation_support import Support
+                    goal=(mission.route[0] if hasattr(mission,'route') else mission.goal if mission
+                          else (newport.BASE[0],0.,newport.BASE[1]))
+                    self.objectives.supply=Support(band,self.spawns[0],goal,self.terrain,
+                                                   self.map_spec['playBounds'])
             self.weather=arena_weather.choose(self.map_spec,tier,self.identifier,self.duration) if mode else None
             self.scene=world(self.w,self.ship,self.bot,self.identifier,queue,self.extras,self.spawns,
                              self.battle_type,self.objectives,self.map_spec,self.spawn_headings,self.weather)
@@ -1104,6 +1112,9 @@ class Arena(object):
                 center=self.objectives.zones[0] if qa and self.random_battle=='arms_race' else None
                 radius=int(math.ceil(center.radius)) if center and center.enabled else None
                 events=self.objectives.tick(sample,self.duel.fleet.ships.values())
+                if hasattr(self.objectives,'supply'):
+                    events+=self.objectives.supply.tick(self.objectives,self.duel.fleet,
+                                                        self.objectives.clock-before)
                 bonuses=self.duel.apply_objective_bonuses(self.objectives.clock-before,
                     any(event['kind']=='pickup' for event in events))
                 updates+=self.roster_updates()+bonuses

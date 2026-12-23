@@ -41,17 +41,18 @@ def announce(key):
     except (ImportError,RuntimeError,IOError):
         pass
 
-def roster(tier, attackers=None):
+def roster(tier, attackers=None, draw=None):
     import port_arena as a
     import port_ships as p
     names = iter(random.sample(a.BOT_NAMES,7+len(attackers) if attackers else 6+ENEMIES))
     extras = []
     level = min(10,max(3,tier))
     ids={v['index']:k for k,v in p.SHIPS.items() if str(k) in a.CATALOG['health']}
-    def build(code):
-        if len(code)>1:
+    def build(code,side,ident):
+        sid=draw.replacement(code,side,ident) if draw else None
+        if sid is None and len(code)>1:
             sid=ids['P'+code[0]+'S'+code[1:]]
-        else:
+        elif sid is None:
             kind=dict(B='Battleship',C='Cruiser',D='Destroyer')[code]
             pool=[k for k,v in p.SHIPS.items() if v['level']==level and v['species']==kind
                   and v['group'] in p.TREE_GROUPS and str(k) in a.CATALOG['health']]
@@ -62,7 +63,7 @@ def roster(tier, attackers=None):
     for side,order in enumerate((list('BBCDCC')+['XX815','AC020'],attackers or ' '.join(table).split())):
         for j,code in enumerate(order):
             ident=a.ENEMY+j if side else a.SELF+j+1
-            ship=build(code)
+            ship=build(code,side,ident)
             if ident in special and (not attackers or ident==REPAIR):
                 name,account=special[ident]
             else:
@@ -134,6 +135,10 @@ class Newport(Objectives):
         if self.repair_center is not None and not self.lost:
             state['interactiveZones'].append(_native_ring('newport_repair',self.repair_center,
                                                         100.,ACTIVE_RING,RESOURCE_ZONE))
+        if hasattr(self,'supply'):
+            ring=self.supply.ring()
+            if ring:
+                state['interactiveZones'].append(ring)
         return state
 
     def plan_lanes(self,alive):

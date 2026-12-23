@@ -11,6 +11,7 @@ import port_store
 import port_ships
 import port_art
 from scenario_catalog import SCENARIOS
+from operation_tiers import BRACKETS,BY_KEY,DEFAULT,SHARED,choice
 
 MISSIONS = (
     ('newport','防守纽波特海军基地','基地防御',20,'在外围拦截三波敌舰，守住基地。防线未破时，接应罗密欧。靠近维修船可每秒恢复 0.5% 耐久。'),
@@ -20,6 +21,13 @@ MISSIONS = (
     ('frontier','终极前沿','机场防御',25,'挡住四波来袭舰队，优先拦截进入南方机场防区的敌舰。守到超时或全歼敌军。'),
 )+tuple(op.brief for op in SCENARIOS)
 KEYS = tuple(row[0] for row in MISSIONS)
+CATALOG={row[0]:row for row in MISSIONS}
+CHOICES={choice(b,key):(b,key) for b in BRACKETS for key in (KEYS if b==DEFAULT else SHARED)}
+
+
+def label(value):
+    band,key=CHOICES[value]
+    return '%s 级 · %s'%(band.label,CATALOG[key][1])
 
 
 def active(db):
@@ -62,7 +70,61 @@ class Launch(object):
             self.done.set()
 
 
-def page(server,params):
+def current_ship(server):
+    db=sqlite3.connect(server.database)
+    try:
+        return active(db)
+    finally:
+        db.close()
+
+
+def lobby(server):
+    import port_web
+    sid=current_ship(server)
+    ship=port_ships.SHIPS.get(sid)
+    saved=port_web.selected_mode()
+    current=CHOICES.get(saved)
+    cards=[]
+    for band in BRACKETS:
+        selected=current and current[0]==band
+        fit=ship and ship['level'] in band.levels
+        badge='当前选择' if selected else '适合当前舰船' if fit else ''
+        cards.append('''<a class="option %s" href="/newport?band=%s">
+<div class="preview"><img src="%s" alt="">%s</div>
+<section><small>%s</small><h2>%s <em>级</em></h2><p>%s</p>
+<div class="link">%d 项行动　<span>查看简报　›</span></div></section></a>'''%(
+            'selected' if selected else '',band.key,port_art.operation_url(band.image),
+            '<b>'+badge+'</b>' if badge else '',band.title,band.label,band.summary,
+            len(KEYS if band==DEFAULT else SHARED)))
+    vessel=('%s 级　%s'%(ship['level'],port_web.title(ship))) if ship else '未选择'
+    return (LOBBY%(''.join(cards),vessel,label(saved) if current else '未选择行动')).encode('utf8')
+
+
+LOBBY="""<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>行动中心</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px "Microsoft YaHei",sans-serif;color:#edf8ff;background:#061926}
+body:before{content:"";position:fixed;top:0;bottom:0;left:0;right:0;z-index:-1;background:linear-gradient(150deg,rgba(4,29,46,.7),#041621),url(/art/bg-naval.jpg) center/cover}
+main{margin:auto;padding:7vh 0;width:93%%;max-width:1500px}header,footer,.options,.link{display:flex;align-items:center;justify-content:space-between}
+header{border-bottom:1px solid #4a747f;padding-bottom:15px}h1{margin:0;font-size:32px;letter-spacing:4px}
+a,small,span{color:#81e7e5;text-decoration:none}p{color:#c0d9df;line-height:1.7}
+.options{align-items:stretch;margin:4vh 0}.option{width:24%%;background:#0b2b3d;border:1px solid #46697a;transition:.16s}
+.preview{position:relative;background:linear-gradient(#183e50,#0b2b3d)}img{display:block;width:100%%;height:23vh;max-height:250px;object-fit:cover}
+b{position:absolute;top:10px;left:10px;background:#123443;color:#ffe0a6;padding:6px 12px;font-size:13px}
+.option.selected,.option:hover,.option:focus{border-color:#68ebdf;background:#104454}
+.selected b{background:#73ede0;color:#062d3c}.option:hover{transform:translateY(-4px)}
+section{padding:20px}section p{font-size:15px;min-height:5.1em;margin:8px 0}
+h2{color:white;margin:5px 0;font:600 36px Georgia}em{font:16px "Microsoft YaHei"}
+small{font-size:15px;letter-spacing:2px}.link{border-top:1px solid #366071;padding-top:14px;color:#f4efd9;font-size:14px}
+footer{background:#0b293a;padding:16px;border-left:3px solid #65d8ce}
+@media(max-width:950px){.options{flex-wrap:wrap}.option{width:49%%;margin-bottom:10px}img{height:15vh}}
+@media(max-height:780px){main{padding:3vh 0}section{padding:13px}.options{margin:2vh 0}h2{font-size:29px}}
+</style><main><header><h1>行动中心</h1><a href="/asymmetric">返回战斗模式　›</a></header>
+<p>选择作战等级。区间决定双方 AI 主力舰艇的等级，剧情目标与支援舰除外。你的舰船可以跨级参战。</p>
+<div class="options">%s</div><footer><div><small>出战舰船　</small>%s</div>
+<div><small>已保存　</small>%s</div></footer></main></html>"""
+
+
+def page(server,params,band_key='veteran'):
     import port_web
     message = ''
     if params is not None:
@@ -70,8 +132,11 @@ def page(server,params):
         token = params.get('form',[])
         with server.writer:
             record = server.forms.pop(token[0],None) if len(token)==1 else None
-        if not (isinstance(record,tuple) and record[0]=='operations' and record[1]
-                and len(mode)==1 and mode[0] in KEYS):
+        valid=isinstance(record,tuple) and len(record)==3 and record[0]=='operations'
+        if valid:
+            band_key=record[2]
+        if not (valid and record[1] and len(mode)==1 and mode[0] in CHOICES
+                and CHOICES[mode[0]][0].key==band_key):
             message = '请求已失效，请重新选择行动。'
         elif params.get('intent') == ['save']:
             port_web.select_asymmetric(mode[0])
@@ -83,23 +148,27 @@ def page(server,params):
             server.notify(job)
             job.done.wait(4)
             message = job.message if job.done.is_set() else '尚未收到排队确认，请按 Esc 检查港口状态。'
-    db = sqlite3.connect(server.database)
-    try:
-        sid = active(db)
-    finally:
-        db.close()
+    sid=current_ship(server)
     ship = port_web.title(port_ships.SHIPS[sid]) if sid else '请在港口选择可出战的舰船'
     current = port_web.selected_mode()
-    checked = current if current in KEYS else KEYS[0]
+    band=BY_KEY[band_key]
+    keys=KEYS if band==DEFAULT else SHARED
+    checked=current if current in CHOICES and CHOICES[current][0]==band else choice(band,keys[0])
     cards = []
-    for key,name,kind,minutes,description in MISSIONS:
-        if checked==key:
+    for key in keys:
+        _,name,kind,minutes,description=CATALOG[key]
+        value=choice(band,key)
+        if key=='trial':
+            description={'coast':'突破两轮拦截，击沉敌方战列舰，控制沉船附近海域 30 秒。',
+                         'line':'迎击两波来敌，留意第二波战列舰的增援。消灭全部敌舰。'}.get(band.key,'突破三轮拦截，击沉运输驱逐舰和航母。')
+        if checked==value:
             selected=(name,description)
         cards.append('''<label><input type="radio" name="choice" value="%s" %s>
 <article><div class="art"><img src="%s" alt=""><i>✓</i></div>
 <div class="copy"><h2>%s</h2><small>%s　·　%d 分钟</small><p>%s</p></div></article></label>''' %
-                     (key,'checked' if checked==key else '',port_art.operation_url(key),name,kind,minutes,description))
-    return (HTML % (server.new_form(('operations',sid)),selected[0],selected[1],''.join(cards),ship,
+                     (value,'checked' if checked==value else '',port_art.operation_url(key),name,kind,minutes,description))
+    return (HTML % (band.label,server.new_form(('operations',sid,band.key)),selected[0],selected[1],
+                    band.speed,'short' if band!=DEFAULT else 'full',''.join(cards),ship,
                     message or '选择行动后直接出战。下次随机战将沿用此选择，可按 F8 更改。',
                     '' if sid else 'disabled')).encode('utf8')
 
@@ -125,13 +194,16 @@ footer{border:0;border-top:1px solid #497481}footer p{margin-top:6px}button{curs
 .brief{padding:10px 14px;background:#0c3144;border-left:3px solid #74e9dd;margin-top:10px}
 .brief h2{color:#8df4ee;margin-bottom:4px}.cards{position:relative;flex-wrap:wrap;margin:1vh -5px;max-height:58vh;overflow-y:auto}
 .copy{text-align:center;padding:6px 2px}.copy p{display:none}h2{font-size:17px;margin:0 0 3px}
+.supply{color:#ffda92;margin:5px 0 0;font-size:14px}.short label{width:33.333%%}.short img{height:16vh}
 @media(max-width:980px){label{width:33.333%%}button{padding:10px 18px}.save{padding:8px}}
-@media(max-height:780px){.cards{max-height:49vh}img{height:9vh}.brief{padding:6px 10px}.brief p{font-size:14px}}
-</style><main><header><h1>行动简报</h1><a href="/asymmetric">返回战斗模式　›</a></header>
+@media(max-height:850px){.cards{max-height:58vh}img{height:9vh}.short img{height:15vh}.brief{padding:6px 10px}.brief p{font-size:14px}.copy{padding:4px 2px}}
+@media(max-height:735px){.full img{height:8vh}.full small{font-size:12px}.copy h2{font-size:16px}.brief p{font-size:13px}header,footer{padding:5px 0}}
+</style><main><header><h1>%s 级　行动简报</h1><a href="/operations">切换等级　›</a></header>
 <form action="/newport" method="post">
 <input type="hidden" name="form" value="%s">
-<div class="brief"><h2 id="title">%s</h2><p id="details">%s</p></div>
-<div class="cards">%s</div>
+<div class="brief"><h2 id="title">%s</h2><p id="details">%s</p>
+<p class="supply">补给圈内无敌舰时，连续驻留 6 秒即可占领。首圈限前 4 分钟，航速 +%d%%。次圈武器装填时间 −10%%。全队作战舰受益至本局结束。</p></div>
+<div class="cards %s">%s</div>
 <aside class="route" id="route"><div><h2>远海歼灭 · 来袭方向</h2><p>清场后整备，留意下一波方向。</p></div>
 <section><small>第 1 / 4 / 7 波</small><h2>西北 ↘</h2></section>
 <section><small>第 2 / 5 / 8 波</small><h2>正北 ↓</h2></section>

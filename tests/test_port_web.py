@@ -44,6 +44,21 @@ class PortWebTests(unittest.TestCase):
         self.addCleanup(lambda: os.path.exists(self.path+'.mode') and os.remove(self.path+'.mode'))
         page=self.page('asymmetric')
         self.assertIn(u'0.5% 耐久',page)
+        self.assertIn('href="/operations"',page)
+        lobby=self.page('operations')
+        self.assertEqual(lobby.count('href="/newport?band='),4)
+        for band in ('coast','line','veteran','summit'):
+            path='newport?band='+band
+            self.assertIn(path,lobby)
+            brief=self.page(path)
+            self.assertEqual(brief.count('type="radio"'),15 if band=='veteran' else 6)
+            self.assertEqual(brief.count(' checked'),1)
+            if band!='veteran':
+                selection=band+'_narai'
+                self.assertIn(u'失效',self.page('newport',form=self.form(path),choice='narai',intent='save'))
+                self.assertIn(u'已保存',self.page('newport',form=self.form(path),choice=selection,intent='save'))
+                self.assertIn('value="'+selection+'" checked',self.page(path))
+                self.assertIn(port_web.operation_center.label(selection),self.page('operations'))
         page=self.page('newport')
         self.assertIn(u'接应罗密欧',page)
         self.assertNotIn(u'敌舰数量',page)
@@ -88,16 +103,17 @@ class PortWebTests(unittest.TestCase):
             finally:
                 db.close()
         self.server.notify=receive
-        for mode in operation_center.KEYS:
-            self.assertEqual(self.request('/art/operation-'+mode+'.png')[0],'image/png')
-            url = operation_center.port_art.operation_url(mode)
-            self.assertIn(url,self.page('newport'))
+        for mode,(band,action) in operation_center.CHOICES.items():
+            self.assertEqual(self.request('/art/operation-'+action+'.png')[0],'image/png')
+            url = operation_center.port_art.operation_url(action)
+            path='newport?band='+band.key
+            self.assertIn(url,self.page(path))
             self.assertEqual(self.request(url)[0],'image/jpeg' if url.endswith('.jpg') else 'image/png')
-            key = re.search('name="form" value="([^"]+)"',self.page('newport')).group(1)
+            key = self.form(path)
             self.assertIn(u'已加入排队',self.page('newport',form=key,choice=mode,intent='launch'))
             self.assertEqual(self.events[-1],('queued',mode,True))
             self.assertIn(u'失效',self.page('newport',form=key,choice=mode,intent='launch'))
-        self.assertEqual(len(self.events),len(operation_center.KEYS))
+        self.assertEqual(len(self.events),33)
 
     def remove_database(self):
         if os.path.isfile(self.path):

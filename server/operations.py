@@ -2,7 +2,7 @@
 import json, math, os
 import newport as n
 from arena_objectives import Objectives, STANDARD, WIN_SCORE
-from scenario_catalog import SCENARIOS, Scenario
+from scenario_catalog import SCENARIOS, Scenario, wave
 from operation_scenarios import ScenarioMission
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -24,9 +24,9 @@ class Operation(object):
     def terrain(self):
         return operation_terrain(self.KEY)
 
-    def roster(self,tier):
+    def roster(self,tier,draw=None):
         attackers = [code for wave in self.waves for code in wave]
-        bot,extras,_ = n.roster(tier,attackers)
+        bot,extras,_ = n.roster(tier,attackers,draw)
         for e in extras:
             if e['id']==n.ROMEO:
                 e['name']=':Vanguard:'
@@ -103,8 +103,19 @@ OCEAN=OpenSea('00_CO_ocean',(0.,0.,-150.),(0.,0.,0.),
 MODES={'whale':WHALE,'raptor':RAPTOR,'frontier':FRONTIER,'annihilation':OCEAN}
 MODES.update((op.mode,op) for op in SCENARIOS)
 
-def select(mode,tier):
+def select(mode,tier,band=None):
     op=MODES.get(mode)
+    if band and band.key=='coast':
+        from operation_coast import layout
+        return layout(op)
+    if band and mode=='trial':
+        if band.key=='line':
+            # Two larger formations. The second arrives with battleship support.
+            waves=[wave(0,-165,260,'screen','D C C C'),
+                   wave(165,295,5,'raid','D C C D B')]
+            return Scenario(*op.brief,key=op.KEY,start=op.start[::2],
+                            route=[op.route[0][::2]],waves=waves)
+        return op
     if mode=='trial' and tier<=4:
         # Never register a carrier (or an unkillable reserve) for the short routes.
         return Scenario(*op.brief,key=op.KEY,start=op.start[::2],

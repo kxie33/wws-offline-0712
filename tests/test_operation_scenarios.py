@@ -7,6 +7,7 @@ import port_web
 import operations
 from scenario_catalog import SCENARIOS, NATIVE_SPACES
 from operation_scenarios import CARGO, gap
+from operation_tiers import split, FleetDraw, BY_KEY
 
 
 class Operations(unittest.TestCase):
@@ -27,7 +28,8 @@ class Operations(unittest.TestCase):
             a.tick()
         a.begin()
         self.a,self.m,self.s=a,a.objectives,a.duel.fleet.ships
-        self.assertEqual(self.m.mode_key,key)
+        if hasattr(self.m,'mode_key'):
+            self.assertEqual(self.m.mode_key,split(key)[1])
         return self.m
 
     def advance(self,t=1):
@@ -64,6 +66,109 @@ class Operations(unittest.TestCase):
             self.assertEqual(operations.select(op.mode,11).KEY,op.KEY)
         for mode in BattleDefinitions.RANDOM_MODES.values():
             self.assertFalse(set(NATIVE_SPACES).intersection(BattleDefinitions.random_map_options(mode)))
+
+    def test_tier_rosters_and_stations(self):
+        import port_ships, operation_center
+        for key,(band,mode) in sorted(operation_center.CHOICES.items()):
+            # Select a player outside the bracket so a fallback to the player tier fails.
+            self.start(key,11 if band.key=='coast' else 1)
+            self.assertEqual(self.a.battle_mode,key)
+            self.assertEqual(self.m.supply.band,band)
+            self.assertEqual(len(self.m.supply.points),2,key)
+            for p in self.m.supply.points:
+                if self.a.terrain:
+                    self.assertTrue(self.a.terrain.water(p,20.),(key,p))
+            self.assertIn('operation_supply_0',[z['name'] for z in self.m.native_state()['interactiveZones']])
+            supers=[0,0]
+            for k,s in self.s.items():
+                if (k in (1001,1008) or s.ship.get('escort_only') or
+                        (mode=='newport' and k==1009) or
+                        (mode=='cherry' and s.ship['species']=='AirCarrier')):
+                    continue
+                level=port_ships.SHIPS[s.ship['sid']]['level']
+                self.assertIn(level,band.levels,(key,k,level))
+                supers[s.team]+=int(level==11)
+            self.assertLessEqual(supers[0],1)
+            self.assertLessEqual(supers[1],2)
+            if band.key=='coast':
+                for p in self.m.route+[s.position for s in self.s.values()]:
+                    self.assertTrue(self.a.terrain.water(p,16.),(key,p))
+            self.a.duel.tick(1.)
+            self.assertIsNone(self.m.outcome)
+
+    def test_draw_without_replacement(self):
+        import port_ships
+        draw=FleetDraw(BY_KEY['veteran'],'narai')
+        seen={8:set(),9:set()}
+        while all(len(seen[t])<len(draw.pools['Cruiser',t]) for t in seen):
+            sid=draw.pick('Cruiser',1)
+            group=seen[port_ships.SHIPS[sid]['level']]
+            self.assertNotIn(sid,group)
+            group.add(sid)
+
+    def test_coastal_wave_backpressure(self):
+        m=self.start('coast_swarm')
+        self.advance(m.due)
+        self.assertEqual(len(m.active),6)
+        self.advance(m.due-m.clock)
+        self.assertEqual(m.wave,1)
+        self.assertGreater(m.due-m.clock,25.)
+        for k in m.active[:3]:
+            self.s[k].hp=0
+        self.advance(m.due-m.clock-25.)
+        self.assertEqual(m.warning,2)
+        self.advance(25.)
+        self.assertEqual(m.wave,2)
+        self.assertEqual(len(m.active),6)
+
+    def test_supply_control_and_team_effects(self):
+        from port_arena import objective_updates
+        m=self.start('coast_narai')
+        d=self.a.duel
+        supply=m.supply
+        scores=list(m.scores)
+        initial=m.native_state()
+        def hold(seconds):
+            for _ in range(seconds):
+                supply.tick(m,d.fleet,1.)
+                d.apply_objective_bonuses(1.,False)
+        for s in self.s.values():
+            s.driver.position=m.op.start
+        self.s[1008].driver.position=self.s[1009].driver.position=supply.points[0]
+        hold(6)
+        self.assertEqual(supply.progress,0.)
+        d.player.position=supply.points[0]
+        hold(5)
+        self.s[2001].driver.position=supply.points[0]
+        hold(1)
+        self.s[2001].driver.position=m.op.start
+        hold(5)
+        self.assertEqual(supply.index,0)
+        hold(1)
+        self.assertEqual(supply.index,1)
+        after=m.native_state()
+        self.assertTrue(objective_updates(self.a.w,initial,after))
+        d.player.position=supply.points[1]
+        hold(10)
+        self.assertIsNone(supply.ring())
+        self.assertTrue(objective_updates(self.a.w,after,m.native_state()))
+        self.assertEqual(m.scores,scores)
+        for k in (1001,1004,1008,1009,2001):
+            driver=self.s[k].driver
+            self.assertEqual(driver.operation_speed,1.25 if k in (1001,1004) else 1.)
+            self.assertEqual(driver.reload_factor,.9 if k in (1001,1004) else 1.)
+
+    def test_skipping_speed_does_not_prevent_second_capture(self):
+        m=self.start('line_trial')
+        fleet=self.a.duel.fleet
+        self.advance(240.)
+        m.supply.tick(m,fleet,1.)
+        self.assertEqual(m.supply.index,1)
+        self.s[1001].driver.position=m.supply.points[1]
+        for _ in range(6):
+            m.supply.tick(m,fleet,1.)
+        self.assertEqual(m.supply.speed,1.)
+        self.assertEqual(m.supply.reload,.9)
 
     def test_real_rosters_routes_guns_and_reserves(self):
         for op in SCENARIOS:
@@ -313,11 +418,14 @@ class Operations(unittest.TestCase):
         self.assertEqual(m.outcome,'win')
 
     def test_early_trials_and_dual_defense(self):
-        for tier in (2,4,11):
-            m=self.start('trial',tier)
-            self.all_waves()
+        for key,tier,count in [('line_trial',2,2),('coast_trial',11,3),('trial',4,4)]:
+            m=self.start(key,tier)
+            self.assertEqual(len(m.op.waves),count)
+            while m.wave+1<count:
+                self.clear()
+                self.advance(m.due-m.clock)
             self.clear()
-            if tier==4:
+            if key=='coast_trial':
                 self.assertIsNone(m.outcome)
                 self.assertTrue(m.wreck)
                 self.hold()

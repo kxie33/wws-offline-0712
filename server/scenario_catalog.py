@@ -33,9 +33,9 @@ class Scenario(object):
             return operation_terrain(self.KEY)
         return for_map('spaces/'+self.KEY)
 
-    def roster(self,tier):
+    def roster(self,tier,draw=None):
         from operation_scenarios import roster
-        return roster(self,tier)
+        return roster(self,tier,draw)
 
     def deploy(self,spec,sea,extras,lanes=None):
         from operation_scenarios import deploy

@@ -119,7 +119,7 @@ MODE_FILE=os.path.join(ROOT,'saves','f8-mode.txt')
 MODES={'annihilation':'行动 · 远海歼灭','whale':'行动 · 杀人鲸','raptor':'行动 · 营救猛禽','frontier':'行动 · 终极前沿','newport':'行动 · 防守纽波特','random':'普通随机战','challenge':'极限挑战','asymmetric1':'不对称作战 I','asymmetric2':'不对称作战 II'}
 
 
-MODES.update((key,'行动 · '+name) for key,name,_,_,_ in operation_center.MISSIONS)
+MODES.update((key,'行动 · '+operation_center.label(key)) for key in operation_center.CHOICES)
 
 def select_asymmetric(mode):
     if mode not in MODES:
@@ -136,10 +136,6 @@ def selected_mode():
         with open(MODE_FILE,'rb') as stream:
             mode=stream.read(32).decode('ascii','replace').strip()
         return mode if mode in MODES else 'random'
-
-
-def newport_briefing(server):
-    return operation_center.page(server,None)
 
 
 def installed_upgrades(row):
@@ -258,8 +254,8 @@ def asymmetric_page(server,params):
                                 ('newport','纽波特防守','20 分钟 · 三波防守与三路总攻',100),
                                 ('random','12 对 12','同级及相邻等级混合',120)]:
         if key=='newport':
-            cards.append('<a href="/newport" class="%s"><b>行动</b><strong>行动简报</strong><span>护航 · 防御 · 突袭</span><small>共 %d 项行动 · 查看任务和地图</small></a>' %
-                         ('active' if current in operation_center.KEYS else '',len(operation_center.KEYS)))
+            cards.append('<a href="/operations" class="%s"><b>行动</b><strong>选择行动</strong><span>III–XI 级 · 四个区间</span><small>选择难度和任务</small></a>' %
+                         ('active' if current in operation_center.CHOICES else ''))
             continue
         cards.append('<button name="choice" value="%s" class="%s"><b>%s</b><strong>%s</strong>'
                      '<span>%s</span><small>基础收益 %d%%</small></button>'%
@@ -275,7 +271,7 @@ def asymmetric_page(server,params):
     <form method="post" action="/asymmetric"><input type="hidden" name="form" value="%s">%s</form>
     <p>%s</p><a href="/arp-equipment" style="width:auto;padding:12px 28px">ARP 装备参数　›</a>
     <p>极限挑战　·　3 艘 X 级友舰　·　敌方至多 4 艘驱逐舰，0–2 艘航母<br>
-    纽波特　·　10 分钟内全歼三波敌军并阻止其进圈，可迎接罗密欧。维修船周围 3 公里每秒恢复 0.5%% 耐久。守满 20 分钟或全歼获胜。<br>
+    行动　·　可跨级参战。占领补给圈可提升航速、缩短装填时间，靠近维修船每秒恢复 0.5%% 耐久。<br>
     港口仍显示随机战。按 F8 可随时更改，选择普通随机战即可恢复。</p>
     """%(MODES[current],server.new_form('asymmetric'),''.join(cards),msg)).encode('utf8')
 
@@ -356,12 +352,13 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
         if not write:
             if resource=='/arp-equipment':
                 return self.reply(equipment_page(self.server),'text/html; charset=utf-8')
-            if resource in ('/newport','/operations-card'):
-                import sys
-                source = 'native-card' if resource=='/operations-card' else 'f8'
-                sys.stdout.write('operation briefing %s\n'%source)
-                sys.stdout.flush()
-                return self.reply(newport_briefing(self.server),'text/html; charset=utf-8')
+            if resource in ('/operations','/operations-card'):
+                return self.reply(operation_center.lobby(self.server),'text/html; charset=utf-8')
+            if resource=='/newport':
+                band=parse_qs(target.query).get('band',['veteran'])[0]
+                if band not in operation_center.BY_KEY:
+                    return self.send_error(404)
+                return self.reply(operation_center.page(self.server,None,band),'text/html; charset=utf-8')
             if resource=='/newport-briefing.png':
                 with open(os.path.join(ROOT,'newport_briefing.png'),'rb') as image:
                     return self.reply(image.read(),'image/png')

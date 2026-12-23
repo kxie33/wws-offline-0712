@@ -110,6 +110,7 @@ class Driver(object):
     def __init__(self, stats, position, yaw, identity):
         self.maximum, self.turn, self.response = stats
         self.reload_factor = self.instruction_speed = 1.
+        self.operation_speed = 1.
         self.power_factor = self.engine_delay = self.rudder_factor = 1.
         self.acceleration = (1.,1.)
         self.position, self.yaw = position, yaw
@@ -137,7 +138,7 @@ class Driver(object):
 
     def advance(self, delta):
         self.rudder = approach(self.rudder, self.steer, delta * 2 * self.rudder_factor / self.response)
-        desired = self.throttle*self.maximum*self.instruction_speed*self.power_factor
+        desired = self.throttle*self.maximum*self.instruction_speed*self.power_factor*self.operation_speed
         self.speed = approach(self.speed,desired,self.maximum*delta/(18.*self.acceleration[int(self.throttle<0)]*self.engine_delay))
         if self.speed:
             x, _, z = self.position

@@ -24,7 +24,7 @@ def fitted_ship(sid):
                                        crews=(0,[],({},{}))),sid)
 
 
-def roster(op,tier):
+def roster(op,tier,draw=None):
     import port_ships,arena_armor
     def replace(row,sid,name):
         ship=fitted_ship(sid)
@@ -32,7 +32,7 @@ def roster(op,tier):
         row.update(name=name,ship=ship)
     # Retain the native queue and the repair vessel. No tier lock on the player.
     level=min(5,max(3,tier)) if op.mode in LOW else max(tier,6)
-    bot,extras,_=n.roster(level,[c for w in op.formations for c in w.ships])
+    bot,extras,_=n.roster(level,[c for w in op.formations for c in w.ships],draw)
     for row in extras:
         k=row['id']
         if op.mode in CONVOYS and k in CARGO:
@@ -47,10 +47,12 @@ def roster(op,tier):
             # Disable weapons on the convoy's private loadouts only.
             row['ship'].update(transport=True,guns=None,tubes=[],secondaries=[],aa=[],
                                auras=[0.]*len(row['ship']['auras']),consumables={})
+        elif k==1009 and op.mode=='hive' and draw:
+            replace(row,draw.pick('AirCarrier',0),':Carrier:')
         elif k==1009 and op.mode in VIP:
             replace(row,*VIP[op.mode])
         elif k==1009:
-            if op.mode in LOW:
+            if op.mode in LOW and not draw:
                 replace(row,next(s for s,v in port_ships.SHIPS.items() if v['index']=='PASC024'),':Scout:')
             else:
                 row['name']=':Vanguard:'
@@ -106,7 +108,7 @@ def deploy(op,spec,sea,extras):
                 # Use the two deep water channels. The carrier cannot turn in
                 # the narrow channel directly north of the player's start.
                 aim=op.route[1 if row['id']==1009 else 0]
-                center=point(230 if row['id']==1009 else -220,-410)
+                center=point(230 if row['id']==1009 else -220,-295 if getattr(op,'coastal',False) else -410)
             p=spawn(center)
             yaw=math.atan2(aim[0]-p[0],aim[2]-p[2])
             if row is None:
@@ -122,6 +124,7 @@ class ScenarioMission(n.Newport):
     success=False  # Newport's optional Romeo chase is not used here.
     def __init__(self,op):
         self.op,self.mode_key=op,op.mode
+        self.coastal=getattr(op,'coastal',False)
         self.wave=-1
         self.due=self.launched=0.
         self.warning=self.cleared=None
@@ -198,7 +201,7 @@ class ScenarioMission(n.Newport):
         if not self.positions:
             self.positions={k:s.position for k,s in self.fleet.items()}
         # Bring forward the next group after a clear, but leave a recovery interval.
-        # Delay a crowded front at most 75 s. Once announced, a wave is committed.
+        # Regular fronts can delay 75 s. Coastal groups must fit the active cap.
         i=self.wave+1
         if i<len(self.op.waves):
             w=self.op.waves[i]
@@ -213,7 +216,11 @@ class ScenarioMission(n.Newport):
                 if not active and self.cleared is None:
                     self.cleared=elapsed
                 if self.cleared is not None:
-                    self.due=min(self.due,max(self.launched+85.,self.cleared+30.))
+                    self.due=min(self.due,max(self.launched+(55. if self.coastal else 85.),
+                                               self.cleared+30.))
+                elif self.coastal and active+len(w.ships)>6:
+                    # Keep the 25 s warning reliable even when a wave is held.
+                    self.due=max(self.due,elapsed+26.)
                 elif active>=6 and self.due-elapsed<=25. and w.at<=self.due<w.at+75.:
                     self.due=min(w.at+75.,self.due+30.)
                 if elapsed>=self.due-25. and elapsed<self.due:
@@ -225,7 +232,7 @@ class ScenarioMission(n.Newport):
                 self.wave,self.launched,self.cleared=i,elapsed,None
                 self.say('Wave %d/%d - %s'%(i+1,len(self.op.waves),w.role))
                 if i+1<len(self.op.waves):
-                    self.due=max(elapsed+85.,self.op.waves[i+1].at)
+                    self.due=max(elapsed+(55. if self.coastal else 85.),self.op.waves[i+1].at)
                 if i==0 and self.mode_key=='swarm':
                     s=self.fleet[2001]
                     s.hp=int(s.full*.55)

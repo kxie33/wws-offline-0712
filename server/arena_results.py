@@ -230,6 +230,10 @@ def render(state):
                       'newport':u'防守纽波特 100%', 'challenge':u'极限挑战 120%', 'asymmetric1':u'不对称作战 I 110%', 'asymmetric2':u'不对称作战 II 110%'}
             from scenario_catalog import SCENARIOS
             labels.update((op.mode,op.brief[1]+u' 100%') for op in SCENARIOS)
+            from operation_tiers import split
+            band,mode=split(r['battleMode'])
+            if mode!=r['battleMode'] and mode in labels:
+                labels[r['battleMode']]=band.label+u' 级 · '+labels[mode]
             if r['battleMode'] in labels:
                 details.insert(0,u'<span><b>'+labels[r['battleMode']]+u'</b></span>')
         if details:
