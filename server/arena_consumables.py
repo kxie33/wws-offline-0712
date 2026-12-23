@@ -267,6 +267,7 @@ class Consumables(object):
                     c.group['state']!=READY for c in d.air.catapults))
                 or kind==RELOADER and not any(t>d.clock+spec['torpedoReloadTime'] for t in d.tube_ready)):
             return []
+        shares = None
         if kind==19 and self.factory:
             shares = sekiryu.production(d.air,d.trainer.capacity)
             if not shares:
@@ -279,8 +280,6 @@ class Consumables(object):
         cooldown = 0. if 8 in d.trainer.enabled else spec['reloadTime']
         self.ready[kind] = self.ends[kind]+cooldown*d.xi.modifiers().get('allConsumableReloadTime',1.)
         out = [self._call('consumableUsed',kind,float(spec['workTime']))]
-        if kind==19 and self.factory:
-            sekiryu.build(d,out,shares)
         if kind==CONTROL:
             out.append(self._extinguish())
         elif kind==REPAIR:
@@ -304,6 +303,10 @@ class Consumables(object):
             # also change the next reload of tubes that were ready.
             d.tube_ready = [min(t,d.clock+seconds) for t in d.tube_ready]
         out = self._player(out)
+        # The hangar sync and every squadron service update target Avatar.
+        # Finish the Vehicle batch before issuing any of those methods.
+        if shares:
+            sekiryu.build(d,out,shares)
         if kind==CONTROL:
             out += d.player.modules.repair(d.w,d.clock,True)
         if kind in (SCOUT,FIGHTER):

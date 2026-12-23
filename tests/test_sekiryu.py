@@ -17,7 +17,9 @@ import port_arsenal
 import port_catalog
 import port_ships
 import sekiryu
+from arena_codec import select
 from arena_duel import Duel
+from arena_effects import PLAYER
 from test_arena_fleet import ArenaCodec, MUSASHI, scene
 
 
@@ -43,12 +45,27 @@ class Sekiryu(unittest.TestCase):
         self.assertEqual(port_ships.SHIPS[sekiryu.SHIP]['abilities'][2],[sekiryu.FACTORY])
         self.assertEqual(sum(self.duel.trainer.capacity.values()),120)
 
+    def factory_response(self):
+        w = self.duel.w
+        packets = self.duel.handle(21, '\0'*4 + chr(19))
+        self.assertEqual(packets[:3], [
+            select(PLAYER), w.method('Vehicle', 'consumableUsed', [19, 1.]), select()])
+        updates = packets[3:]
+        self.assertTrue(updates)
+        self.assertFalse(any(p['id'] == select(PLAYER)['id'] for p in updates))
+        pool = ','.join('%s:%d' % item for item in sorted(self.air.pool.items()))
+        deck = ','.join('%d:%d' % (g['index'], g['count']) for g in self.air.groups
+                        if g['state'] <= arena_air.READY)
+        self.assertEqual(updates[-1], w.method('Avatar', 'onChatMessage',
+                         [0, 'offline_nanofactory', '', pool + '|' + deck]))
+        return updates
+
     def test_missing_only_and_repeat(self):
         self.assertFalse(self.use(19))
         self.assertNotIn(19,self.duel.consumables.ready)
         full = dict(self.air.pool)
         self.air.pool['Dive'] -= 3
-        self.assertTrue(self.use(19))
+        self.assertEqual(len(self.factory_response()), 1)
         self.assertEqual(self.air.pool,full)
         self.assertFalse(self.duel.consumables.eclipse())
         self.assertEqual(self.duel.consumables.charges[19],-1)
@@ -158,7 +175,9 @@ class Sekiryu(unittest.TestCase):
         second.update(state=arena_air.FLY,count=2)
         original = copy.deepcopy(second)
         self.air.pool['Fighter'] = 0
-        self.assertTrue(self.use(19))
+        updates = self.factory_response()
+        self.assertIn(self.duel.w.method('Avatar', 'receive_squadronChangeState',
+                      [first['index'], arena_air.PREPARING]), updates)
         self.assertEqual(first['state'],arena_air.PREPARING)
         self.assertEqual(first['count'],first['maximum'])
         self.assertEqual(second,original)
