@@ -1,10 +1,30 @@
+import os
 import unittest
+import xml.etree.ElementTree as ET
 from arena_balance import hiei_plates
 from arena_duel import npc_ammo
 from port_ships import SHIPS, HIEI, REBUILD, REBUILD_PREMIUM
 
 
 class ArpTuning(unittest.TestCase):
+    def test_independent_dock_module_trees(self):
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..',
+                            'client_mods', '0.7.12.0', 'gui', 'lobby', 'moduletree')
+        for sid in (3560912592, 3559864016, 3542005456):
+            ship = SHIPS[sid]
+            tree = ET.parse(os.path.join(root, ship['index']+'.xml')).getroot()
+            self.assertEqual(tree.tag, 'module_tree')
+            self.assertEqual(list(tree.find('arrows')), [])
+            self.assertEqual(list(tree.find('ships')), [])
+            types = ['_Artillery', '_Hull', '_Suo', '_Engine']
+            if sid == 3542005456:
+                types.insert(2, '_Torpedoes')
+            modules = list(ship['modules'].values())
+            self.assertEqual(len(modules), len(types))
+            names = {m['type']: m['name'] for m in modules}
+            self.assertEqual([m.attrib for m in tree.find('modules')],
+                             [dict(name=names[k], x=str(i), y='0') for i,k in enumerate(types)])
+
     def cruiser(self,sid,cap,skills,mods=(),items=()):
         from port_ships import _unfitted
         from port_arena import native_ship
