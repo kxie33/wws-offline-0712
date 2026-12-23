@@ -81,7 +81,7 @@ def _fixed_battle_units(entry, record, by_name, template):
         return units
 
 
-def _fixed_batteries(entry, record, by_name):
+def _fixed_hull(entry, record, by_name):
     """Read complete fixed hulls only. A partial template patch can inherit slots."""
     if (entry['group'] != 'special' or not record.get('$template') or
             entry['species'] not in ('Cruiser', 'Battleship', 'Destroyer')):
@@ -93,10 +93,14 @@ def _fixed_batteries(entry, record, by_name):
              and 'components' in row.get('$set', {})]
     if len(hulls) != 1 or not hulls[0].get('artillery') or 'atba' not in hulls[0]:
         return
+    return hulls[0]
+
+
+def _fixed_batteries(hull, parts):
     result = []
     for field in ('artillery', 'atba'):
         counts = []
-        for ref in hulls[0][field]:
+        for ref in hull[field]:
             # Same hardpoint order as tools/arena_visual_slots.py.
             rows = parts.get(ref, {}).get('$set', {})
             mounts = [rows[k].get('$set', {}) for k in sorted(rows) if k.startswith('HP_')]
@@ -105,7 +109,57 @@ def _fixed_batteries(entry, record, by_name):
                 return
             counts.extend(int(m['numBarrels']) for m in mounts)
         result.append(tuple(counts))
-    return tuple(result)
+    return result[0], result[1], None
+
+
+def _carrier_batteries(record, banks):
+    """Some single-hull RTS carriers remove individual inherited ATBA nodes."""
+    if not record.get('$base') or len(banks) != 1:
+        return
+    edits = [v for key, v in record.get('$components', {}).items() if 'ATBA' in key]
+    if len(edits) != 1 or any(k.startswith('HP_') for k in edits[0].get('$set', {})):
+        return
+    removed = {k for k in edits[0].get('$drop', ()) if k.startswith('HP_')}
+    if not removed:
+        return
+    # These templates number mounts from 1 but enumerate them lexically (1,10,...,2).
+    bank = next(iter(banks.values()))
+    prefix = min(removed).rsplit('_', 1)[0]
+    names = sorted('%s_%d' % (prefix, i+1) for i in range(len(bank)))
+    if not removed.issubset(names):
+        return
+    kept = tuple(i for i, key in enumerate(names) if key not in removed)
+    return (), tuple(int(bank[i]['barrels']) for i in kept), kept
+
+
+def _fixed_air_slots(hull, parts):
+    """Count client zones, including joint guns, without changing server damage zones."""
+    if 'airDefense' not in hull or len(hull['artillery']) != 1:
+        return
+    count = 0
+    inherit_main = False
+    for field in ('artillery', 'atba', 'airDefense'):
+        for ref in hull[field]:
+            patch = parts.get(ref, {})
+            if '$set' not in patch:
+                return
+            zones = sum(1 for row in patch['$set'].values()
+                        if isinstance(row, dict) and 'isJoint' in row.get('$set', {}))
+            count += zones
+            if field == 'artillery':
+                # A gun-only patch can still inherit the template's long-range aura.
+                inherit_main = not zones and 'AuraFar' not in patch.get('$drop', ())
+    return count, inherit_main
+
+
+def air_target_count(ship):
+    layout = BATTLE_AIR_SLOTS.get(ship['sid'])
+    if layout is None:
+        return len(ship['auras'])
+    count, inherit_main = layout
+    if inherit_main:
+        count += len((ship.get('guns') or {}).get('auras', ()))
+    return count
 
 
 def fit_batteries(ship):
@@ -113,9 +167,9 @@ def fit_batteries(ship):
     layout = BATTLE_BATTERIES.get(ship['sid'])
     if layout is None:
         return ship
-    main, secondary = layout
+    main, secondary, kept = layout
     guns = ship['guns']
-    if guns:
+    if guns and main:
         guns['clientBarrels'] = main
         ship['systems']['guns'] = ship['systems']['guns'][:len(main)]
     if not secondary:
@@ -123,20 +177,25 @@ def fit_batteries(ship):
         ship['secondaries'] = []
         return ship
     guns = ship['secondaries']
+    if not guns:
+        return ship
+    if kept is None:
+        kept = range(min(len(guns), len(secondary)))
+    slots = {index:slot for slot, index in enumerate(kept)}
     for i, gun in enumerate(guns):
-        slot = i
-        if i >= len(secondary):
+        slot = slots.get(i)
+        if slot is None:
             # Share a nearby visual on the same side where possible.
             x, z = gun['visualSlot'][:2]
             def proximity(j):
                 a, b = guns[j]['visualSlot'][:2]
                 return (x*a < 0, (a-x)**2 + (b-z)**2)
-            slot = min(range(len(secondary)), key=proximity)
+            slot = slots[min(kept, key=proximity)]
         gun.update(clientSlot=slot, clientBarrels=secondary)
     return ship
 
 
-def validate(package, client_path=CLIENT_DATA, battle_units=None, batteries=None):
+def validate(package, client_path=CLIENT_DATA, battle_units=None, batteries=None, air_slots=None):
     if package['schema'] != 1 or package['build'] != BUILD:
         raise ValueError('Incompatible supplemental ship package')
     if _digest(client_path) != package['clientSha256']:
@@ -217,10 +276,21 @@ def validate(package, client_path=CLIENT_DATA, battle_units=None, batteries=None
             units = _fixed_battle_units(entry, record, client['records'], template)
             if units:
                 battle_units[int(sid)] = units
-        if batteries is not None:
-            layout = _fixed_batteries(entry, record, client['records'])
-            if layout is not None:
-                batteries[int(sid)] = layout
+        if batteries is not None or air_slots is not None:
+            hull = _fixed_hull(entry, record, client['records'])
+            parts = record.get('$components', {})
+            if hull and air_slots is not None:
+                slots = _fixed_air_slots(hull, parts)
+                if slots is not None:
+                    air_slots[int(sid)] = slots
+            if batteries is not None:
+                layout = None
+                if hull:
+                    layout = _fixed_batteries(hull, parts)
+                elif entry['species'] == 'AirCarrier':
+                    layout = _carrier_batteries(record, package['battle']['secondaries'].get(sid, {}))
+                if layout is not None:
+                    batteries[int(sid)] = layout
         if any(items.get(str(key), {}).get('kind') not in ('Camouflage', 'Permoflage', 'Skin')
                for key in entry['permoflages']):
             raise ValueError('Missing supplemental finish in port inventory: ' + sid)
@@ -277,8 +347,10 @@ def validate(package, client_path=CLIENT_DATA, battle_units=None, batteries=None
 
 BATTLE_UNITS = {}
 BATTLE_BATTERIES = {}
+# The two stock Hashidate targets omit playable artillery but retain its visual aura.
+BATTLE_AIR_SLOTS = {3417224912:(3, False), 3416176336:(3, False)}
 PACKAGE = validate(_read(SERVER_DATA), battle_units=BATTLE_UNITS,
-                   batteries=BATTLE_BATTERIES) if os.path.isfile(SERVER_DATA) else {}
+                   batteries=BATTLE_BATTERIES, air_slots=BATTLE_AIR_SLOTS) if os.path.isfile(SERVER_DATA) else {}
 
 
 def extend(catalog, section):

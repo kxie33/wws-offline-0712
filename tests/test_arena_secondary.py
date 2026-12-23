@@ -268,16 +268,71 @@ class SecondaryTests(unittest.TestCase):
         self.assertEqual(encoded,[i | (barrel<<5) for i,count in enumerate((4,2,4))
                                   for barrel in range(count)])
 
+    def fitted(self,code):
+        from port_ships import SHIPS
+        ids = {v['index']:sid for sid,v in SHIPS.items()}
+        if code not in ids:
+            self.skipTest('Requires supplemental ship catalog')
+        sid = ids[code]
+        return native_ship(dict(ships=[(sid,_unfitted(True))],crews=(0,[],({},{}))),sid)
+
+    def test_client_aa_target_counts_at_spawn_reinforcement_and_retarget(self):
+        from port_arena import world
+        from ship_extensions import air_target_count
+        spawned = {}
+        class Capture(ArenaCodec):
+            def entity(self, entity, entity_id, alias, position, yaw, values):
+                if entity == 'Vehicle':
+                    spawned[entity_id] = values['airDefenseTargetId']
+                return ArenaCodec.entity(self,entity,entity_id,alias,position,yaw,values)
+
+        w = Capture()
+        hawke,drake,riga = map(self.fitted, ('PBSB208','PBSC209','PRSC209'))
+        self.assertEqual([len(s['auras']) for s in (hawke,drake,riga)],[2,4,3])
+        ally = dict(id=1002,avatar=4,account=-3,name=':Escort:',team=0,
+                    position=(130.,0.,0.),yaw=0.,ship=self.fitted('PASB505'))
+        world(w,hawke,drake,42,extras=[ally])
+        d = FleetDuel(w,hawke,drake,scene(MUSASHI)[2],[ally],armored=False)
+        entry = dict(id=2013,avatar=23,account=-2013,name=':Riga:',team=1,ship=riga)
+        d.add_reinforcement(entry,(-180.,0.,125.),0.)
+        d.enter_reinforcement(2013)
+        self.assertEqual(spawned,{PLAYER:[0]*4,BOT:[0]*3,1002:[],2013:[0]*4})
+        self.assertEqual(d.air.aa_zones[2013],riga['auras'])
+        for key,targets in spawned.items():
+            packets = []
+            for target in ((6<<32)|PLAYER,0):
+                d.air._track(w,packets,key,target)
+                if targets:
+                    self.assertIn(w.property('Vehicle','airDefenseTargetId',[target]*len(targets)),packets)
+                else:
+                    self.assertFalse(packets)
+        # Inherited main aura, explicitly removed main aura, and no server AA.
+        for code,count in (('PBSC719',3),('PBSC209',3),('PRSC523',1),('PJSA711',2)):
+            self.assertEqual(air_target_count(self.fitted(code)),count)
+
+    def test_carrier_secondary_slots_exclude_deleted_hardpoints(self):
+        from arena_effects import client_mount
+        from arena_secondary import client_targets
+        d = self.battle()
+        for code,count,slots in (('PASA008',18,14),('PASA920',18,8),('PGSA108',14,6),
+                                 ('PJSA710',12,8),('PJSA920',12,8)):
+            guns = self.fitted(code)['secondaries']
+            self.assertEqual(len(guns),count)
+            self.assertEqual(client_targets(guns,[BOT]*count),[BOT]*slots)
+            original = sorted(str(i+1) for i in range(count))
+            kept = [i for i,k in enumerate(original) if int(k)<=slots]
+            self.assertEqual([client_mount(guns[i],i) for i in kept],range(slots))
+            for i,gun in enumerate(guns):
+                slot = client_mount(gun,i)
+                self.assertTrue(0<=slot<slots)
+                packets = d.effects.shells(0.,d.player,d.bot.position,gun,0,[0],100,secondary=i)
+                self.assertEqual(self.encoded_barrels(packets),
+                                 [128 | slot | (b<<5) for b in range(gun['barrels'])])
+
     def test_fixed_hulls_keep_salvos_within_client_mounts_and_barrels(self):
         from arena_main_slots import firing_mask
         from arena_secondary import client_targets
-        from port_ships import SHIPS
-        ids = {v['index']:sid for sid,v in SHIPS.items()}
-        def fitted(code):
-            if code not in ids:
-                self.skipTest('Requires supplemental ship catalog')
-            sid = ids[code]
-            return native_ship(dict(ships=[(sid,_unfitted(True))],crews=(0,[],({},{}))),sid)
+        fitted = self.fitted
 
         d = self.battle()
         for code in ('PASB108','PASB109'):

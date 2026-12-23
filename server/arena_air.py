@@ -12,7 +12,7 @@ from arena_codec import message, select
 from arena_effects import (CATALOG as FLIGHT_DATA, PLAYER, SCALE, direction, distance as _distance,
                            shift, inside_ocean, spawn_positions)
 from port_ships import SHIPS, _installed
-from ship_extensions import PACKAGE
+from ship_extensions import PACKAGE, air_target_count
 from arena_skills import DATA as SKILL_DATA, reload_bonus
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'arena_air.json'), 'rb') as source:
@@ -418,6 +418,7 @@ class AirWing(object):
         self.patrol_spec = None
         self.catapult_lost = False
         self.aa_zones = {}
+        self.aa_slots = {}
         self.aa_components = ()
         self.aa_tracking = {}
         self.aa = True
@@ -549,10 +550,15 @@ class AirWing(object):
         self._state(w,out,g,READY)
         self.catapult_lost = all(c.group['state']==READY for c in self.catapults)
 
-    def configure_defense(self, own, enemy, fighter, components=()):
-        self.aa_zones = {self.owner:own, self.enemy_id:enemy}
-        self.aa_components = components
-        self.aa_tracking = {key:0 for key in self.aa_zones}
+    def register_defense(self, key, ship):
+        self.aa_zones[key] = ship['auras']
+        self.aa_slots[key] = air_target_count(ship)
+        self.aa_tracking[key] = 0
+
+    def configure_defense(self, own, enemy, fighter):
+        self.register_defense(self.owner,own)
+        self.register_defense(self.enemy_id,enemy)
+        self.aa_components = own['aa']
         if not self.groups and fighter:
             self.patrol_spec = fighter
             self.patrol_charges = fighter['numConsumables']
@@ -561,7 +567,7 @@ class AirWing(object):
         # The client indexes airDefenseTargetId once for each fitted aura.
         # Attribute order inside components is client-dependent. The arcade
         # scene assigns a single visual focus to the ship's active effects.
-        count = len(self.aa_zones.get(ship,()))
+        count = self.aa_slots.get(ship,0)
         if not count or self.aa_tracking[ship]==target:
             return
         self.aa_tracking[ship] = target

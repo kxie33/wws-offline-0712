@@ -16,7 +16,7 @@ import arena_skills
 from arena_consumables import fitted
 from BattleDefinitions import (choose_map, dock_map_keys, map_catalog, OCEAN_MAP, queue_setting, queue_mode,
     native_battle_type, practice_mode, room_display_mode, TEAM_SIZES, RANDOM_QUEUE, COOP_QUEUE)
-from ship_extensions import extend, fit_batteries
+from ship_extensions import air_target_count, extend, fit_batteries
 
 with open(os.path.join(ROOT,'data','arena.json'),'rb') as f:CATALOG=json.load(f)
 extend(CATALOG, 'arena')
@@ -522,7 +522,7 @@ def world(w,ship,bot,arena_id,queue=1,extras=None,spawns=None,battle_type=0,obje
        prerequisiteWeathers=[])
     vehicle=dict(owner=2,shipConfig=dict(shipId=ship['sid'],cd=ship['cd']),
        teamId=0,isBot=0,isAlive=1,uiEnabled=1,health=float(ship['hp']),speedSignDir=1,
-       airDefenseTargetId=[0]*len(ship['auras']),
+       airDefenseTargetId=[0]*air_target_count(ship),
        crewModifiersCompactParams=ship['crewModifiers'])
     result=[select(),w.method('Avatar','onArenaStateReceived',[state]),w.cell(1,pos,avatar),
             message(57,struct.pack('<IB',2,0),True),
@@ -530,7 +530,7 @@ def world(w,ship,bot,arena_id,queue=1,extras=None,spawns=None,battle_type=0,obje
     result+=w.entity('BattleLogic',LOGIC,1,(0.,0.,0.),0.,logic)
     result+=w.entity('Vehicle',SELF,2,pos,own_yaw,vehicle)
     enemy=dict(vehicle,owner=3,teamId=1,isBot=1,uiEnabled=0,health=float(bot['hp']),shipConfig=dict(shipId=bot['sid'],cd=bot['cd']),
-        airDefenseTargetId=[0]*len(bot['auras']),targetLocalPos=0xffff,
+        airDefenseTargetId=[0]*air_target_count(bot),targetLocalPos=0xffff,
         crewModifiersCompactParams=bot['crewModifiers'])
     result+=w.entity('Vehicle',ENEMY,3,opposite,enemy_yaw,enemy)
     for extra in extras or []:
@@ -538,7 +538,7 @@ def world(w,ship,bot,arena_id,queue=1,extras=None,spawns=None,battle_type=0,obje
             continue
         spec=extra['ship']
         props=dict(enemy,owner=extra['avatar'],teamId=extra['team'],health=float(spec['hp']),
-                   shipConfig=dict(shipId=spec['sid'],cd=spec['cd']),airDefenseTargetId=[0]*len(spec['auras']),
+                   shipConfig=dict(shipId=spec['sid'],cd=spec['cd']),airDefenseTargetId=[0]*air_target_count(spec),
                    crewModifiersCompactParams=spec['crewModifiers'])
         result+=w.entity('Vehicle',extra['id'],extra['avatar'],extra['position'],extra['yaw'],props)
     return result+[select()]

@@ -601,8 +601,7 @@ class FleetDuel(Duel):
         self.air.can_see_patrol = self.sight.plane_visible
         self.air.ship_contacts = self.air_contacts
         for state in states:
-            self.air.aa_zones[state.identity] = state.ship['auras']
-            self.air.aa_tracking[state.identity] = 0
+            self.air.register_defense(state.identity,state.ship)
         carriers = [s for s in states if s.identity!=PLAYER and s.ship.get('species')=='AirCarrier'
                     and not s.ship.get('escort_only')]
         if carriers:
@@ -660,8 +659,7 @@ class FleetDuel(Duel):
         self.sight.profiles[key]=ship['visibility']
         self.target_shift[key]=ship.get('targetShift',1.)
         self.shots_by_owner[key]=Counter()
-        self.air.aa_zones[key]=ship['auras']
-        self.air.aa_tracking[key]=0
+        self.air.register_defense(key,ship)
         if state.team:
             self.effects.damage_factors[key]=.70
             self.effects.main_dispersion[key]=self.effects.main_dispersion.get(key,1.)*1.35
@@ -673,7 +671,7 @@ class FleetDuel(Duel):
         self.map_at=self.clock
         props=dict(owner=state.avatar,shipConfig=dict(shipId=ship['sid'],cd=ship['cd']),
                    teamId=state.team,isBot=1,isAlive=1,uiEnabled=0,health=float(state.hp),speedSignDir=1,
-                   airDefenseTargetId=[0]*len(ship['auras']),targetLocalPos=0xffff,
+                   airDefenseTargetId=[0]*self.air.aa_slots[key],targetLocalPos=0xffff,
                    crewModifiersCompactParams=ship['crewModifiers'])
         print('operation reinforcement',state.team,key,state.avatar,state.name,ship['sid'])
         state.marker_after=self.clock+1.
