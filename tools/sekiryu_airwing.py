@@ -107,6 +107,39 @@ def element(parent,name,text):
     return child
 
 
+def aircraft_nodes(visual,kind):
+    """Keep the 1219756 squadron attachment points even on a static Solar mesh."""
+    def node(parent,label,pos='0 0 0',aft=False):
+        part = ET.SubElement(parent,'node')
+        element(part,'identifier',label)
+        matrix = ET.SubElement(part,'transform')
+        rows = ('-1 0 0','0 1 0','0 0 -1') if aft else ('1 0 0','0 1 0','0 0 1')
+        for i,row in enumerate(rows+(pos,)):
+            element(matrix,'row'+str(i),row)
+        return part
+
+    body = node(node(visual,'Scene Root'),'hull')
+    if kind == 'bomber':
+        node(body,'propeller_mod')
+        hub = node(body,'propeller_disk','.000234 .149986 .181838')
+        node(node(hub,'disk'),'disk_1')
+        node(body,'HP_gunFireBack','0 .22616 -.238389',aft=True)
+    elif kind == 'fighter':
+        hub = node(body,'propeller_disk','0 .139743 .126532')
+        node(node(hub,'disk'),'disk_1','0 -.139743 -.126532')
+        node(body,'HP_gunFireFront1','-.1605 .112256 .01166')
+        node(body,'HP_gunFireFront2','.16048 .112256 .01166')
+        node(body,'propeller_mod')
+    else:
+        raise ValueError('Unknown Solar aircraft type: '+kind)
+    for part in ('chassis_off','chassis_on','hull_wire'):
+        node(body,part)
+    # Extra Solar effects follow the original nodes to preserve native indices.
+    for label,pos in [('HP_Bomb','0 .08 -.05'),('HP_Torpedo','0 .08 -.05'),
+                      ('HP_Engine','0 .14 .1'),('HP_Fire','0 .16 -.08')]:
+        node(body,label,pos)
+
+
 def model(stage,kind,mesh,path,raw):
     # Only the ARP plane definitions select the Solar material and mesh.
     stock = Path(path).with_suffix('')
@@ -132,18 +165,7 @@ def model(stage,kind,mesh,path,raw):
     element(doc,'extent',100000)
     ET.ElementTree(doc).write(dest/(key+'.model'),encoding='utf-8')
     visual = ET.Element('root')
-    def node(parent,label,pos='0 0 0'):
-        part = ET.SubElement(parent,'node')
-        element(part,'identifier',label)
-        matrix = ET.SubElement(part,'transform')
-        for i,row in enumerate(('1 0 0','0 1 0','0 0 1',pos)):
-            element(matrix,'row'+str(i),row)
-        return part
-    root = node(visual,'Scene Root')
-    body = node(root,'hull')
-    for label,pos in [('HP_Bomb','0 .08 -.05'),('HP_Torpedo','0 .08 -.05'),
-                      ('HP_Engine','0 .14 .1'),('HP_Fire','0 .16 -.08')]:
-        node(body,label,pos)
+    aircraft_nodes(visual,kind)
     bb = ET.SubElement(visual,'boundingBox')
     element(bb,'min','-.50 -.02 -.59')
     element(bb,'max','.50 .32 .24')
@@ -151,8 +173,6 @@ def model(stage,kind,mesh,path,raw):
     # A full resource path here gets appended to the Solar filename.
     bindings = {}
     for part in PARTS:
-        if part!='hull':
-            node(body,part)
         rs = ET.SubElement(visual,'renderSet')
         element(rs,'treatAsWorldSpaceObject','false')
         element(rs,'node',part)

@@ -110,6 +110,35 @@ class SkinPalettes(unittest.TestCase):
 
 
 class SolarAircraft(unittest.TestCase):
+    def test_squadron_effects_have_unique_attachment_nodes(self):
+        import sekiryu_airwing as wing
+        for kind in ('fighter', 'bomber'):
+            with self.subTest(kind=kind):
+                root = ET.Element('root')
+                wing.aircraft_nodes(root, kind)
+                nodes = list(root.iter('identifier'))
+                by_name = {n.findtext('identifier'): n for n in root.iter('node')}
+                self.assertEqual(len(nodes), len(by_name))
+                body = by_name['hull']
+                self.assertIn(body, by_name['Scene Root'])
+                self.assertIn(by_name['disk'], by_name['propeller_disk'])
+                self.assertIn(by_name['disk_1'], by_name['disk'])
+                for name in (*wing.PARTS[1:], 'chassis_on', 'hull_wire',
+                             'HP_Bomb', 'HP_Torpedo', 'HP_Engine', 'HP_Fire'):
+                    self.assertIn(by_name[name], body)
+                mounts = [k for k in by_name if k.startswith('HP_gunFire')]
+                if kind == 'bomber':
+                    self.assertEqual(mounts, ['HP_gunFireBack'])
+                    self.assertEqual(by_name[mounts[0]].findtext('transform/row2'), '0 0 -1')
+                else:
+                    self.assertEqual(mounts, ['HP_gunFireFront1', 'HP_gunFireFront2'])
+                    left, right = [float(by_name[k].findtext('transform/row3').split()[0])
+                                   for k in mounts]
+                    self.assertLess(left, 0.)
+                    self.assertGreater(right, 0.)
+                for name in mounts:
+                    self.assertIn(by_name[name], body)
+
     def test_visual_resolves_all_parts_in_its_own_mesh(self):
         import sekiryu_airwing as wing
         sections = {part+'Shape.'+suffix: (part+suffix).encode('ascii')
@@ -124,6 +153,8 @@ class SolarAircraft(unittest.TestCase):
                 model = stage / kind / 'Plane_Solar' / 'Plane_Solar.model'
                 stem = stage / ET.parse(model).findtext('nodefullVisual')
                 visual = ET.parse(stem.with_suffix('.visual'))
+                mount = 'HP_gunFireBack' if kind == 'bomber' else 'HP_gunFireFront1'
+                self.assertIn(mount, [n.text for n in visual.iter('identifier')])
                 local = wing.buffers(stem.with_suffix('.primitives'))
                 self.assertEqual(local, sections)
                 refs = []
