@@ -12,6 +12,20 @@ HOOK = """
 _balance_original_load = load
 _balance_previous = {}
 
+def _balance_modernization(ident, template):
+    name, slot, _, price, effects = ARP_MODS[ident]
+    attrs = dict(template)
+    for key in _LOWER | _HIGHER:
+        if key in attrs:
+            attrs[key] = 1.
+    # The dock previews a module in its declared slot, even before purchase.
+    # Native slots extend to the highest applicable index on this ship.
+    attrs.update(name=name, index=name[:6], id=ident, slot=slot, costCR=price,
+                 costGold=-1, ships=arp_mod_owners(ident), excludes=[],
+                 nation=[], group=[], shiplevel=[], shiptype=[])
+    attrs.update(effects)
+    return attrs
+
 def _balance_load(*args, **kwargs):
     result = _balance_original_load(*args, **kwargs)
     current = {}
@@ -481,22 +495,13 @@ def _balance_load(*args, **kwargs):
                         edits[hp] = replace_fields(mount,**edit)
                 changes[bank] = replace_fields(part,**edits)
         publish(key,replace_fields(vessel,**changes))
-    for ident, (name, slot, template, price, effects) in ARP_MODS.iteritems():
+    for ident, (name, _, template, _, _) in ARP_MODS.iteritems():
         if name in GameParams.data and GameParams.dataByID.get(ident) is GameParams.data[name]:
             continue
         if name in GameParams.data or ident in GameParams.dataByID:
             raise ValueError('Conflicting Hiei upgrade')
-        attrs = dict(fields(GameParams.data[template]))
-        for key in _LOWER | _HIGHER:
-            if key in attrs:
-                attrs[key] = 1.
-        # ModernizationSlots has six native buckets before the XI extension.
-        attrs.update(name=name, index=name[:6], id=ident, slot=slot%6, costCR=price,
-                     costGold=-1, ships=arp_mod_owners(ident), excludes=[],
-                     nation=[], group=[], shiplevel=[], shiptype=[])
-        attrs.update(effects)
         item = GPData()
-        item.__dict__.update(attrs)
+        item.__dict__.update(_balance_modernization(ident, fields(GameParams.data[template])))
         GameParams.data[name] = GameParams.dataByID[ident] = item
     # Only dedicated visual aliases are changed. Ordinary ships share stock ammunition.
     for source,(ident,key) in ARP_TRACER_ALIASES.items():

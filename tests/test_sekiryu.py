@@ -9,6 +9,7 @@ sys.path.insert(0,os.path.join(ROOT,'server'))
 sys.path.insert(0,os.path.join(ROOT,'tools'))
 import arena_air
 import arena_balance as balance
+import native_balance
 import native_bootstrap
 import native_sekiryu
 import port_arena
@@ -145,27 +146,27 @@ class Sekiryu(unittest.TestCase):
 
 
 class ClientHook(unittest.TestCase):
-    def test_slot_menu_isolates_last_two_choices(self):
-        keys = tuple(next(k for k,v in balance.SEKIRYU_MODS.items() if v[1]==i) for i in (6,7))
-        class Slot(dict):
-            def addAllowedItem(self,k,v): self[k] = v
-            def getAllowedItemsDict(self): return self
-        class ModernizationSlots(object):
-            SLOT_CLASS = Slot
-            def __initSlots(self,sid):
-                self.slots = [Slot({1:True}) for _ in range(8)]
-                if sid==sekiryu.SHIP:
-                    for i,k in enumerate(keys):
-                        self.slots[i][k] = self.slots[i+6][k] = True
-            def getAllowedItemsDicts(self):
-                return [dict(s) for s in self.slots]
-        env = dict(ModernizationSlots=ModernizationSlots)
-        exec native_sekiryu.SLOTS%(keys+keys) in env
-        slots = ModernizationSlots()
-        slots._ModernizationSlots__initSlots(sekiryu.SHIP)
-        self.assertEqual(slots.getAllowedItemsDicts(),[{1:True}]*6+[{k:True} for k in keys])
-        slots._ModernizationSlots__initSlots(sekiryu.BASE)
-        self.assertEqual(slots.getAllowedItemsDicts(),[{1:True}]*8)
+    def test_dock_preview_uses_the_installed_slot_for_every_upgrade(self):
+        import port_items
+        env = dict(vars(balance), load=lambda:None)
+        exec native_balance.HOOK in env
+        template = dict(slot=0, ships=['PJSA111_Sekiryu'])
+        allowed = [{} for i in range(8)]
+        for key in balance.ARP_MODS:
+            client = env['_balance_modernization'](key, template)
+            server = port_items.ITEMS[key]
+            self.assertEqual(client['slot'],server['slot'])
+            self.assertEqual(client['ships'],server['ships'])
+            if sekiryu.NAME in client['ships']:
+                self.assertEqual(client['ships'],[sekiryu.NAME])
+                allowed[client['slot']][key] = client
+            else:
+                self.assertLess(client['slot'],6)
+        self.assertEqual(map(len,allowed),[1]*8)
+        # The preview reads the declared slot before any upgrade is installed.
+        for key,(_,slot,_,_,_) in balance.SEKIRYU_MODS.items():
+            self.assertEqual(allowed[slot][key]['id'],key)
+        self.assertEqual(template,dict(slot=0,ships=['PJSA111_Sekiryu']))
 
     def test_independent_ship(self):
         class Params(object):

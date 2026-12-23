@@ -121,50 +121,15 @@ PlayerAvatar.onChatMessage = _nano_sync
 """
 
 
-# XI slots normally repeat all six lists. Leave their load-time cache intact,
-# but only offer the two dedicated items in the final pair on ARP Sekiryu.
-SLOTS = """
-_solar_init = ModernizationSlots._ModernizationSlots__initSlots
-_solar_choices = ModernizationSlots.getAllowedItemsDicts
-
-def _solar_load(self,shipId):
-    _solar_init(self,shipId)
-    if shipId==3549411024 and len(self.slots)==8:
-        for index,key in enumerate((%d,%d)):
-            extra = self.SLOT_CLASS()
-            values = self.slots[6+index].getAllowedItemsDict()
-            if key in values:
-                extra.addAllowedItem(key,values[key])
-            self.slots[6+index] = extra
-
-def _solar_lists(self):
-    choices = _solar_choices(self)
-    if len(choices)==8:
-        for group in choices[:6]:
-            group.pop(%d,None)
-            group.pop(%d,None)
-    return choices
-
-ModernizationSlots._ModernizationSlots__initSlots = _solar_load
-ModernizationSlots.getAllowedItemsDicts = _solar_lists
-"""
-
-
 def slot_patch(raw):
-    import sys
-    sys.path.insert(0,os.path.join(os.path.dirname(__file__),'..','server'))
-    try:
-        from arena_balance import SEKIRYU_MODS
-    finally:
-        sys.path.pop(0)
-    keys = tuple(next(k for k,v in SEKIRYU_MODS.items() if v[1]==slot) for slot in (6,7))
+    """Remove the old menu filter while retaining the shared XI slot logic."""
     code = decode(raw)
-    if code.co_filename=='OfflineSolarSlots':
+    legacy = code.co_filename=='OfflineSolarSlots'
+    if legacy:
         code = marshal.loads(base64.b64decode(code.co_consts[2]))
     if '_offline_mod_choices' not in code.co_names:
         raise ValueError('Missing XI slots')
-    prefix = 'import marshal,base64\nexec marshal.loads(base64.b64decode(%r)) in globals()\n'%base64.b64encode(marshal.dumps(code))
-    return wrap(raw,compile(prefix+SLOTS%(keys+keys),'OfflineSolarSlots','exec'))
+    return wrap(raw,code) if legacy else raw
 
 
 def avatar_patch(raw):
