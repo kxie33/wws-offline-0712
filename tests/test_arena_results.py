@@ -164,7 +164,7 @@ class ArenaResultsTests(unittest.TestCase):
     def test_operation_tier_survives_profile_restore(self):
         self.finish(battleMode='coast_narai')
         self.reload()
-        self.assertIn(u'III–V 级 · 那莱 100%', results.render(self.state))
+        self.assertIn(u'III–VI 级 · 那莱 100%', results.render(self.state))
 
     def test_fleet_html_is_read_only_and_newest_first(self):
         self.assertIn(u'暂无对局记录', results.render(self.state))

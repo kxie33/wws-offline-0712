@@ -11,7 +11,7 @@ import port_store
 import port_ships
 import port_art
 from scenario_catalog import SCENARIOS
-from operation_tiers import BRACKETS,BY_KEY,DEFAULT,SHARED,choice
+from operation_tiers import BRACKETS,BY_KEY,available,choice
 
 MISSIONS = (
     ('newport','防守纽波特海军基地','基地防御',20,'在外围拦截三波敌舰，守住基地。防线未破时，接应罗密欧。靠近维修船可每秒恢复 0.5% 耐久。'),
@@ -22,7 +22,7 @@ MISSIONS = (
 )+tuple(op.brief for op in SCENARIOS)
 KEYS = tuple(row[0] for row in MISSIONS)
 CATALOG={row[0]:row for row in MISSIONS}
-CHOICES={choice(b,key):(b,key) for b in BRACKETS for key in (KEYS if b==DEFAULT else SHARED)}
+CHOICES={choice(b,key):(b,key) for b in BRACKETS for key in available(b)}
 
 
 def label(value):
@@ -95,7 +95,7 @@ def lobby(server):
 <div class="link">%d 项行动　<span>查看简报　›</span></div></section></a>'''%(
             'selected' if selected else '',band.key,port_art.operation_url(band.image),
             '<b>'+badge+'</b>' if badge else '',band.title,band.label,band.summary,
-            len(KEYS if band==DEFAULT else SHARED)))
+            len(available(band))))
     vessel=('%s 级　%s'%(ship['level'],port_web.title(ship))) if ship else '未选择'
     return (LOBBY%(''.join(cards),vessel,label(saved) if current else '未选择行动')).encode('utf8')
 
@@ -152,7 +152,7 @@ def page(server,params,band_key='veteran',preview=None):
     ship = port_web.title(port_ships.SHIPS[sid]) if sid else '请在港口选择可出战的舰船'
     current = port_web.selected_mode()
     band=BY_KEY[band_key]
-    keys=KEYS if band==DEFAULT else SHARED
+    keys=available(band)
     checked=current if current in CHOICES and CHOICES[current][0]==band else choice(band,keys[0])
     if params is None and preview in keys:
         checked=choice(band,preview)
@@ -170,7 +170,7 @@ def page(server,params,band_key='veteran',preview=None):
 <div class="copy"><h2>%s</h2><small>%s　·　%d 分钟</small><p>%s</p></div></article></label>''' %
                      (value,'checked' if checked==value else '',port_art.operation_url(key),name,kind,minutes,description))
     return (HTML % (band.label,server.new_form(('operations',sid,band.key)),selected[0],selected[1],
-                    band.speed,'short' if band!=DEFAULT else 'full',''.join(cards),ship,
+                    band.speed,'short' if band.key=='coast' else 'full',''.join(cards),ship,
                     message or '选择行动后直接出战。下次随机战将沿用此选择，可按 F8 更改。',
                     '' if sid else 'disabled')).encode('utf8')
 
@@ -214,7 +214,7 @@ footer{border:0;border-top:1px solid #497481}footer p{margin-top:6px}button{curs
 </form></main><script>
 function showRoute(){
  var active=document.querySelector('input[name="choice"]:checked'), card=active.parentNode;
- document.getElementById('route').style.display=active.value=='annihilation'?'flex':'none';
+ document.getElementById('route').style.display=/(^|_)annihilation$/.test(active.value)?'flex':'none';
  document.getElementById('title').textContent=card.querySelector('h2').textContent;
  document.getElementById('details').textContent=card.querySelector('p').textContent;
  var box=card.parentNode;

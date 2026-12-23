@@ -38,9 +38,11 @@ class Operation(object):
                 e['name']=':Vanguard:'
             if self is RAPTOR and e['id']==n.ROMEO:
                 import port_arena,port_ships
-                sid=4267685872  # Independence, escort objective without an AI air wing
-                ship=port_arena.native_ship(dict(ships=[(sid,port_ships._unfitted(True))],
-                                                 crews=(0,[],({},{}))),sid)
+                ship=e['ship']
+                if not draw:
+                    sid=4267685872  # Original Independence fallback for unbracketed scenarios.
+                    ship=port_arena.native_ship(dict(ships=[(sid,port_ships._unfitted(True))],
+                                                     crews=(0,[],({},{}))),sid)
                 ship['escort_only']=True
                 e.update(name=':Raptor:',ship=ship)
         return bot,extras,None
@@ -146,9 +148,9 @@ def select(mode,tier,band=None):
                         route=[op.route[0][::2]],waves=op.waves[:2 if tier<=2 else 3])
     return op
 
-def mission_for(op):
+def mission_for(op,draw=None):
     if isinstance(op,Scenario):
-        return ScenarioMission(op)
+        return ScenarioMission(op,draw)
     return Annihilation() if op is OCEAN else Mission(op)
 
 
@@ -229,8 +231,6 @@ class Mission(n.Newport):
             self.whale_phase(elapsed,ships)
         for s in ships:
             if s.team:
-                if self.whale and s.identity<2007 and s.ship['species']=='Destroyer':
-                    s.smoke_ai=None
                 at=self.op.schedule[s.identity-2001]
                 s.reserve=elapsed<(self.stage_times[self.op.times.index(at)] if self.whale else at)
 
@@ -280,7 +280,7 @@ class Mission(n.Newport):
             self.repair_center=None
             if not self.tender_lost:
                 self.tender_lost=True
-                events.append(dict(kind='newport',voice='repair',text='Repair ship sunk. Cover Raptor!'))
+                events.append(dict(kind='newport',voice='raptor_repair',text='Repair ship sunk. Cover Raptor!'))
         if self.lost or self.underway:
             return
         nearby=any(not s.team and s.identity not in (n.ROMEO,n.REPAIR) and s.hp>0
@@ -382,6 +382,8 @@ class Mission(n.Newport):
             voice=None
             if self.outcome=='win':
                 voice={WHALE:'whale_win',RAPTOR:'raptor_win',FRONTIER:'frontier_win'}[op]
+            elif op is WHALE:
+                voice='whale_loss'
             elif op is RAPTOR and self.lost:
                 voice='raptor_sunk'
             elif not allies:

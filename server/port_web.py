@@ -1,11 +1,12 @@
 # coding: utf-8
 """Local pages for the native in-game browser. No online identity or network assets."""
 from __future__ import unicode_literals
-import BaseHTTPServer,SocketServer,threading,os,sqlite3,gettext,cgi,base64,copy,re,struct
+import BaseHTTPServer,SocketServer,threading,os,sqlite3,cgi,base64,copy,re,struct
 from urlparse import urlsplit,parse_qs
 import port_store,port_ships,port_items,port_changes,port_clan
 import port_art,port_arsenal,port_modifiers
 import operation_center
+import client_locale,operation_voice
 from native_bootstrap import ROOT
 
 HOST='127.0.0.1:20714'
@@ -15,25 +16,13 @@ PAGES={'armory':'兵工厂','shop':'高级商店','inventory':'仓库','roster':
 FORM_PAGES=('roster','shop','armory','inventory','settings','tech-tree','division')
 KINDS={'Flags':'信号旗','Camouflage':'涂装','Ability':'消耗品','Modernization':'升级品','Ensign':'旗帜'}
 NATIONS={'Japan':'日本','USA':'美国','Germany':'德国','Russia':'苏联','United_Kingdom':'英国','Pan_Asia':'泛亚','Poland':'波兰','Commonwealth':'联邦','Italy':'意大利','France':'法国','Pan_America':'泛美'}
-_locale='texts/zh_cn/LC_MESSAGES/global.mo'
-_client=os.path.join(ROOT,'client/bin/1219756')
-_file=os.path.join(_client,'res_mods/0.7.12.0',_locale)
-if not os.path.isfile(_file):
-    _file=os.path.join(_client,'res',_locale)
-with open(_file,'rb') as f:
-    TEXTS=gettext.GNUTranslations(f)
-
-ARP_LABELS = {row['name']: row['label'] for row in port_ships.ARP_ROSTER.values()}
+LANGUAGE=client_locale.language()
+TEXTS=client_locale.translations(LANGUAGE)
 
 def title(v):
-    if v.get('name') in ARP_LABELS:return cgi.escape(ARP_LABELS[v['name']])
-    if v.get('name')=='PGSC999_Siegfried_E':return u'齐格飞 E · 激光与导弹试验舰'
-    if v.get('name')=='PJSB701_ARP_Musashi':return u'ARP 武藏 (Musashi)'
-    if v.get('name')=='PJSB700_ARP_Yamato':return u'ARP 大和 (Yamato)'
-    if v.get('name')=='PJSB708_Hiei_Arpeggio':return u'ARP 比叡 (Hiei)'
-    if v.get('name')=='PJSC708_ARP_Takao':return u'ARP 高雄 (Takao)'
-    for pattern in ('IDS_%s','IDS_TITLE_%s','IDS_DOCK_CONSUME_TITLE_%s'):
+    for pattern in ('IDS_%s','IDS_TITLE_%s','IDS_DOCK_CONSUME_TITLE_%s','IDS_DOGTAG_%s_NAME'):
         for field in ('index','name'):
+            if not v.get(field):continue
             key=(pattern%v[field].upper()).encode('ascii')
             text=TEXTS.ugettext(key)
             if text!=key:
@@ -241,7 +230,15 @@ def asymmetric_page(server,params):
         with server.writer:
             token=params.get('form',[])
             choice=params.get('choice',[])
-            if (len(token)!=1 or server.forms.get(token[0])!='asymmetric' or
+            if len(token)==1 and server.forms.get(token[0])=='operation_voice':
+                del server.forms[token[0]]
+                voice=params.get('announcer',[])
+                try:
+                    operation_voice.choose(voice[0] if len(voice)==1 else '')
+                    msg='行动语音已保存，战斗模式不变。'
+                except (ValueError,IOError):
+                    msg='语音保存失败，请检查语言包和保存目录。'
+            elif (len(token)!=1 or server.forms.get(token[0])!='asymmetric' or
                     len(choice)!=1 or choice[0] not in MODES):
                 msg='请求已失效，请重新选择。'
             else:
@@ -277,10 +274,12 @@ def asymmetric_page(server,params):
     <p>%s</p><a href="/division" style="width:auto;padding:12px 28px">军团与 AI 编队　›</a>
     <a href="/tasks" style="width:auto;padding:12px 28px">挑战与战役　›</a>
     <a href="/arp-equipment" style="width:auto;padding:12px 28px">ARP 装备参数　›</a>
+    %s
     <p>极限挑战　·　3 艘 X 级友舰　·　敌方至多 4 艘驱逐舰，0–2 艘航母<br>
     行动　·　可跨级参战。占领补给圈可提升航速、缩短装填时间。部分行动提供维修船，靠近可每秒恢复 0.5%% 耐久。<br>
     港口仍显示随机战。按 F8 可随时更改，选择普通随机战即可恢复。</p>
-    """%(MODES[current],server.new_form('asymmetric'),''.join(cards),msg)).encode('utf8')
+    """%(MODES[current],server.new_form('asymmetric'),''.join(cards),msg,
+         operation_voice.form(server.new_form('operation_voice')))).encode('utf8')
 
 
 class Handler(BaseHTTPServer.BaseHTTPRequestHandler):

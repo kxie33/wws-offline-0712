@@ -676,10 +676,11 @@ class Arena(object):
                 if self.random_battle=='arms_race' and tier not in (9,10,11):
                     return None
                 if operation:
-                    self.bot,self.extras,self.spawns=newport.roster(band.levels[0],draw=FleetDraw(band,action))
+                    draw=FleetDraw(band,action)
+                    self.bot,self.extras,self.spawns=newport.roster(band.levels[0],draw=draw)
                     if action=='annihilation':
                         from port_division import muster
-                        division=muster(state,self.extras)
+                        division=muster(state,self.extras,draw)
                     sizes=(getattr(newport,'ALLIES',9),newport.ENEMIES)
                 elif challenge:
                     self.bot,self.extras,self.spawns=challenge_fleet()
@@ -733,7 +734,7 @@ class Arena(object):
                     if qa_seed and os.environ.get('WWS0712_UI_TEST')=='1':
                         seed=long(qa_seed)
                         print('arena objectives seed',self.map_key,seed)
-                self.objectives=(operations.mission_for(mission) if mission else newport.Newport(lanes)) if operation else Objectives(self.random_battle,seed,DURATION,layout,pickups,center,
+                self.objectives=(operations.mission_for(mission,draw) if mission else newport.Newport(lanes)) if operation else Objectives(self.random_battle,seed,DURATION,layout,pickups,center,
                                            score_only=queue==RANDOM_QUEUE)
                 if operation:
                     from operation_support import Support

@@ -36,10 +36,10 @@ def mo_write(entries):
 def container_text(entries):
     entries.update(
         IDS_AVAILABLE_EXP_FOR_LOOTBOXES='本轮获得的经验',
-        IDS_LOOTBOX_EXP_HINT='本轮获得的经验可用于领取补给箱。每 3 小时刷新一次。',
-        IDS_LOOTBOX_HINT_0='每 3 小时一轮，每轮最多领取 3 个补给箱。普通选择有 3％ 的概率获得超级补给箱。',
-        IDS_LOOTBOX_HINT_1='本轮结束时未领取的进度清零，已经领取的箱子会保留。',
-        IDS_LOOTBOX_PURCHASE_WILL_BE_AVAILABLE_AFTER='本轮补给箱已全部领取。距离下次刷新',
+        IDS_LOOTBOX_EXP_HINT='积累经验领取补给箱。领满 3 箱后，下一场战斗结算时刷新。',
+        IDS_LOOTBOX_HINT_0='每轮最多领取 3 个补给箱。普通选择有 3％ 的概率获得超级补给箱。',
+        IDS_LOOTBOX_HINT_1='已领取的箱子会保留。开启新一轮的那场战斗经验计入新进度。',
+        IDS_LOOTBOX_PURCHASE_WILL_BE_AVAILABLE_AFTER='本轮已领完，下一场结算刷新。忽略倒计时 ',
         IDS_CHANCE_LOOTBOX_DESC='有 12％ 的概率获得超级补给箱。未抽中时会获得一份随机奖励。')
 
 

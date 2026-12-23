@@ -47,10 +47,12 @@ def roster(op,tier,draw=None):
             # Disable weapons on the convoy's private loadouts only.
             row['ship'].update(transport=True,guns=None,tubes=[],secondaries=[],aa=[],
                                auras=[0.]*len(row['ship']['auras']),consumables={})
-        elif k==1009 and op.mode=='hive' and draw:
-            replace(row,draw.pick('AirCarrier',0),':Carrier:')
         elif k==1009 and op.mode in VIP:
-            replace(row,*VIP[op.mode])
+            if draw:
+                row['name']=VIP[op.mode][1]
+                row['ship']['escort_only']=True
+            else:
+                replace(row,*VIP[op.mode])
         elif k==1009:
             if op.mode in LOW and not draw:
                 replace(row,next(s for s,v in port_ships.SHIPS.items() if v['index']=='PASC024'),':Scout:')
@@ -122,8 +124,9 @@ def deploy(op,spec,sea,extras):
 class ScenarioMission(n.Newport):
     scripted=True
     success=False  # Newport's optional Romeo chase is not used here.
-    def __init__(self,op):
+    def __init__(self,op,draw=None):
         self.op,self.mode_key=op,op.mode
+        self.draw=draw
         self.coastal=getattr(op,'coastal',False)
         self.wave=-1
         self.due=self.launched=0.
@@ -166,6 +169,9 @@ class ScenarioMission(n.Newport):
             return []
         avatar=max(e['avatar'] for e in extras)+1
         for i,(k,sid,name) in enumerate(RELIEF):
+            if self.draw:
+                sid=self.draw.pick('Cruiser',0)
+                name=':Relief_%d:'%(i+1)
             self.reinforcements[k]=dict(id=k,avatar=avatar+i,account=-k,name=name,
                                         team=0,ship=fitted_ship(sid))
         return [self.reinforcements[k] for k in sorted(self.reinforcements)]
@@ -183,12 +189,12 @@ class ScenarioMission(n.Newport):
                 z.invader=NEUTRAL
             z.time_left=30.-self.holds[i] if z.invader!=NEUTRAL else 0.
 
-    def say(self,text):
-        self.orders.append(dict(kind='newport',text=text))
+    def say(self,text,voice=None):
+        self.orders.append(dict(kind='newport',text=text,voice=voice))
 
-    def advance(self,text):
+    def advance(self,text,voice=None):
         self.stage+=1
-        self.say(text)
+        self.say(text,voice)
 
     def alive(self,k):
         return k in self.fleet and self.fleet[k].hp>0
@@ -230,7 +236,8 @@ class ScenarioMission(n.Newport):
                               'E' if x>0 else 'W',int(math.ceil(self.due-elapsed))))
             if elapsed>=self.due:
                 self.wave,self.launched,self.cleared=i,elapsed,None
-                self.say('Wave %d/%d - %s'%(i+1,len(self.op.waves),w.role))
+                cue={0:'aegis_convoy',1:'aegis_wave'}.get(i) if self.mode_key=='aegis' else None
+                self.say('Wave %d/%d - %s'%(i+1,len(self.op.waves),w.role),cue)
                 if i+1<len(self.op.waves):
                     self.due=max(elapsed+(55. if self.coastal else 85.),self.op.waves[i+1].at)
                 if i==0 and self.mode_key=='swarm':
@@ -406,13 +413,16 @@ class ScenarioMission(n.Newport):
             self.stage=next((i for i,k in enumerate(CARGO) if k not in self.collected),2)
         elif not self.stage:
             if m=='aegis' and self.group_clear(0) and self.group_clear(1):
-                self.advance('Convoy released. Guard the northeast route.')
+                self.advance('Convoy released. Guard the northeast route.','aegis_guard')
             elif m=='narai' and any(self.near(k,0) for k in live):
                 self.advance('Landing fleet en route. Clear the harbor.')
         if self.stage==len(self.route)-1:
+            first=not self.delivered
             self.delivered.update(k for k in live if self.near(k,self.stage))
             if self.delivered and (m!='narai' or not self.remaining):
                 return 'win'
+            if m=='narai' and first and self.delivered:
+                self.say('Transports in port. Clear the remaining ships.','narai_port')
 
     def escort(self,dt):
         if any(not self.alive(k) for k in self.vip):
@@ -561,6 +571,7 @@ class ScenarioMission(n.Newport):
             self._finish(1,'objective_lost')
             self.scores[1]=WIN_SCORE
         if self.outcome:
-            self.say('Mission '+self.outcome)
+            cue='narai_win' if self.mode_key=='narai' and self.outcome=='win' else None
+            self.say('Mission '+self.outcome,cue)
         events,self.orders=self.orders,[]
         return events

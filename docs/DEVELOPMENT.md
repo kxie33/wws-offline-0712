@@ -14,6 +14,22 @@ python -B tools/operation_resources.py "$env:OFFLINE_CLIENT" dist/operations --o
 
 使用离线端的 Python 2.7 和本地数据运行 `tests/test_operation_scenarios.py`、`tests/test_port_web.py`、`tests/test_arena_asymmetric.py` 与 `tests/test_arena_matchmaking.py` 的 unittest 套件。测试使用独立存档，覆盖任务触发、失败条件、网页排队和普通匹配隔离。
 
+### 等级、名称和行动语音
+
+`server/operation_tiers.py` 定义四档 AI 阵容。III–VI 使用 `operation_coast.py` 中的 9 条短航线，VI–VII、VIII–IX、IX–XI 共用 15 项行动。玩家可跨级参加。运输船和维修船保留剧情配置，军团编队临时换船不影响存档。
+
+以下命令使用 Python 3，在 `dist/localized` 生成本机补丁。将 `OFFLINE_CLIENT` 指向已装好舰船扩展的 `server/client`，`WOWS_CLIENT` 指向本机新版客户端，`VGMSTREAM_CLI` 指向本机解码器。语音和名称表可分开生成。
+
+```powershell
+$server = Split-Path -Parent $env:OFFLINE_CLIENT
+python -B tools/dock_names.py "$server" "$env:WOWS_CLIENT" dist/localized --build 13699633 --languages all
+python -B tools/operation_voices.py "$env:OFFLINE_CLIENT" "$env:VGMSTREAM_CLI" dist/localized/operation_voices --modern "$env:WOWS_CLIENT" --build 13699633
+```
+
+先退出离线端并备份现有文件，再按相对路径将生成的 `client` 和 `operation_voices` 合入离线端的 `server`。更换舰船扩展后，重新生成名称表。只处理简体中文可用 `--languages zh_cn`。语音命令可用 `--narration` 指向 `newport_voice.ps1` 生成的中文旁白目录，补齐纽波特开场和维修船沉没提示。生成的名称表、录音和解码器均不入库。
+
+港口按 F8，在「行动播报」选择语言并保存。选择保存在 `saves/operation-voice.txt`。自动模式优先读取语音语言，国家或舰长语音没有固定语种时使用界面语言。无对应录音时保留文字。港口网页在离线服务启动时读取名称表，切换界面语言后需重启离线端。
+
 ## 可独立运行的部分
 
 从仓库根目录执行。Rust 使用支持 Edition 2024 的稳定版与 Windows MSVC 工具链。以下命令中的 `python` 指 Python 3.10 或更新版本。

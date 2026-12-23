@@ -32,9 +32,15 @@ CLASSES = {'AirCarrier': '航空母舰', 'Battleship': '战列舰', 'Cruiser': '
 TIERS = ('', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI')
 
 
+def display_name(ship):
+    # The reference list and port do not always assign a code to the same hull.
+    from port_catalog import text
+    return text('IDS_'+ship['name'].upper()) or ship['title']
+
+
 def ship_label(code):
     ship = SHIPS_1511[code] if code in SHIPS_1511 else GOLD_TARGETS[code]
-    return '%s %s' % (TIERS[ship['tier']], ship['title'])
+    return '%s %s' % (TIERS[ship['tier']], display_name(ship))
 
 
 def parent_link(code):
@@ -313,7 +319,7 @@ def super_section(state, dock, nonce):
         parent = ', '.join(parent_link(p) for p in sorted(ship['parents']))
         label = cgi.escape(ship_label(code))
         alias = spec.get('alias')
-        if alias and alias != ship['title']:
+        if alias and alias!=ship['title'] and display_name(ship)==ship['title']:
             label += ' / ' + cgi.escape(alias)
         nation = COUNTRIES[ship['nation']]
         status = compatibility(ship, dock)
@@ -373,7 +379,7 @@ def render(state, nonce):
         nation = COUNTRIES.get(ship['nation'], ship['nation'])
         sections.append('<tr id="%s"><th scope="row">%s <small>%s</small></th><td>%s</td>'
                         '<td>%s</td><td>%s</td></tr>' % ('gold-'+code if code in TECH_TARGETS else code,
-                            cgi.escape('%s %s' % (TIERS[ship['tier']],ship['title'])), code,
+                            cgi.escape('%s %s' % (TIERS[ship['tier']],display_name(ship))), code,
                             cgi.escape(nation), CLASSES[ship['species']], gold_compatibility(ship, dock)))
     sections.append('</tbody></table></section>')
     return ''.join(sections)

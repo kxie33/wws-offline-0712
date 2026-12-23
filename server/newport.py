@@ -35,7 +35,11 @@ def announce(key):
         return
     try:
         import winsound
-        winsound.PlaySound(os.path.join(os.path.dirname(GRID),'newport_'+key+'.wav'),
+        import operation_voice
+        path=operation_voice.clip(key)
+        if not path:
+            return False
+        winsound.PlaySound(path.encode('mbcs'),
                            winsound.SND_FILENAME|winsound.SND_ASYNC|winsound.SND_NODEFAULT)
         return True
     except (ImportError,RuntimeError,IOError):

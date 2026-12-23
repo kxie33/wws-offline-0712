@@ -65,7 +65,7 @@ class Operations(unittest.TestCase):
         self.assertEqual(list(m.support(self.a.duel.fleet,1.)),[])
         m.deploy_wave(1.,ships)
         m.tick(1.,ships)
-        self.assertIsNone(self.s[2001].smoke_ai)
+        self.assertIsNotNone(self.s[2001].smoke_ai)
         for t in (21.,41.,61.):
             self.assertEqual(m.tick(t,ships),[])
         m.deploy_wave(181.,ships)
@@ -177,13 +177,16 @@ class Operations(unittest.TestCase):
             self.assertIn('operation_supply_0',[z['name'] for z in self.m.native_state()['interactiveZones']])
             supers=[0,0]
             for k,s in self.s.items():
-                if (k in (1001,1008) or s.ship.get('escort_only') or
-                        (mode=='newport' and k==1009) or
-                        (mode=='cherry' and s.ship['species']=='AirCarrier')):
+                if k in (1001,1008) or s.ship.get('transport'):
                     continue
                 level=port_ships.SHIPS[s.ship['sid']]['level']
                 self.assertIn(level,band.levels,(key,k,level))
                 supers[s.team]+=int(level==11)
+            if mode=='cherry':
+                for row in self.m.reinforcements.values():
+                    self.assertIn(port_ships.SHIPS[row['ship']['sid']]['level'],band.levels)
+            if mode in ('hive','raptor'):
+                self.assertEqual(self.s[1009].ship['species'],'AirCarrier')
             self.assertLessEqual(supers[0],1)
             self.assertLessEqual(supers[1],2)
             if band.key=='coast':
@@ -322,6 +325,36 @@ class Operations(unittest.TestCase):
         self.assertIsNone(m.outcome)
         self.clear()
         self.assertEqual(m.outcome,'win')
+
+    def test_coastal_escort_and_capture_objectives(self):
+        m=self.start('coast_arctic')
+        for i in (0,1):
+            self.move(1001,i)
+            self.advance()
+        self.assertEqual(m.collected,set(CARGO))
+        self.move(1009,2)
+        self.advance()
+        self.assertEqual(m.outcome,'win')
+        for key in ('coast_pacific','coast_hermes'):
+            m=self.start(key)
+            for wave in range(len(m.op.waves)):
+                if m.wave<wave:
+                    self.advance(max(1,m.due-m.clock))
+                self.assertEqual(m.wave,wave)
+                self.clear()
+            self.assertIsNone(m.outcome)
+            if key=='coast_hermes':
+                self.move(1009,0)
+                self.advance()
+                self.assertTrue(m.stopped(self.s[1009]))
+                self.advance(50)
+                self.move(1009,1)
+                self.advance()
+            else:
+                for i in range(3):
+                    self.assertEqual(m.stage,i)
+                    self.hold()
+            self.assertEqual(m.outcome,'win',key)
 
     def test_convoy_rendezvous_and_loss(self):
         m=self.start('arctic')

@@ -85,7 +85,7 @@ def apply(state,params):
     raise ValueError('未知的成员操作。')
 
 
-def muster(state,extras):
+def muster(state,extras,draw=None):
     """Replace regular bots before the initial snapshot. Do not reuse a previous battle."""
     from operation_scenarios import fitted_ship
     selected=[o for o in state.get('localClan',{}).get('officers',[]) if o.get('slot') in (1,2)]
@@ -100,7 +100,12 @@ def muster(state,extras):
         if (key not in roster or key in crew or officer['sid'] not in available.get(kind,())
                 or officer['role'] not in ROLES[kind]):
             continue
-        ship=fitted_ship(officer['sid'])
+        sid=officer['sid']
+        if draw:
+            import port_ships
+            if port_ships.SHIPS[sid]['level'] not in draw.band.levels:
+                sid=draw.pick(kind,0)
+        ship=fitted_ship(sid)
         roster[key].update(ship=ship,name=(':AI_'+officer['name']+':').encode('ascii'))
         crew[key]=dict(uid=officer['uid'],role=officer['role'])
     return crew
@@ -195,7 +200,7 @@ def render(state,nonce,message,kind):
     out.append('<div class="row"><h2>[%s] %s　<small>成员 %d / %d，含军团长</small></h2>'
                '<a href="/newport?band=veteran&action=annihilation">前往远海歼灭简报　›</a></div>'%(
                     port_clan._escape(clan['tag']),port_clan._escape(clan['name']),len(officers)+1,port_clan.capacity(state)))
-    out.append('<p>编队仅在「远海歼灭」生效。成员占用普通友军席位，空位由随机 AI 补齐。改动从下次排队起生效。</p><div class="cards">')
+    out.append('<p>编队仅在「远海歼灭」生效。成员战舰不在所选等级范围内时，会临时换用同舰种的适级战舰。改动从下次排队起生效。</p><div class="cards">')
     for slot in (1,2):
         o=division.get(slot)
         if not o:

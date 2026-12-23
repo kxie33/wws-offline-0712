@@ -93,7 +93,7 @@ def cards(state,page):
             label='已拥有' if offer['owned'] else '需要战舰' if offer['requiresShip'] else '兑换'
             if offer['owned'] and k not in ('Skin','Ship'):label='已兑换'
             info=ship_info(sid) if sid else LABEL[k]+'　× '+str(offer['count'])
-            name=cgi.escape(offer['name'],quote=True)
+            name=title(port_ships.SHIPS[sid]) if k=='Ship' else cgi.escape(offer['name'],quote=True)
             note='含船位、永久涂装和 3 技能点指挥官' if k=='Ship' else '每个账号限兑一次'
             if k=='Ship' and sid in port_ships.ARP_CREWS:note='含专属舰长与船位'
             if k=='Skin':note='适用战舰　'+title(port_ships.SHIPS[sid])
@@ -345,7 +345,7 @@ def render(state,page,nonce,message=''):
             <h3>商店与兵工厂</h3><p>选择商品查看详情，确认后扣除本机货币。高级商店战舰占用空位，需另行招募指挥官。兵工厂战舰礼包自带船位和指挥官。
             常规补给入库后可到配件或外观页安装。</p>
             <h3>高级账号</h3><p>在<a href="/shop">高级商店</a>选择“高级账号”，花费本机金币购买或续期。战斗银币增加 50%，舰船和舰长经验增加 65%，离线期间也会计时。</p>
-            <h3>补给箱</h3><p>每 3 小时一轮，累计获得 2,000、12,500、37,000 经验时各可领取一箱。刷新时本轮进度清零，已领取的箱子保留。普通选择有 3% 的概率获得超级补给箱，“试试您的运气”为 12%。</p>
+            <h3>补给箱</h3><p>每轮累计获得 2,000、12,500、37,000 经验时各可领取一箱。领满三箱后，下一场战斗结算时刷新，当场经验计入新一轮。已领取的箱子保留。普通选择有 3% 的概率获得超级补给箱，“试试您的运气”为 12%。</p>
             <h3>近期战绩</h3>
             <p>从舰队页打开<a href="/results">近期战绩</a>，查看每局收入和本月任务进度。提前离开不结算奖励。</p>
             <h3>军团与基地</h3><p>创建本机军团，捐献银币获取石油，选择设施建设。每日基地补给在军团页领取。</p>

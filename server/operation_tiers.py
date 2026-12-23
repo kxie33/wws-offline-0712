@@ -2,17 +2,23 @@
 """F8 operation brackets and battle-local draws. Never use a saved player ship as a bot."""
 import random
 from collections import namedtuple, defaultdict
+from scenario_catalog import SCENARIOS
 
 Bracket=namedtuple('Bracket','key label levels speed title summary image')
 BRACKETS=(
-    Bracket('coast',u'III–V',(3,4,5),25,u'近岸行动',u'短航程，小编队接战。适合初期舰船。','trial'),
+    Bracket('coast',u'III–VI',(3,4,5,6),25,u'近岸行动',u'航线较短，每批至多三舰，适合低速舰船。','trial'),
     Bracket('line',u'VI–VII',(6,7),15,u'舰队行动',u'标准航线，适合练习护航、拦截和据点防御。','swarm'),
     Bracket('veteran',u'VIII–IX',(8,9),10,u'主力行动',u'完整行动目录，包含夜袭、营救和远海歼灭。','tokyo'),
     Bracket('summit',u'IX–XI',(9,10,11),10,u'巅峰行动',u'高阶混编，双方都有机会遇到超级战舰。','pacific'),
 )
 BY_KEY={b.key:b for b in BRACKETS}
 DEFAULT=BY_KEY['veteran']
-SHARED=('trial','swarm','hive','tokyo','aegis','narai')
+COASTAL=('trial','swarm','hive','tokyo','aegis','narai','hermes','arctic','pacific')
+FULL=('newport','whale','raptor','annihilation','frontier')+tuple(op.mode for op in SCENARIOS)
+
+
+def available(band):
+    return COASTAL if band.key=='coast' else FULL
 
 
 def choice(band,mode):
@@ -22,7 +28,7 @@ def choice(band,mode):
 
 def split(value):
     prefix,sep,mode=value.partition('_')
-    if sep and prefix in BY_KEY and mode in SHARED:
+    if sep and prefix in BY_KEY and mode in available(BY_KEY[prefix]):
         return BY_KEY[prefix],mode
     return DEFAULT,value
 
@@ -65,11 +71,10 @@ class FleetDraw(object):
         return self.bags[key].pop()
 
     def replacement(self,code,side,ident):
-        # The tender, Romeo and the two named carrier objectives use their
-        # original support or flight-deck configurations.
-        if code=='XX815' or (self.mode=='newport' and ident==1009):
+        # The repair tender is an auxiliary, not a regular fighting ship.
+        if code=='XX815':
             return None
         kind=code if len(code)==1 else code[1]
-        if kind=='A' and self.mode=='cherry':
-            return None
+        if ident==1009:
+            kind={'raptor':'A','hive':'A','hermes':'B'}.get(self.mode,kind)
         return self.pick(dict(B='Battleship',C='Cruiser',D='Destroyer',A='AirCarrier')[kind],side)

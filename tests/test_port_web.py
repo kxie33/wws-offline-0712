@@ -58,7 +58,7 @@ class PortWebTests(unittest.TestCase):
             path='newport?band='+band
             self.assertIn(path,lobby)
             brief=self.page(path)
-            self.assertEqual(brief.count('type="radio"'),15 if band=='veteran' else 6)
+            self.assertEqual(brief.count('type="radio"'),9 if band=='coast' else 15)
             self.assertEqual(brief.count(' checked'),1)
             if band!='veteran':
                 selection=band+'_narai'
@@ -87,6 +87,41 @@ class PortWebTests(unittest.TestCase):
                 page=self.page('newport',form=token,choice=mode,intent='save')
             self.assertIn(u'已保存',page)
             self.assertEqual(port_web.selected_mode(),mode)
+
+    def test_operation_announcer(self):
+        import client_locale, operation_voice as voice
+        for module,name,path in [(voice,'SETTING',self.path+'.voice'),
+                                 (client_locale,'PREFERENCES',self.prefs)]:
+            self.addCleanup(setattr,module,name,getattr(module,name))
+            setattr(module,name,path)
+            self.addCleanup(lambda p=path: os.path.exists(p) and os.remove(p))
+        self.addCleanup(setattr,voice,'available',voice.available)
+        voice.available=lambda: list(voice.LANGUAGES)
+        current=port_web.selected_mode()
+        def prefs(lang,mod):
+            with open(self.prefs,'wb') as f:
+                f.write('<root><ui><locale>%s</locale></ui><sound><voice_mod>%s</voice_mod></sound></root>'%(lang,mod))
+        def token():
+            return re.findall('name="form" value="([^"]+)"',self.page('asymmetric'))[-1]
+        prefs('zh-CN','IDS_SOUND_MOD_NATION_PLUS')
+        self.assertEqual(voice.effective(voice.selected()),'zh_cn')
+        self.assertIn(u'跟随客户端（简体中文）',self.page('asymmetric'))
+        prefs('zh-CN','en-US')
+        self.assertEqual(voice.effective('auto'),'en')
+        saved=token()
+        page=self.page('asymmetric',form=saved,announcer='ja')
+        self.assertIn('value="ja" selected',page)
+        self.assertEqual(voice.selected(),'ja')
+        self.page('asymmetric',form=saved,announcer='off')
+        self.page('asymmetric',form=token(),announcer='../en')
+        self.assertEqual(voice.selected(),'ja')
+        self.assertIsNone(voice.clip('../whale_start'))
+        self.page('asymmetric',form=token(),announcer='off')
+        self.assertIsNone(voice.clip('whale_start'))
+        self.page('asymmetric',form=token(),announcer='auto')
+        prefs('tr','IDS_SOUND_MOD_NATION_PLUS')
+        self.assertEqual(voice.effective(voice.selected()),'off')
+        self.assertEqual(current,port_web.selected_mode())
 
     def test_equipment(self):
         page=self.page('arp-equipment')
@@ -120,7 +155,7 @@ class PortWebTests(unittest.TestCase):
             self.assertIn(u'已加入排队',self.page('newport',form=key,choice=mode,intent='launch'))
             self.assertEqual(self.events[-1],('queued',mode,True))
             self.assertIn(u'失效',self.page('newport',form=key,choice=mode,intent='launch'))
-        self.assertEqual(len(self.events),33)
+        self.assertEqual(len(self.events),54)
 
     def remove_database(self):
         if os.path.isfile(self.path):
@@ -229,7 +264,7 @@ class PortWebTests(unittest.TestCase):
             self.assertIn('id="rts-%d"'%sid,html)
         for code in ('PGSD111', 'PASB012', 'PASC507'):
             self.assertNotIn('id="%s"' % code, html)
-        for code, label in [('PJSB111', u'XI 鹏'), ('PASA110', u'有旧 RTS 航母'),
+        for code, label in [('PJSB111', u'XI 萨摩'), ('PASA110', u'有旧 RTS 航母'),
                             ('PWSC019', u'15.11 抢先体验'), ('PASA518', u'0.7.12 RTS'),
                             ('PGSA518', u'0.7.12 RTS'), ('PASA598', u'0.7.12 RTS'),
                             ('PASB820', u'0.7.12 原始舰体与涂装'),
@@ -244,10 +279,22 @@ class PortWebTests(unittest.TestCase):
         self.assertIn(u'320,000 经验' if ROUTES else u'离线研发', row)
         self.assertIn('id="PJSD111"', html)
         self.assertIn('href="/tech-tree#superships"', self.page('settings'))
+
         satsuma = SHIPS_1511['PJSB111']
         self.assertTrue(satsuma['models']['PJUH933_SATSUMA'][0]['path'].endswith('JSB052_Satsuma_1945.model'))
         self.assertFalse(satsuma['models']['PJUH933_SATSUMA'][0]['sharedPath'])
         self.assertIn('PCEP121_Permo_11_lvl', satsuma['finishes'])
+
+    def test_reference_and_dock_can_share_a_short_code(self):
+        from port_tech_tree import display_name
+        from port_ships import SHIPS
+        for code,other in [('PASA510','Roosevelt'),('PISC110','Venezia'),('PGSC010','Prinz_Adalbert')]:
+            ship=next((s for s in SHIPS.values() if s['index']==code),None)
+            if not ship or ship['name']==code+'_'+other:
+                continue
+            name=display_name({'name':code+'_'+other,'title':'untranslated'})
+            self.assertNotEqual(name,'untranslated')
+            self.assertNotEqual(name,port_web.title(ship))
 
     def test_offline_settings_edit_balances_research_and_ship_dispersion(self):
         from port_ships import SHIPS
@@ -409,7 +456,7 @@ class PortWebTests(unittest.TestCase):
             spec = port_ships.SHIPS[sid]
             self.assertEqual(spec['level'],8)
             cost,hp = (50000,80000) if sid in port_ships.KONGO else (35000,60000)
-            self.assertIn(port_ships.ARP_ROSTER[sid]['label'],self.tile(self.page('shop'),sid))
+            self.assertIn(port_ships.ARP_ROSTER[sid]['label'].split(' (',1)[0],self.tile(self.page('shop'),sid))
             before = self.state()
             self.page('shop',form=self.form('shop'),item=sid,operation='buy')
             state = self.state()
@@ -479,7 +526,7 @@ class PortWebTests(unittest.TestCase):
             self.assertEqual(self.state()['wallet'],state['wallet'])
 
     def test_hiei_no_finish_purchase_and_locate(self):
-        self.check_finishless(3552523984,'Hiei',50000,80000)
+        self.check_finishless(3552523984,u'ARP 比叡',50000,80000)
         import port_items, port_arena, arena_balance
         from port_ships import SHIPS
         state = self.state()
