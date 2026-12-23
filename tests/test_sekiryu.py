@@ -78,6 +78,60 @@ class Sekiryu(unittest.TestCase):
             self.assertEqual(sum(self.air.pool.values()),total)
             self.assertTrue(all(n<=full[k] for k,n in self.air.pool.items()))
 
+    def test_private_strike_planes_and_payloads(self):
+        data = arena_air.FLIGHT_DATA
+        stock = {row[0]:data['planes'][str(row[1])]
+                 for row in arena_air.CATALOG[str(sekiryu.BASE)]['icons'].values()}
+        for group in self.air.groups:
+            kind,plane = group['kind'],group['params']
+            base = stock[kind]
+            factor = 1. if kind=='Fighter' else 1.15
+            self.assertAlmostEqual(arena_air.vitality_factor(group),factor)
+            for key in ('vitality','vitalityAir'):
+                self.assertAlmostEqual(plane[key],base[key]*factor)
+            old,new = str(base['item']),str(plane['item'])
+            if kind=='Fighter':
+                self.assertEqual(old,new)
+            elif kind=='Bomber':
+                self.assertNotEqual(old,new)
+                self.assertEqual((base['damage'],plane['damage']),(8567,9367))
+                for key in ('torpedoDepth','torpedoVisibility','floodProjectiles'):
+                    self.assertEqual(data[key][old],data[key][new])
+            else:
+                self.assertNotEqual(old,new)
+                self.assertEqual(data['bombs'][old]['alphaDamage'],4600.)
+                self.assertEqual(data['bombs'][new],dict(data['bombs'][old],alphaDamage=5600.))
+                self.assertEqual(data['projectiles'][old],data['projectiles'][new])
+                self.assertEqual(plane['bombDamageBonus'],1000)
+
+    def test_strike_reaches_musashi_and_uses_armor_once(self):
+        from arena_effects import Effects, BOMB, TORPEDO
+        from arena_armor import HullArmor
+        d = self.duel
+        d.bot.armor = HullArmor(scene(MUSASHI)[0]['armor'])
+        enemy = d.bot.position
+        for kind,weapon,amount in (('Bomber',TORPEDO,9367),('Dive',BOMB,4675)):
+            group = next(g for g in self.air.groups if g['kind']==kind)
+            point = (enemy[0]-35.,-.14,enemy[2]) if kind=='Bomber' else enemy
+            group.update(count=1,lock=(point,enemy,0.,1.),
+                         strike=dict(manual=1,points=[point],aims=[enemy],locked_pos=enemy,
+                                     velocity=(0.,0.,0.),target_full=60000))
+            self.air.effects = d.effects = Effects(d.w)
+            d.effects.armored = True
+            self.air._release(d.w,[],group)
+            event, = d.effects.pending
+            self.assertEqual(event['item'],group['params']['item'])
+            self.assertEqual(event['power'],amount)
+            _,hits = d.effects.resolve(100.,d.player,d.bot)
+            damage,count = hits[PLAYER,weapon,'air']
+            self.assertEqual(count,1)
+            if weapon==BOMB:
+                self.assertEqual(damage,1848)  # 33% of 5600 on an intact section
+                self.assertTrue(d.armor_feedback())
+            else:
+                self.assertGreater(damage,0)
+                self.assertLess(damage,amount)
+
     def test_carrier_specialists(self):
         import port_crew, arena_skills
         _,rows,(assigned,_) = self.state['crews']
@@ -221,12 +275,30 @@ class ClientHook(unittest.TestCase):
         for ident in balance.SEKIRYU_CREWS:
             Params.dataByID[ident] = dict(name=str(ident),CrewPersonality=dict(ships=dict(ships=[])))
         for key,stock,_,_,_,_ in balance.SEKIRYU_PLANES:
-            Params.data[stock] = {}
+            Params.data[stock] = dict(vitalityTime=20.,vitalityTimeAir=15.,bombName=stock+'_ammo')
+            Params.data[stock+'_ammo'] = dict(alphaDamage=4600.,damage=600.)
             source[key] = dict(planeType=stock)
         env = dict(vars(balance),GameParams=Params,load=lambda:None,_balance_previous={})
         exec native_sekiryu.PARAMS in env
         env['load']()
         env['load']()
+        for key,stock,ident,_,_,_ in balance.SEKIRYU_PLANES:
+            plane = Params.dataByID[ident]
+            original = Params.data[stock]
+            self.assertEqual(original['vitalityTime'],20.)
+            self.assertEqual(Params.data[original['bombName']],dict(alphaDamage=4600.,damage=600.))
+            if key.startswith('PJUI'):
+                self.assertEqual(plane['vitalityTime'],20.)
+                self.assertEqual(plane['bombName'],original['bombName'])
+                continue
+            self.assertAlmostEqual(plane['vitalityTime'],23.)
+            self.assertAlmostEqual(plane['vitalityTimeAir'],17.25)
+            payload = Params.data[plane['bombName']]
+            self.assertIs(payload,Params.dataByID[balance.SEKIRYU_ORDNANCE[key[:4]][0]])
+            if key.startswith('PJUB'):
+                self.assertEqual((payload['alphaDamage'],payload['damage']),(4600.,1400.))
+            else:
+                self.assertEqual(payload['alphaDamage'],5600.)
         self.assertEqual(Params.dataByID[sekiryu.FACTORY]['Default']['reloadTime'],300.)
         self.assertEqual(Params.dataByID[sekiryu.SHIP]['ShipAbilities']['AbilitySlot2']['abils'],
                          [(sekiryu.ABILITY,'Default')])

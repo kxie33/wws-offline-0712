@@ -52,7 +52,18 @@ def _sekiryu_load(*args,**kwargs):
         if fields(ship[component])['planeType']!=stock:
             raise ValueError('Unexpected aircraft on Sekiryu')
         model = 'content/gameplay/japan/aircraft/'+kind+'/'+mesh+'_Solar/'+mesh+'_Solar.model'
-        publish(label,changed(GameParams.data[stock],name=label,index=label[:7],id=ident,model=model))
+        plane = GameParams.data[stock]
+        tuning = {}
+        if component[:4] in SEKIRYU_ORDNANCE:
+            for key in ('vitalityTime','vitalityTimeAir'):
+                tuning[key] = fields(plane)[key]*SEKIRYU_STRIKE_HEALTH
+            item,alias,bonus = SEKIRYU_ORDNANCE[component[:4]]
+            ammo = GameParams.data[fields(plane)['bombName']]
+            # Port torpedo damage is alphaDamage / 3 + damage.
+            stat = 'damage' if component.startswith('PJUB') else 'alphaDamage'
+            publish(alias,changed(ammo,id=item,name=alias,index=alias[:7],**{stat:fields(ammo)[stat]+bonus}))
+            tuning['bombName'] = alias
+        publish(label,changed(plane,name=label,index=label[:7],id=ident,model=model,**tuning))
         changes[component] = changed(ship[component],planeType=label)
     changes['A_AirArmament'] = changed(ship['A_AirArmament'],planesReserveCapacity=SEKIRYU_CAPACITY,
                                        deckPlaceCount=SEKIRYU_DECK)

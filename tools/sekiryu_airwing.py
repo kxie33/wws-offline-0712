@@ -260,9 +260,16 @@ def badge(slot):
     return Image.fromarray(image).resize((60,60),Image.Resampling.LANCZOS)
 
 
+def strike_text(entries):
+    entries['IDS_PARAMS_MODIFIER_TORPEDOBOMBER'] = '鱼雷轰炸机'
+    for family,(_,code,_) in balance.SEKIRYU_ORDNANCE.items():
+        entries['IDS_'+code.upper()] = '赤龙式航空鱼雷' if family=='PJUB' else '赤龙式高爆炸弹'
+
+
 def interface(client,stage):
     locale = Path('texts/zh_cn/LC_MESSAGES/global.mo')
     entries = mo_read(client/locale)
+    strike_text(entries)
     icons = stage/'gui/modernization_icons'
     icons.mkdir(exist_ok=True,parents=True)
     labels = [

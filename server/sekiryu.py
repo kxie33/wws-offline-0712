@@ -18,7 +18,7 @@ def register(tables):
             table[str(SHIP)] = deepcopy(table[str(BASE)])
 
 
-def airframes(table, planes, skills):
+def airframes(table, flight, skills):
     if str(SHIP) not in table:
         return
     spec = table[str(SHIP)]
@@ -26,13 +26,35 @@ def airframes(table, planes, skills):
         deck[0] = balance.SEKIRYU_CAPACITY
     by_module = {name[:4]:ident for name,_,ident,_,_,_ in balance.SEKIRYU_PLANES}
     families = {'Fighter':'PJUI','Dive':'PJUD','Bomber':'PJUB'}
+    planes = flight['planes']
     for row in spec['icons'].values():
         source = str(row[1])
-        row[1] = by_module[families[row[0]]]
+        family = families[row[0]]
+        row[1] = by_module[family]
         for data in (planes,skills):
             if str(row[1]) in data:
                 raise ValueError('Conflict in ARP aircraft catalog')
             data[str(row[1])] = deepcopy(data[source])
+        if family not in balance.SEKIRYU_ORDNANCE:
+            continue
+        plane = planes[str(row[1])]
+        plane['baseHealthFactor'] = balance.SEKIRYU_STRIKE_HEALTH
+        for key in ('vitality','vitalityAir'):
+            plane[key] *= plane['baseHealthFactor']
+        item,_,bonus = balance.SEKIRYU_ORDNANCE[family]
+        base = str(plane['item'])
+        plane['item'] = item
+        tables = (('bombs','projectiles') if row[0]=='Dive' else
+                  ('torpedoDepth','torpedoVisibility','floodProjectiles'))
+        for key in tables:
+            if str(item) in flight[key]:
+                raise ValueError('Conflict in ARP aircraft ordnance')
+            flight[key][str(item)] = deepcopy(flight[key][base])
+        if row[0]=='Dive':
+            flight['bombs'][str(item)]['alphaDamage'] += bonus
+            plane['bombDamageBonus'] = bonus
+        else:
+            plane['damage'] += bonus
 
 
 def escorts(catalog):

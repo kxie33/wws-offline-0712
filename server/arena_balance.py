@@ -387,6 +387,7 @@ CRUISER_HP = 68000
 CRUISER_AP_SPEED = 4000.
 CRUISER_HE_SPEED = {TAKAO:900.,MAYA:940.}
 CRUISER_TORP_RANGE = {TAKAO:450.,MAYA:399.6}
+CRUISER_TORP_SPEED = {TAKAO:83.5,MAYA:77.5}
 
 
 def cruiser_shell(sid, item, src):
@@ -400,7 +401,7 @@ def cruiser_shell(sid, item, src):
         return dict(alphaDamage=6000. if maya else 4700.,bulletSpeed=CRUISER_AP_SPEED,
                     bulletKrupp=src['bulletKrupp']*(2.6 if maya else 2.2)/(CRUISER_AP_SPEED/840.)**1.38,
                     bulletDetonator=16.8/CRUISER_AP_SPEED,bulletRicochetAt=65. if maya else 60.,bulletAlwaysRicochetAt=82. if maya else 78.)
-    return dict(speed=77.5,maxDist=CRUISER_TORP_RANGE[sid],visibilityFactor=1.6 if maya else 1.,alphaDamage=47800. if maya else 53800.)
+    return dict(speed=CRUISER_TORP_SPEED[sid],maxDist=CRUISER_TORP_RANGE[sid],visibilityFactor=1.6 if maya else 1.,alphaDamage=47800. if maya else 53800.)
 
 
 def cruiser_plates(plates,sid):
@@ -435,12 +436,13 @@ def cruiser_stats(sid, stats, motion):
     tubes = stats['tubes']
     delay = tubes['delay']*(1. if maya else .65)
     torp = aliases[ARP_TORP][0]
+    speed = CRUISER_TORP_SPEED[sid]
     launchers = []
     for mount in tubes['launchers']:
         old = mount['ammo']
-        new = dict(old,id=torp,speed=77.5,range=CRUISER_TORP_RANGE[sid],damage=old['damage']+(0 if maya else 2000))
+        new = dict(old,id=torp,speed=speed,range=CRUISER_TORP_RANGE[sid],damage=old['damage']+(0 if maya else 2000))
         launchers.append(dict(mount,ammo=new,delay=delay))
-    stats['tubes'] = dict(tubes,delay=delay,ammo=[[torp,77.5,CRUISER_TORP_RANGE[sid],tubes['ammo'][0][3]]],launchers=launchers)
+    stats['tubes'] = dict(tubes,delay=delay,ammo=[[torp,speed,CRUISER_TORP_RANGE[sid],tubes['ammo'][0][3]]],launchers=launchers)
     if maya:
         stats['secondaries'] = [dict(g,delay=g['delay']*.5,distance=g['distance']*1.4,
             ammo=[[aliases[ARP_SEC][0]]+list(g['ammo'][0][1:])],
@@ -506,6 +508,11 @@ SEKIRYU_PLANES = (
     ('PJUI006_Mitsubishi_A7M1','PJAF006_Mitsubishi_A7M1',3549265616,'PJAF711_Solar_Fighter','fighter','JAF007_Mitsubishi_A7M2'),
     ('PJUD009_Aichi_B7A','PJAD009_Aichi_B7A',3549331152,'PJAD711_Solar_Dive','bomber','JAB003_Aichi_B7A'),
     ('PJUB003_Aichi_B7A','PJAB003_Aichi_B7A',3549396688,'PJAB711_Solar_Torpedo','bomber','JAB003_Aichi_B7A'))
+SEKIRYU_STRIKE_HEALTH = 1.15
+# Dedicated aircraft ordnance. The last value is the extra damage per weapon.
+SEKIRYU_ORDNANCE = {
+    'PJUB':(0xd38642d0,'PJPT711_Solar_Torpedo',800),
+    'PJUD':(0xd38f42d0,'PJPB711_Solar_Bomb',1000)}
 SEKIRYU_CAPACITY = 120
 SEKIRYU_DECK = 38
 SEKIRYU_AA_DAMAGE, SEKIRYU_AA_RANGE = 1.25,1.15

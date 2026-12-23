@@ -23,7 +23,7 @@ for additional_id, additional_deck in PACKAGE.get('air', {}).items():
     CATALOG[additional_id] = additional_deck
 import sekiryu
 sekiryu.register([CATALOG])
-sekiryu.airframes(CATALOG,FLIGHT_DATA['planes'],SKILL_DATA['planes'])
+sekiryu.airframes(CATALOG,FLIGHT_DATA,SKILL_DATA['planes'])
 
 # AirPlanes.me76685fe SquadronStates, Junk.enum (zero-based).
 DISBANDED, PREPARING, READY, IN_LAUNCH_QUEUE, LAUNCHING, FLY, IN_LAND_QUEUE, LANDING = range(8)
@@ -75,9 +75,11 @@ def returning(group):
 
 
 def vitality_factor(group):
-    factor = group.get('params',{}).get('crewHealth',1.)
+    # Scripted patrols time losses instead of reading the plane's raw vitality.
+    params = group.get('params',{})
+    factor = params.get('baseHealthFactor',1.)*params.get('crewHealth',1.)
     if returning(group):
-        factor *= group['params'].get('returnHealth',1.)
+        factor *= params.get('returnHealth',1.)
     return factor
 
 
@@ -1427,6 +1429,8 @@ class AirWing(object):
             out.append(w.method('Avatar','receive_startBombing',[key,(0.,0.,0.)]))
             if self.effects:
                 damage = max(1,int(.245*s.get('target_full',self.enemy_full)/group['maximum']))
+                # Arcade fallback only. Armored contacts use the bomb's own alpha.
+                damage += params.get('bombDamageBonus',0)
                 self.effects.drops(self.clock,self.owner,points,delay,damage,params['item'],interval)
         elif self.effects:
             out += self.effects.trails(self.clock,self.owner,release,yaw,params['item'],
