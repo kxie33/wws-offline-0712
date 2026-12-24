@@ -162,6 +162,153 @@ class RadioTests(unittest.TestCase):
         return self.arena().handle(dict(loginNumber=1,entityType=1,methodId=method,
                                         payload=data.encode('hex')))
 
+    def say(self,text,channel='battle_team'):
+        msg=text.encode('utf-8')
+        out=self.send(162,packed_length(len(channel))+channel+packed_length(len(msg))+msg)
+        self.assertIn(msg.strip(),raw(out['wireMessages'][-1]))
+
+    def contacts(self):
+        self.duel.sight.is_spotted=lambda team,s: True
+        ally,near,far=[self.fleet.ships[k] for k in (1002,BOT,2002)]
+        x,y,z=self.duel.player.position
+        for s,offset in [(ally,-10.),(near,100.),(far,200.)]:
+            s.driver.position=(x+offset,y,z)
+        near.ship=dict(near.ship,species='Cruiser')
+        far.ship=dict(far.ship,species='Destroyer')
+        return ally,near,far
+
+    def test_only_explicit_team_orders_control_guns(self):
+        ally,near,far=self.contacts()
+        for channel in ('battle_common','battle_prebattle'):
+            self.say(u'集火驱逐',channel)
+            self.assertIsNone(self.chat.request)
+        for text in (u'别集火驱逐',u'集火驱逐吗',u'给我拉烟？',u'/掩护我',u'他说集火最近'):
+            self.say(text)
+            self.assertIsNone(self.chat.request)
+        self.say(u' 集火 驱逐舰！')
+        self.assertIsNone(ally.radio_focus)
+        self.assertFalse(self.tick(.4))
+        packets=self.tick(2)
+        self.assertEqual(len(packets),2)
+        self.assertIn('offline_fleet_team',raw(packets[-1]))
+        self.assertIn(u'6.0 公里的驱逐舰'.encode('utf-8'),raw(packets[-1]))
+        self.assertEqual(ally.radio_focus,(far.identity,20.))
+        self.assertIs(self.duel._gun_target(ally,near,[near,far]),far)
+        self.assertIsNone(ally.route_goal)
+        self.chat.command(self.duel,2,0,near.avatar)
+        self.assertIsNone(self.chat.request)
+        self.say(u'集火谁？')
+        self.assertIn(u'正在集火驱逐舰'.encode('utf-8'),raw(self.tick(4)[-1]))
+        self.assertEqual(ally.radio_focus,(far.identity,20.))
+
+    def test_focus_priority_health_fraction_and_reachable_fallback(self):
+        ally,near,far=self.contacts()
+        near.hp,near.full=1000,2000
+        far.hp,far.full=2000,10000
+        self.say(u'集火最近')
+        self.tick(2)
+        self.assertEqual(ally.radio_focus[0],near.identity)
+        self.tick(5)
+        self.say(u'集火残血')
+        self.tick(7)
+        self.assertEqual(ally.radio_focus[0],far.identity)
+        ally.blocked_until[far.identity]=20.
+        self.tick(10)
+        self.say(u'集火残血')
+        self.tick(12)
+        self.assertEqual(ally.radio_focus[0],near.identity)
+        self.tick(15)
+        self.say(u'集火驱逐')
+        self.assertIn(u'暂时没人'.encode('utf-8'),raw(self.tick(17)[-1]))
+        self.assertEqual(ally.radio_focus,(near.identity,30.))
+
+    def test_status_rechecks_native_lock_and_does_not_reveal_unspotted_ships(self):
+        ally,near,far=self.contacts()
+        self.chat.command(self.duel,2,0,far.avatar)
+        self.tick(2)
+        self.say(u'集火谁')
+        self.duel.sight.is_spotted=lambda team,s: s is near
+        self.assertIn(dialogue.REPORTS['idle'].encode('utf-8'),raw(self.tick(4)[-1]))
+        self.say(u'集火驱逐')
+        self.assertIn(dialogue.REPORTS['no_contact'].encode('utf-8'),raw(self.tick(6)[-1]))
+        self.duel.sight.is_spotted=lambda team,s: True
+        self.tick(21)
+        self.say(u'集火目标')
+        self.assertIn(dialogue.REPORTS['idle'].encode('utf-8'),raw(self.tick(23)[-1]))
+
+    def test_cancel_queued_and_active_orders_even_during_cooldown(self):
+        ally,near,far=self.contacts()
+        self.say(u'集火最近')
+        self.say(u'取消集火')
+        self.assertIn(dialogue.REPORTS['cancel'].encode('utf-8'),raw(self.tick(2)[-1]))
+        self.assertIsNone(ally.radio_focus)
+        self.tick(5)
+        self.chat.command(self.duel,2,0,far.avatar)
+        self.tick(7)
+        self.assertEqual(ally.radio_focus[0],far.identity)
+        self.say(u'自由开火')
+        self.tick(9)
+        self.assertIsNone(ally.radio_focus)
+        self.assertIs(self.duel._gun_target(ally,near,[near,far]),near)
+
+    def test_team_smoke_uses_real_consumable_and_respects_mission(self):
+        from arena_consumables import NpcSmoke
+        from test_arena_smoke import SPEC
+        ally,near,far=self.contacts()
+        ally.driver.position=self.duel.player.position
+        ally.smoke_ai=NpcSmoke(dict(SPEC,numConsumables=2,reloadTime=30.))
+        class Mission(object):
+            scripted=True
+            def stopped(self,s):
+                return True
+        self.duel.objectives=Mission()
+        self.say(u'给我拉烟')
+        self.assertIn(dialogue.REPORTS['no_smoke'].encode('utf-8'),raw(self.tick(2)[-1]))
+        self.assertEqual(ally.smoke_ai.charges,2)
+        self.duel.objectives=None
+        self.tick(5)
+        self.say(u'请求烟幕')
+        packets=self.tick(7)
+        self.assertIn(dialogue.REPORTS['smoke'].encode('utf-8'),raw(packets[-1]))
+        self.assertIn(ally.identity,self.duel.smoke.generators)
+        self.assertEqual(ally.smoke_ai.charges,1)
+        self.tick(10)
+        self.say(u'给我封烟')
+        self.tick(12)
+        self.assertEqual(ally.smoke_ai.charges,1)
+
+    def test_team_cover_rechecks_threat_and_player_before_reply(self):
+        ally,near,far=self.contacts()
+        self.say(u'指令帮助')
+        self.assertIn(u'给我拉烟'.encode('utf-8'),raw(self.tick(2)[-1]))
+        self.say(u'掩护我')
+        near.driver.position=far.driver.position=(10000.,0.,0.)
+        self.assertIn(dialogue.REPORTS['no_threat'].encode('utf-8'),raw(self.tick(4)[-1]))
+        self.tick(7)
+        self.contacts()
+        self.say(u'支援我')
+        self.tick(9)
+        self.assertEqual(ally.radio_focus[0],near.identity)
+        self.tick(12)
+        self.say(u'集火驱逐')
+        self.sink(PLAYER)
+        self.assertFalse(self.tick(14))
+        self.assertEqual(ally.radio_focus[0],near.identity)
+
+    def test_team_report_uses_current_battle_not_previous_sortie(self):
+        ally,near,far=self.contacts()
+        self.chat.members={ally.identity:dict(lastSortie=dict(kills=7))}
+        self.say(u'这局战绩怎么样？','battle_common')
+        self.assertIsNone(self.chat.request)
+        self.say(u'这局战绩怎么样？')
+        self.fleet.apply(ally.identity,near.identity,near.hp,'main','mainHE')
+        self.fleet.apply(ally.identity,far.identity,53,'main','mainHE')
+        ally.hp=ally.full//2
+        line=raw(self.tick(2)[-1])
+        self.assertIn(':Ally:',line)
+        self.assertIn((u'伤害 %d，击沉 1 艘'%(near.full+53)).encode('utf-8'),line)
+        self.assertIn((u'耐久 %d/%d'%(ally.hp,ally.full)).encode('utf-8'),line)
+
     def test_native_chat_parsing_echo_and_keyword_cooldown(self):
         def pack(s):
             return packed_length(len(s))+s

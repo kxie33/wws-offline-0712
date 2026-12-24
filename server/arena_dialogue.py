@@ -84,6 +84,56 @@ ANSWERS = {
 }
 
 
+# Match a whole team message. A question, quotation or negated order must not
+# spend a consumable or redirect an ally's guns.
+ORDERS = {
+    '掩护我': 'cover', '支援我': 'cover', '请求支援': 'cover',
+    '给我拉烟': 'smoke', '请求烟幕': 'smoke', '给我封烟': 'smoke',
+    '取消集火': 'cancel', '自由开火': 'cancel',
+    '集火谁': 'status', '集火目标': 'status', '正在集火谁': 'status',
+    '这局战绩怎么样': 'sitrep', '报个状态': 'sitrep', '还剩多少血': 'sitrep',
+    '指令帮助': 'help',
+}
+FOCUS = {
+    '驱逐': 'Destroyer', '驱逐舰': 'Destroyer', 'dd': 'Destroyer',
+    '巡洋': 'Cruiser', '巡洋舰': 'Cruiser', '战列': 'Battleship', '战列舰': 'Battleship',
+    '航母': 'AirCarrier', '航空母舰': 'AirCarrier',
+    '最近': 'nearest', '最近的敌舰': 'nearest', '残血': 'weak',
+}
+CLASSES = {'Destroyer':'驱逐舰','Cruiser':'巡洋舰','Battleship':'战列舰','AirCarrier':'航母'}
+REPORTS = {
+    'help':'队聊可发「集火驱逐」「集火最近」「集火残血」「掩护我」「给我拉烟」「集火谁」「取消集火」「报个状态」。',
+    'cancel':'收到，解除集火，自由开火。',
+    'idle':'现在没有在执行集火指令。',
+    'smoke':'烟幕已开启，注意别冲出烟区。',
+    'screened':'你已经在烟幕里了。',
+    'no_smoke':'附近没有能给你拉烟的队友。',
+    'no_contact':'还没发现符合指令的目标。',
+    'no_threat':'你周围 12 公里内还没发现敌舰。',
+    'unavailable':'看见目标了，暂时没人能提供炮火支援。',
+}
+
+
+def order(text):
+    line=text.strip().rstrip('！!。').strip().lower()
+    action=ORDERS.get(line.rstrip('?？'))
+    if action and (action in ('status','sitrep') or line in ORDERS):
+        return action,None
+    if line.startswith('集火'):
+        target=FOCUS.get(line[2:].strip())
+        if target:
+            return 'hunt',target
+
+
+def report(result,species,km):
+    if species is None:
+        return REPORTS[result]
+    label=CLASSES.get(species,'敌舰')
+    if result=='status':
+        return '正在集火%s，距你约 %.1f 公里。' % (label,km)
+    return '收到，优先打距你约 %.1f 公里的%s。' % (km,label)
+
+
 def topic(text):
     text=text.strip().lower()
     if not text or text.startswith(('/', '!', 'cheat_')):

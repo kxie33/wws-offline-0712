@@ -961,7 +961,7 @@ class Arena(object):
             if not chat:return {}
             channel,text=chat
             if self.fleet_chat and self.phase=='running' and channel!='battle_prebattle':
-                self.fleet_chat.chat(self.duel.clock,text)
+                self.fleet_chat.chat(self.duel.clock,text,channel)
             args=[LOCAL_AVATAR_ID,channel,text.encode('utf-8'),'']
             return dict(wireMessages=[select(),self.w.method('Avatar','onChatMessage',args)],
                         battleInput=True)

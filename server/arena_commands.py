@@ -10,7 +10,7 @@ COMMANDS = (None, 'map', 'tactic', 'support', 'sos', 'yes', 'no', 'gg',
             'luck', 'caramba', 'thanks', 'air_defence', 'back', 'vision', 'smoke')
 SHIP, EMPTY = 0, 100
 AYE, NEGATIVE = 5, 6
-TACTICAL = ('focus','cover','smoke')
+TACTICAL = ('focus','cover','smoke','hunt','cancel')
 
 
 def decode_chat(raw):
@@ -95,43 +95,78 @@ def on_mission(duel,s):
     return mission.priority(s,known) is not None
 
 
-def respond(duel,action,key,members):
+def respond(duel,action,key,members,report=None):
     fleet=duel.fleet
-    anchor=fleet.ships.get(key)
+    player=fleet.ships[PLAYER]
+    anchor=fleet.ships.get(key) if action in ('focus','cover','smoke') else player
     if (not anchor or anchor.hp<=0 or getattr(anchor,'reserve',False) or
-            getattr(anchor,'detained',False) or fleet.ships[PLAYER].hp<=0):
+            getattr(anchor,'detained',False) or player.hp<=0):
         return []
     allies=[s for s in fleet.living(0) if available(s)]
     if not allies:
         return []
     allies.sort(key=lambda s:(s.identity not in members,distance(s.position,anchor.position)))
+
+    def reply(s,result,target=None):
+        if report:
+            km=distance(player.position,target.position)*.03 if target else None
+            return report(s,result,target.ship['species'] if target else None,km)
+        return acknowledge(duel.w,s,result in ('focus','smoke'))
+
+    if action=='help':
+        return reply(allies[0],'help')
+    if action=='cancel':
+        for s in allies:
+            s.radio_focus=None
+        return reply(allies[0],'cancel')
+    if action=='status':
+        contacts={e.identity:e for e in fleet.hostiles(PLAYER)}
+        for s in allies:
+            if s.radio_focus:
+                identity,until=s.radio_focus
+                target=contacts.get(identity)
+                if (duel.clock<until and target and duel.sight.is_spotted(0,target)
+                        and reachable(duel,s,target) and not on_mission(duel,s)):
+                    return reply(s,'status',target)
+        return reply(allies[0],'idle')
     if action=='smoke':
         if duel.smoke.contains(anchor.position):
-            return []
+            return reply(allies[0],'screened') if report else []
         for s in allies:
             smoke=s.smoke_ai
-            if smoke and distance(s.position,anchor.position)<=smoke.spec['radius']:
+            if (smoke and distance(s.position,anchor.position)<=smoke.spec['radius']
+                    and not on_mission(duel,s)):
                 packets=smoke.release(duel,s)
                 if packets:
-                    return packets+acknowledge(duel.w,s,True)
-        return acknowledge(duel.w,allies[0],False)
+                    return packets+reply(s,'smoke')
+        return reply(allies[0],'no_smoke')
     if action=='focus':
         if not anchor.team or not duel.sight.is_spotted(0,anchor):
             return []
         targets=[anchor]
-    else:
+    elif action=='hunt':
+        targets=[e for e in fleet.hostiles(PLAYER)
+                 if (key in ('nearest','weak') or e.ship['species']==key)
+                 and duel.sight.is_spotted(0,e)]
+        targets.sort(key=lambda e:(float(e.hp)/e.full if key=='weak' else 0,
+                                   distance(e.position,player.position),e.identity))
+    elif action=='cover':
         targets=[e for e in fleet.hostiles(PLAYER) if distance(e.position,anchor.position)<=12./.03
                  and duel.sight.is_spotted(0,e)]
         targets.sort(key=lambda e:distance(e.position,anchor.position))
+    else:
+        return []
+    if not targets:
+        return reply(allies[0],'no_threat' if action=='cover' else 'no_contact')
     # Fire support never diverts an escort, changes a route or steers torpedoes.
-    # Supersede the previous request so rapid retargeting cannot commandeer the team.
-    for s in allies:
-        s.radio_focus=None
+    # Only replace a previous order when at least one gunner can take the new one.
     free=[s for s in allies if s is not anchor and s.ship.get('guns') and not on_mission(duel,s)]
     for target in targets:
         ready=[s for s in free if reachable(duel,s,target)]
         if ready:
+            for s in allies:
+                s.radio_focus=None
             for s in ready[:2]:
                 s.radio_focus=(target.identity,duel.clock+18.)
-            return acknowledge(duel.w,ready[0],True)
-    return acknowledge(duel.w,allies[0],False)
+            return reply(ready[0],'focus',target)
+    return reply(allies[0],'unavailable')

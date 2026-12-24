@@ -43,7 +43,8 @@ class FleetChat(object):
         self.exchanges = self.spoken = 0
         self.limit = self.rng.randint(4,9)
         self.poll = self.quiet_until = self.next_exchange = 0.
-        self.next_order = self.next_answer = self.mission_until = 0.
+        self.next_order = self.next_cancel = self.next_answer = self.mission_until = 0.
+        self.typed_order = False
         self.last_answer = None
 
     def quiet(self, now):
@@ -59,21 +60,36 @@ class FleetChat(object):
         if request:
             self.schedule(duel.clock,*request)
 
-    def chat(self, now, text):
+    def chat(self, now, text, channel='battle_team'):
+        order=dialogue.order(text)
+        if order:
+            if channel!='battle_team':
+                return
+            action,option=order
+            key=commands.PLAYER if action in ('cover','smoke') else option
+            self.schedule(now,action,key,typed=True)
+            return
         kind=dialogue.topic(text)
         if kind:
             self.schedule(now,kind,None)
 
-    def schedule(self,now,kind,key):
-        if kind in commands.TACTICAL:
+    def schedule(self,now,kind,key,typed=False):
+        if kind=='cancel':
+            # A quick correction can supersede a queued salvo, never a smoke request.
+            if now<self.next_cancel or (self.request and self.request[1]=='smoke'):
+                return
+            self.next_cancel=now+4.
+        elif kind in commands.TACTICAL:
             if now<self.next_order:
                 return
             self.next_order=now+4.
+            self.next_cancel=now
         else:
             if now<self.next_answer or self.request:
                 return
             self.next_answer=now+self.rng.randint(6,10)
         self.quiet(now)
+        self.typed_order=typed
         self.request=(now+self.rng.uniform(.6,1.6),kind,key)
 
     def answer(self,now,fleet,w,duel):
@@ -86,6 +102,10 @@ class FleetChat(object):
         self.request=None
         if now>when+8.:
             return []
+        if self.typed_order and kind!='sitrep':
+            def report(s,result,species,km):
+                return message(w,s,dialogue.report(result,species,km))
+            return commands.respond(duel,kind,key,self.members,report)
         if tactical:
             return commands.respond(duel,kind,key,self.members)
         allies=[s for s in fleet.living(0) if commands.available(s)]
@@ -101,7 +121,13 @@ class FleetChat(object):
         else:
             clan=[s for s in allies if s.identity in self.members]
             s=self.rng.choice(clan or allies)
-            text=self.rng.choice([t for t in dialogue.ANSWERS[kind] if t!=self.last_answer])
+            if kind=='sitrep':
+                damage=sum(sum(hits.values()) for (owner,_),hits in fleet.damage.items()
+                           if owner==s.identity)
+                text=u'我这边耐久 %d/%d，本局伤害 %d，击沉 %d 艘。'%(
+                    s.hp,s.full,damage,fleet.kills[s.identity])
+            else:
+                text=self.rng.choice([t for t in dialogue.ANSWERS[kind] if t!=self.last_answer])
         self.last_answer=text
         self.quiet(now)
         return message(w,s,text)
