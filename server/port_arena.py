@@ -614,6 +614,7 @@ class Arena(object):
         self.objectives=None
         self.objective_state=None
         self.public_roster={}
+        self.fleet_chat=None
         self.map_key=None
         self.weather=None
         self.last_scenario={}
@@ -956,6 +957,8 @@ class Arena(object):
             if self.phase!='running' or len(raw)!=RADIO_FIELDS.size:return {}
             public,command,first,second=RADIO_FIELDS.unpack(raw)
             if public not in (0,1):return {}
+            if self.fleet_chat:
+                self.fleet_chat.quiet(self.duel.clock)
             args=[bool(public),LOCAL_AVATAR_ID,command,first,second]
             return dict(wireMessages=[select(),self.w.method('Avatar','receive_CommonCMD',args)],
                         battleInput=True)
@@ -974,6 +977,8 @@ class Arena(object):
     def board(self):
         return self.enter('boarding',wire=self.bind_vehicle(SELF))
     def begin(self):
+        from arena_radio import FleetChat
+        self.fleet_chat=FleetChat(self.objectives,self.identifier) if self.extras else None
         self.remaining=COUNTDOWN_SECONDS
         if self.extras:
             from arena_fleet import FleetDuel
@@ -1163,6 +1168,8 @@ class Arena(object):
                     kind=event['kind']
                     if kind=='newport':
                         import newport
+                        if self.fleet_chat:
+                            self.fleet_chat.quiet(self.duel.clock)
                         if 'fallback' in event:
                             if newport.announce(event['voice']):
                                 continue
@@ -1207,6 +1214,8 @@ class Arena(object):
                 self.settle(outcome)
                 updates+=[select(),self.w.method('Avatar','onBattleEnd',[{'win':0,'loss':1,'draw':-1}[outcome],0])]
                 return self.enter('finished',wire=updates,batch_wire=True)
+            if advanced and self.fleet_chat:
+                updates+=self.fleet_chat.tick(self.duel.clock,self.duel.fleet,self.w)
             if updates:
                 # Local IPC only. Label the pose with the simulation deadline,
                 # not the time it happened to finish crossing the worker queue.

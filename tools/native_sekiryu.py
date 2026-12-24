@@ -156,12 +156,13 @@ def slot_patch(raw):
 
 
 def avatar_patch(raw):
+    from native_fleet_chat import AVATAR as fleet_chat
     code = decode(raw)
     if code.co_filename=='OfflineSekiryu':
         code = marshal.loads(base64.b64decode(code.co_consts[2]))
     payload = base64.b64encode(marshal.dumps(code))
     prefix = 'import marshal,base64\nexec marshal.loads(base64.b64decode(%r)) in globals()\n'%payload
-    return wrap(raw,compile(prefix+AVATAR,'OfflineSekiryu','exec'))
+    return wrap(raw,compile(prefix+AVATAR+fleet_chat,'OfflineSekiryu','exec'))
 
 
 def build(server, stage):

@@ -320,7 +320,8 @@ def muster(state, extras, draw=None):
             sid=random.choice(candidates)
         seats.remove(key)
         roster[key].update(ship=fitted_ship(sid),name=(':AI_'+officer['name']+':').encode('ascii'))
-        crew[key]=dict(uid=officer['uid'],role=officer['role'],sid=sid)
+        crew[key]=dict(uid=officer['uid'],role=officer['role'],sid=sid,
+                       lastSortie=dict(officer.get('lastSortie') or {}))
     return crew
 
 
@@ -343,10 +344,21 @@ def contributions(state,division,fleet):
 
 
 def record(state,division,fleet,outcome):
-    deployed={member['uid']:member['sid'] for member in division.values()}
+    from arena_effects import PLAYER
+    deployed={member['uid']:(key,member['sid']) for key,member in division.items()}
     for o,damage,kills in contributions(state,division,fleet):
+        key,sid=deployed[o['uid']]
+        # Require one partner to land the finishing hit and the other to have
+        # actually damaged that same ship. Don't infer cooperation from score.
+        joint=0
+        for victim in fleet.finisher:
+            ship=fleet.ships.get(victim)
+            if ship and ship.killer in (key,PLAYER):
+                partner=PLAYER if ship.killer==key else key
+                if sum(fleet.damage.get((partner,victim),{}).values())>0:
+                    joint+=1
         o['battles']+=1
         o['wins']+=int(outcome=='win')
         o['kills']+=kills
         o['damage']+=damage
-        o['lastSortie']=dict(sid=deployed[o['uid']],damage=damage,kills=kills)
+        o['lastSortie']=dict(sid=sid,damage=damage,kills=kills,outcome=outcome,jointKills=joint)

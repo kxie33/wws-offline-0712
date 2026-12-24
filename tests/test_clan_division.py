@@ -280,6 +280,51 @@ class BattleEntry(unittest.TestCase):
         self.assertEqual(port_ships.SHIPS[saved[0]['lastSortie']['sid']]['level'],10)
         self.assertEqual(port_ships.SHIPS[saved[0]['sid']]['level'],8)
 
+    def test_team_exchange_reaches_running_battle_packets(self):
+        a=self.launch('challenge',8,3)
+        a.at-=60
+        a.tick()
+        self.assertEqual(a.phase,'running')
+        key=next(iter(a.objectives.division))
+        victim=a.duel.fleet.ships[key]
+        a.duel.score(False,victim.hp,target=key,owner=2001,source='mainAP')
+        lines=[]
+        for _ in range(18):
+            a.at-=1.
+            packets=(a.tick() or {}).get('wireMessages',[])
+            for msg in packets:
+                data=msg['data'].decode('hex')
+                if 'offline_fleet_team' in data:
+                    lines.append(data)
+        self.assertEqual(len(lines),2)
+        self.assertIn(victim.name,lines[0])
+        self.assertNotIn(victim.name,lines[1])
+        self.assertIn(':AI_',lines[1])
+
+    def test_shared_kill_memory_follows_uid_into_the_next_battle(self):
+        a=self.launch('challenge',8,3)
+        key,member=next(iter(a.objectives.division.items()))
+        self.assertFalse(member['lastSortie'])
+        fleet=a.duel.fleet
+        fleet.apply(key,2001,1000,'main','mainHE')
+        fleet.apply(1001,2001,fleet.ships[2001].hp,'main','mainAP')
+        fleet.apply(1001,2002,fleet.ships[2002].hp,'main','mainAP')
+        a.phase='running'
+        a.battle_started=a.clock()-100.
+        a.settle('win')
+        saved=port_store.read(self.fixture.db)
+        self.state=saved
+        pos=next(o['slot'] for o in dv.lineup(saved) if o['uid']==member['uid'])
+        post(saved,'move',uid=member['uid'],position='2' if pos==1 else '1')
+        with self.fixture.db as db:
+            port_store.save(db,saved)
+        b=self.launch('challenge',8,3)
+        for crew in b.fleet_chat.members.values():
+            memory=crew['lastSortie']
+            self.assertEqual(memory['jointKills'],int(crew['uid']==member['uid']))
+            self.assertEqual(memory['outcome'],'win')
+        self.assertFalse(member['lastSortie'])
+
     def test_incompatible_ships_do_not_change_starter_rooms(self):
         for tier,kinds in ((1,('Cruiser',)),(2,('Cruiser','Destroyer'))):
             expected=sum(o['kind'] in kinds for o in dv.lineup(self.state))
