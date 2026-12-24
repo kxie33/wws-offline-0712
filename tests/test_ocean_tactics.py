@@ -11,19 +11,21 @@ class OceanTactics(unittest.TestCase):
         f=self.fixture=fixtures.Asymmetric('test_newport')
         f.setUp()
         self.addCleanup(f.doCleanups)
-        self.pool=port_division.ships()
+        self.recruit_time=100.
         self.post(action='create',name='Pacific',tag='QA')
 
     def post(self,**kw):
         with self.fixture.db as db:
             state=port_store.read(db)
-            port_division.apply(state,{k:[str(x)] for k,x in kw.items()})
+            port_division.apply(state,{k:[str(x)] for k,x in kw.items()},now=self.recruit_time)
             port_store.save(db,state)
         return state['localClan'].get('officers',[])
 
     def recruit(self,kind,role,name):
-        return self.post(action='recruit',kind=kind,sid=self.pool[kind][0],
-                         callsign=name,role=role)[-1]['uid']
+        self.recruit_time+=5
+        self.post(action='refresh',level=8,kind=kind)
+        candidate=port_store.read(self.fixture.db)['localClan']['recruitment']['rows'][0]
+        return self.post(action='recruit',uid=candidate['uid'],callsign=name,role=role)[-1]['uid']
 
     def battle(self,mode='annihilation'):
         port_web.select_asymmetric(mode)
@@ -31,13 +33,13 @@ class OceanTactics(unittest.TestCase):
         a.begin()
         return a
 
-    def test_division_overrides_two_live_slots_only_and_records_once(self):
+    def test_division_respects_reserves_and_records_once(self):
         first=self.recruit('Destroyer','rush','Keel')
         second=self.recruit('Battleship','sniper','Vega')
         third=self.recruit('Cruiser','hunter','Lyra')
         for uid in (first,second):
             self.post(action='deploy',uid=uid)
-        self.assertRaises(ValueError,self.post,action='deploy',uid=third)
+        second_ship=port_store.read(self.fixture.db)['localClan']['officers'][1]['sid']
         self.assertRaises(ValueError,self.post,action='release',uid=first,confirm='yes')
         a=self.battle()
         d=a.duel
@@ -46,7 +48,7 @@ class OceanTactics(unittest.TestCase):
         self.assertEqual(ships[1003].name,':AI_Keel:')
         self.assertEqual(ships[1003].ocean.role,'rush')
         self.assertEqual(ships[1006].ocean.role,'sniper')
-        self.assertEqual(ships[1006].ship['sid'],self.pool['Battleship'][0])
+        self.assertEqual(ships[1006].ship['sid'],second_ship)
         self.assertIsNone(ships[1001].ocean)
         self.assertIsNone(ships[1008].ocean)
         self.post(action='reserve',uid=first)
@@ -65,7 +67,9 @@ class OceanTactics(unittest.TestCase):
         self.assertEqual(crew[0]['kills'],1)
         self.assertEqual(crew[0]['wins'],1)
         later=self.battle('newport')
-        self.assertFalse(any(s.ocean or s.name.startswith(':AI_') for s in later.duel.fleet.ships.values()))
+        self.assertEqual({e['name'] for e in later.extras if e['id'] in later.objectives.division},
+                         {':AI_Vega:',':AI_Lyra:'})
+        self.assertFalse(any(k in later.objectives.division for k in (1008,1009)))
 
     def test_share_only_from_deployed_clan_ship_once(self):
         uid=self.recruit('Destroyer','rush','Keel')
@@ -155,8 +159,7 @@ class OceanTactics(unittest.TestCase):
         state=port_store.read(self.fixture.db)
         clan=state['localClan']
         clan['officers']*=29
-        kw=dict(action=['recruit'],kind=['Destroyer'],role=['scout'],callsign=['New'],
-                sid=[str(self.pool['Destroyer'][0])])
+        kw=dict(action=['recruit'],uid=[clan['recruitment']['rows'][0]['uid']],callsign=['New'])
         self.assertRaises(ValueError,port_division.apply,state,kw)
         clan['base']['headquarters']=1
         port_division.apply(state,kw)

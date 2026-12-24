@@ -11,6 +11,7 @@ PRICES = (2000, 10500, 24500)
 # Extra gold (chance in percent, amount) by XP claim order. The client
 # renders up to three existing drops, so this uses the wallet notice channel.
 XP_GOLD = ((25, 50), (35, 100), (50, 150))
+SUPER_GOLD_CHANCE, SUPER_GOLD = 4, 3000
 INTERVAL = 3 * 3600
 CHOICES = (1, 2, 3, 4, 34)
 SUPER = 5
@@ -149,6 +150,20 @@ def _response(kind, rewards):
     return [_call('onGetLootboxRewards', chr(len(data)) + data)]
 
 
+def extra_gold(kind, slot, rng=random):
+    # All supercontainers participate. A jackpot replaces the XP guarantee,
+    # so there is exactly one gold grant and one notification per opening.
+    if kind == SUPER:
+        if rng.randrange(100) < SUPER_GOLD_CHANCE:
+            return SUPER_GOLD
+        return XP_GOLD[slot - 1][1] if slot else 0
+    if slot:
+        chance, gold = XP_GOLD[slot - 1]
+        if rng.randrange(100) < chance:
+            return gold
+    return 0
+
+
 def handle(state, gateway, command, args):
     if (gateway, command) != (1, 25):
         return None
@@ -173,10 +188,9 @@ def handle(state, gateway, command, args):
     for account,field,total in grants:
         account[field] = total
     slot = state.get('boxClaims', {}).pop(len(queue), None)
-    if slot:
-        chance, gold = XP_GOLD[slot - 1]
-        if kind == SUPER or random.randrange(100) < chance:
-            wallet = state['wallet']
-            wallet['gold'] = min(0xffffffff, wallet.get('gold', 0) + gold)
+    gold = extra_gold(kind, slot)
+    if gold:
+        wallet = state['wallet']
+        wallet['gold'] = min(0xffffffff, wallet.get('gold', 0) + gold)
     _store(state, queue[:-1])
     return calls

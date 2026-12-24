@@ -86,7 +86,8 @@ def updates(before,after):
     if diff:out.append(call('receiveChanges',blob(port_tiny.dumps(diff))))
     out.extend(port_boxes.notifications(before,after))
     if diff.get('moneyGL',0)>0 and before['lootboxes']['inStorage']>after['lootboxes']['inStorage']:
-        out.append(notice(u'经验集装箱额外获得　金币 +%d'%diff['moneyGL']))
+        title = u'超级集装箱' if before['lootboxes']['curBoxType']==port_boxes.SUPER else u'经验集装箱'
+        out.append(notice(u'%s额外获得　金币 +%d'%(title,diff['moneyGL'])))
     if before['activeShip']!=after['activeShip']:
         out.append(call('receiveActiveShip',struct.pack('<I',after['activeShip'])))
     if before.get('playerName') != after.get('playerName'):

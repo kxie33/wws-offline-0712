@@ -111,9 +111,9 @@ def award(state, result, values, division, now, add):
             daily[key] = used + paid
             result.setdefault('taskLoot', []).append(['battle', key, paid, 1])
     state['battleRewardsDaily'] = daily
-    if mode not in BANDS or result.get('estimated'):
+    if result.get('estimated'):
         return
-    if won and mode not in state.get('operationClears', []):
+    if won and mode in BANDS and mode not in state.get('operationClears', []):
         for key in CURRENCIES:
             amount = values[BANDS[mode] + '_' + key]
             if amount:

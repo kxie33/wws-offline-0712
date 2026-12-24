@@ -420,9 +420,8 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
             tab=parse_qs(target.query).get('tab',['income'])[0]
             return self.reply(reward_board.render(state,nonce,msg,tab),'text/html; charset=utf-8')
         if path=='division':
-            import port_division
-            kind=parse_qs(target.query).get('kind',['Destroyer'])[0]
-            return self.reply(port_division.render(state,nonce,msg,kind),'text/html; charset=utf-8')
+            import division_board
+            return self.reply(division_board.render(state,nonce,msg,parse_qs(target.query)),'text/html; charset=utf-8')
         self.reply(render(state,path,nonce,msg),'text/html; charset=utf-8')
 
 def start(notify,port=20714,database=None):

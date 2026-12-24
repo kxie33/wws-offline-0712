@@ -233,7 +233,7 @@ def render(state, nonce, message, tab):
                         ''.join('<td>{}</td>'.format(field(band.key + '_' + key))
                                 for key in ('rate',) + rules.CURRENCIES) + '</tr>')
         html.append('</table><p>军团编队银币分成　{} %　<a href="/division">管理编队　›</a></p>'.format(field('share')))
-        html.append('<small>仅远海歼灭。玩家有伤害或击杀并完成战斗后，按出战军团成员的伤害和击杀折算基础银币，'
+        html.append('<small>玩家有伤害或击杀并完成战斗后，按出战军团成员的伤害和击杀折算基础银币，'
                     '取 0 至 100%。分成不再叠加倍率，银币倍率为 0 时停发。</small>')
     if not locked:
         html.append('<div class="tools end"><small>切换页面或启停前请先保存。锁定后仍可暂停。</small>' +
@@ -249,5 +249,7 @@ def render(state, nonce, message, tab):
         html.append('<p>经验箱独立掉落　·　' + '　/　'.join(
             '第 {} 箱 {}% 得 {} 金币'.format(i + 1, chance, amount)
             for i, (chance, amount) in enumerate(port_boxes.XP_GOLD)) + '</p>'
-            '<small>经验箱升级为超级集装箱时必得对应金币。保留原掉落，额外金币通过港口通知显示。</small></section>')
+            '<small>所有超级集装箱有 {}% 概率获得 {:,} 金币。经验箱升级后未中奖仍可获得对应保底，'
+            '两笔不叠加。保留原掉落，额外金币通过港口通知显示。</small></section>'.format(
+                port_boxes.SUPER_GOLD_CHANCE, port_boxes.SUPER_GOLD))
     return (''.join(html) + '</main></html>').encode('utf8')

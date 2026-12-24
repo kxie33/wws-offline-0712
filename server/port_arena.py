@@ -313,13 +313,15 @@ def random_room(tier):
     # Protect starter ships even when the account is already fully leveled.
     if tier in (1,2):
         return (tier,)
+    if 3 <= tier <= 5:
+        return (tier-1, tier, tier+1)
     # Lower bound of a three-tier room. Preserve the relative odds at the edges.
     floors = [low for low in (tier-2,tier-1,tier-1,tier) if 1<=low<=9]
     low = random.choice(floors)
     return (low,low+1,low+2)
 
 
-def random_fleet(sid,team_size=RANDOM_TEAM_SIZE,cooperative=False):
+def random_fleet(sid,team_size=RANDOM_TEAM_SIZE,cooperative=False,surface_only=False):
     """One local player, with both sides filled from fitted technology-tree ships."""
     if team_size not in (RANDOM_TEAM_SIZE,COOP_TEAM_SIZE):
         raise ValueError('Unsupported local team size')
@@ -371,7 +373,7 @@ def random_fleet(sid,team_size=RANDOM_TEAM_SIZE,cooperative=False):
     random.shuffle(shifts)
     counts = {}
     for slot,kind in enumerate(templates[:team_size-1],1):
-        if slot==team_size-1 and carriers and species!='AirCarrier':
+        if slot==team_size-1 and carriers and species!='AirCarrier' and not surface_only:
             kind = 'AirCarrier'
         choices = by_type[kind] or ids
         if not cooperative and slot<=len(shifts) and shifts[slot-1]!=tier:
@@ -676,14 +678,12 @@ class Arena(object):
             self.battle_type=native_battle_type(mode,queue)
             if self.random_battle:
                 from arena_objectives import Objectives
+                import port_division
                 if self.random_battle=='arms_race' and tier not in (9,10,11):
                     return None
                 if operation:
                     draw=FleetDraw(band,action)
                     self.bot,self.extras,self.spawns=newport.roster(band.levels[0],draw=draw)
-                    if action=='annihilation':
-                        from port_division import muster
-                        division=muster(state,self.extras,draw)
                     sizes=(getattr(newport,'ALLIES',9),newport.ENEMIES)
                 elif challenge:
                     self.bot,self.extras,self.spawns=challenge_fleet()
@@ -692,8 +692,12 @@ class Arena(object):
                     self.bot,self.extras,self.spawns=asymmetric_fleet(sid,self.battle_mode)
                     sizes=(6,ASYMMETRIC[self.battle_mode][0])
                 else:
-                    self.bot,self.extras,self.spawns=random_fleet(sid,TEAM_SIZES[queue],queue==COOP_QUEUE)
+                    # A complete surface division fills the last pair of seats
+                    # before drawing an optional AI carrier on either side.
+                    full=len(port_division.lineup(state))>=TEAM_SIZES[queue]-1
+                    self.bot,self.extras,self.spawns=random_fleet(sid,TEAM_SIZES[queue],queue==COOP_QUEUE,full)
                     sizes=(TEAM_SIZES[queue],)*2
+                division=port_division.muster(state,self.extras,draw if operation else None)
                 if any(1+sum(e['team']==side for e in self.extras)!=sizes[side] for side in (0,1)):
                     raise ValueError('Incomplete local battle roster')
             else:
@@ -739,10 +743,9 @@ class Arena(object):
                         print('arena objectives seed',self.map_key,seed)
                 self.objectives=(operations.mission_for(mission,draw) if mission else newport.Newport(lanes)) if operation else Objectives(self.random_battle,seed,DURATION,layout,pickups,center,
                                            score_only=queue==RANDOM_QUEUE)
+                self.objectives.division=division
                 if operation:
                     from operation_support import Support
-                    if action=='annihilation':
-                        self.objectives.division=division
                     goal=(mission.route[0] if hasattr(mission,'route') else mission.goal if mission
                           else (newport.BASE[0],0.,newport.BASE[1]))
                     self.objectives.supply=Support(band,self.spawns[0],goal,self.terrain,
@@ -998,6 +1001,9 @@ class Arena(object):
                         self.duel.effects.damage_factors[state.identity]=.70
                         spread=self.duel.effects.main_dispersion
                         spread[state.identity]=spread.get(state.identity,1.)*1.35
+            if getattr(self.objectives,'division',None):
+                from port_division import assign_orders
+                assign_orders(self.objectives.division,self.duel.fleet)
             self.objective_state=self.objectives.native_state()
             self.initial_routes=self.duel.prepare_initial_routes()
         # Fleet spectators use the live roster even on the practice map

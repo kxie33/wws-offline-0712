@@ -160,7 +160,7 @@ class ExperienceBoxes(unittest.TestCase):
         self.assertEqual(before, state)
         check(2, 49, 150)
         check(5, 99, 100)
-        check(5, 0, 0)
+        check(5, 0, 3000)
         check(2, 24, 50)
         self.assertEqual(state['boxClaims'], {})
         check(2, 0, 0)
@@ -170,6 +170,7 @@ class ExperienceBoxes(unittest.TestCase):
         self.addCleanup(setattr, port_boxes.random, 'randrange', port_boxes.random.randrange)
         initial = state['wallet']['gold']
         port_boxes._store(state, [5])
+        port_boxes.random.randrange = lambda limit: 4
         port_boxes.handle(state, 1, 25, [5])
         for chance, _ in port_boxes.XP_GOLD:
             port_boxes.random.randrange = lambda limit: chance

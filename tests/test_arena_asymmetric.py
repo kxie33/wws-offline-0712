@@ -280,6 +280,8 @@ class Asymmetric(unittest.TestCase):
             if tier<=2:
                 self.assertEqual(own,[tier]*12)
                 continue
+            if 3<=tier<=5:
+                self.assertEqual(set(own),{tier-1,tier,tier+1})
             self.assertEqual(set(own),set(range(min(own),min(own)+3)))
             self.assertIn(tier,own)
             self.assertEqual(own.count(tier),6)

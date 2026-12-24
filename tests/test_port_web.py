@@ -706,35 +706,49 @@ class PortWebTests(unittest.TestCase):
         self.assertEqual(self.state()['wallet']['credits'], 3750 * balance)
         self.assertEqual(self.state()['storage'].get(CAMOUFLAGE, 0), 0)
 
-    def test_ocean_division_web_management(self):
-        import port_division
-        def post(action,**params):
-            return self.page('division',action=action,form=self.form('division'),**params)
+    def test_division_web_management(self):
+        def post(action,view='recruit',**params):
+            return self.page('division?view='+view,action=action,form=self.form('division'),**params)
         before=self.state()
         self.assertIn('href="/division"',self.page('asymmetric'))
         self.assertIn(u'免费创建军团',self.page('division'))
         self.assertIn(u'北海',post('create',name=u'北海',tag='NAVY'))
         self.assertIn('href="/division"',self.page('roster'))
-        kind='Battleship'
-        pool=port_division.ships()[kind]
-        self.assertIn(u'狙击',self.page('division?kind=Battleship'))
+        self.assertIn(u'不能超过',post('refresh',level=11))
+        cards=post('refresh',kind='Battleship',level=8)
+        self.assertEqual(cards.count('<article>'),6)
+        self.assertIn('data-wait="4"',cards)
+        self.assertIn(u'请等待',post('refresh',level=9))
+        rows=self.state()['localClan']['recruitment']['rows']
+        uid=rows[0]['uid']
         oldtoken=self.form('division')
-        self.page('division',form=oldtoken,action='recruit',kind=kind,role='sniper',callsign='Vega',sid=pool[0])
-        uid=self.state()['localClan']['officers'][0]['uid']
+        self.page('division',form=oldtoken,action='recruit',role='sniper',callsign='Vega',uid=uid)
         self.assertIn(u'已提交',self.page('division',form=oldtoken,action='deploy',uid=uid))
-        self.assertIn(u'僚舰 01',post('deploy',uid=uid))
-        self.assertIn('Orion',post('edit',uid=uid,kind=kind,role='push',callsign='Orion',sid=pool[-1]))
-        self.assertEqual(self.state()['localClan']['officers'][0]['sid'],pool[-1])
-        self.assertIn('value="annihilation" checked',self.page('newport?band=veteran&action=annihilation'))
-        post('reserve',uid=uid)
-        post('release',uid=uid)
+        self.assertIn(u'名单已更新',post('recruit',uid=uid))
+        self.assertIn(u'僚舰 01',post('deploy','team',uid=uid))
+        self.assertIn('Orion',post('edit','members',uid=uid,role='push',callsign='Orion',replacement=rows[1]['uid']))
+        self.assertEqual(self.state()['localClan']['officers'][0]['sid'],rows[1]['sid'])
+        self.assertNotIn('Orion',self.page('division?view=members&kind=Cruiser'))
+        self.assertIn('Orion',self.page('division?view=members&status=active&rank=8'))
+        self.assertIn(u'已暂停',post('toggle','team',standby='yes'))
+        self.assertIn(u'已恢复',post('toggle','team',standby='no'))
+        post('reserve','members',uid=uid)
+        post('release','members',uid=uid)
         self.assertEqual(len(self.state()['localClan']['officers']),1)
-        post('release',uid=uid,confirm='yes')
+        post('release','members',uid=uid,confirm='yes')
         state=self.state()
         self.assertEqual(state['localClan']['officers'],[])
         for key in ('ships','slots','activeShip','crews'):
             self.assertEqual(state[key],before[key])
         self.assertEqual(state['wallet']['credits'],before['wallet']['credits'])
+        self.assertIn(u'军团总部',self.page('division?view=base'))
+        post('donate','base',oil=100)
+        post('build','base',facility='academy',level=0)
+        self.assertEqual(self.state()['localClan']['oil'],0)
+        post('claim','base')
+        self.assertEqual(self.state()['wallet']['eliteXP'],before['wallet']['eliteXP']+500)
+        self.page('roster',form=self.form('roster'),action='claim')
+        self.assertEqual(self.state()['wallet']['eliteXP'],before['wallet']['eliteXP']+500)
 
     def test_chinese_clan_and_oil_donation(self):
         name, about = u'远洋舰队', u'本地测试军团'
