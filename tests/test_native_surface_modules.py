@@ -14,6 +14,39 @@ import port_ships as ps
 
 
 class SurfaceModules(unittest.TestCase):
+    def test_imported_column_headers_match_stock_unit_types(self):
+        from ship_extensions import CLIENT_DATA
+        import xml.etree.ElementTree as ET
+        if not ps.NATIVE_RESEARCH:
+            self.skipTest('No research overlay')
+        with open(CLIENT_DATA, 'rb') as stream:
+            records = json.load(stream)['records']
+        lobby = os.path.join(os.path.dirname(os.path.dirname(CLIENT_DATA)), 'gui', 'lobby')
+        for sid, route in ps.NATIVE_RESEARCH.items():
+            panel = ET.parse(os.path.join(lobby, 'moduletree', ps.SHIPS[sid]['index']+'.xml'))
+            modules = panel.findall('modules/module')
+            nodes = {n.get('name') for n in modules}
+            nodes.update(n.get('shipid') for n in panel.findall('ships/ship'))
+            for edge in panel.findall('arrows/arrow'):
+                for end in ('item0','item1'):
+                    self.assertIn(edge.get(end), nodes)
+            for cell in modules:
+                name = cell.get('name')
+                self.assertIn(name[2:4], ('UA','UH','US','UE','UT','UI','UD','UB','UF'), name)
+                unit = records.get(name, {})
+                if unit.get('offlineResearchID') is None:
+                    continue
+                self.assertEqual(unit['id'], unit['offlineResearchID'])
+                self.assertEqual(unit['index'], name[:7])
+                rows = records[route['name']]['$components']['ShipUpgradeInfo']['$set']
+                self.assertIn(name, rows)
+                prev = rows[name]['$set']['prev']
+                if prev:
+                    self.assertIn(prev, rows)
+                    self.assertIn(prev, nodes)
+                else:
+                    self.assertEqual(name[2:4], unit['$template'][2:4])
+
     def test_empty_launcher_is_absent_from_preview_and_battle(self):
         from ship_extensions import CLIENT_DATA
         import xml.etree.ElementTree as ET
