@@ -80,14 +80,18 @@ class ConsumablesTest(unittest.TestCase):
         self.assertEqual(ap['bulletSpeed'],4650.)
         self.assertAlmostEqual(ap['bulletKrupp']*6**1.38,2657*1.3)
 
-    def test_hiei_ap_real_waterline_entry(self):
+    def test_arp_ap_real_waterline_entry(self):
         from arena_armor import HullArmor,shell_result
         from arena_ballistics import ShellPath
+        from arena_balance import kongo_ap
         spec = CATALOG['armor']['4282333168']['3526111216']
         hull = HullArmor(spec)
-        shell = CATALOG['shells']['3349136080']
+        base = CATALOG['shells']['3349136080']
         flight = ShellPath((-3.,.045,0.),(3.,.015,0.),6.,0.,None,1.,0.)
-        for mode,expected in [(True,'penetration'),('hiei','citadel')]:
+        for shell,expected in [(kongo_ap(3552523984,base),'penetration'),
+                               (kongo_ap(3555669712,base),'citadel'),
+                               (CATALOG['shells']['3340747472'],'citadel')]:
+            mode = shell.get('apPath','hiei')
             _,layers = hull.flight_contact(flight,0.,6.,lambda t:((0.,0.,0.),0.),mode)
             result = shell_result(shell,layers,4000.,.5,sections=spec['sections'])
             self.assertEqual(result['kind'],expected)

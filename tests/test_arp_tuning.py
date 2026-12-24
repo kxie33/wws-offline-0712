@@ -40,7 +40,7 @@ class ArpTuning(unittest.TestCase):
         from arena_codec import ArenaCodec
         from arena_collision import HullCollider
         from arena_duel import Driver
-        from arena_armor import HullArmor,shell_result
+        from arena_armor import HullArmor
         from arena_ballistics import ShellPath,solve_shell
         base=CATALOG['shells']['3349136080']
         original=dict(base)
@@ -49,24 +49,33 @@ class ArpTuning(unittest.TestCase):
             driver=Driver(ship['motion'],(-500.,0.,0.),0.,PLAYER)
             driver.collider=HullCollider(driver,ship,0)
             effects=Effects(ArenaCodec())
+            effects.armored=True
             effects.shells(0.,driver,(0.,0.,0.),ship['guns'],1,[0],10200)
-            ap=effects.pending[0]['boosted']
+            event=effects.pending[0]
+            ap=event['boosted']
             flagship=sid==3555669712
             self.assertAlmostEqual(ap['bulletKrupp']/base['bulletKrupp'],1.58 if flagship else 1.38)
             self.assertEqual(base,original)
             self.assertEqual(ap['alphaDamage'],11200 if flagship else 10200)
+            self.assertEqual(ap['bulletSpeed'],4650.)
+            self.assertEqual((ap['bulletDetonator'],ap.get('citadelDelayMetres')),
+                             (.004,None) if sid==HIEI else (.006,2.5))
             target=self.cruiser(4181669680 if flagship else 4182718256,0,[])
-            hull=HullArmor(target['armor'])
+            other=Driver(target['motion'],(0.,0.,0.),0.,12)
+            other.armor=HullArmor(target['armor'])
             for km in (5,10,15):
                 dist=km/.03
                 traj=solve_shell(ap,dist,1.3,.08)
                 path=ShellPath((-dist,1.3,0.),(0.,.08,0.),dist,traj.pitch,traj,traj.seconds,0.)
-                pose=lambda t:((0.,0.,0.),0.)
-                along,hits=hull.flight_contact(path,dist-3,dist,pose,'kongo')
+                event['flight']=path
+                other.position=(0.,0.,0.)
+                _,hits=other.armor.flight_contact(path,dist-3,dist,lambda t:(other.position,0.),False)
                 self.assertGreaterEqual(hits[0]['plate'],300.)
-                result=shell_result(ap,hits,traj.at_distance(along).speed,sections=hull.sections)
-                self.assertEqual(result['kind'],'citadel')
-                self.assertIsNone(hull.flight_contact(path,dist-3,dist,lambda t:((0.,0.,50.),0.),'kongo'))
+                result=effects._shell_contact(event,traj.seconds,other,(dist-3,dist))[3]
+                self.assertEqual(result['kind'],'penetration' if sid==HIEI else 'citadel')
+                self.assertEqual(result['terminal'][1]<0.,sid!=HIEI)
+                other.position=(0.,0.,50.)
+                self.assertIsNone(effects._shell_contact(event,traj.seconds,other,(dist-3,dist)))
 
     def test_maya_batteries(self):
         from arena_balance import MAYA,MAYA_CAPTAIN,MAYA_CONTROL
@@ -169,18 +178,19 @@ class ArpTuning(unittest.TestCase):
             self.assertEqual(slots[slot],key)
             self.assertEqual(state['wallet']['credits'],0)
 
-    def test_arp_yamato_and_musashi_ap_damage_only(self):
+    def test_arp_yamato_and_musashi_ap_damage_and_fuse(self):
         import arena_balance as b
         from arena_effects import CATALOG
         stock=CATALOG['shells']['4277125840']
         self.assertEqual(stock['alphaDamage'],14800.)
+        self.assertEqual(stock['bulletDetonator'],.033)
         for sid in (b.YAMATO,b.MUSASHI):
             guns=self.cruiser(sid,0,[])['guns']
             ap=CATALOG['shells'][str(guns['ammo'][guns['ammoTypes'].index('AP')][0])]
             self.assertEqual(ap['alphaDamage'],15800.)
             self.assertAlmostEqual(ap['bulletKrupp'],stock['bulletKrupp']*1.3/6.**1.38)
             self.assertEqual((ap['bulletSpeed'],ap['bulletDetonator'],ap['citadelDelayMetres']),
-                             (4680.,.005,3.))
+                             (4680.,.0055,3.))
             he=CATALOG['shells'][str(guns['ammo'][guns['ammoTypes'].index('HE')][0])]
             self.assertEqual(he['alphaDamage'],CATALOG['shells']['4276077264']['alphaDamage'])
 

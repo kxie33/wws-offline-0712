@@ -495,14 +495,19 @@ class PortWebTests(unittest.TestCase):
                  3522082512:4276266704}
         self.assertEqual(set(pairs),set(port_ships.ARP_ROSTER))
         with sqlite3.connect(self.path) as db:
-            self.initial['wallet']['gold'] = 300000
+            self.initial['wallet']['gold'] = 305000
             port_store.save(db,self.initial)
         db.close()
         for sid,captain in pairs.items():
             spec = port_ships.SHIPS[sid]
             self.assertEqual(spec['level'],8)
-            cost,hp = (50000,80000) if sid in port_ships.KONGO else (35000,60000)
-            self.assertIn(port_ships.ARP_ROSTER[sid]['label'].split(' (',1)[0],self.tile(self.page('shop'),sid))
+            cost,hp = (50000,85000) if sid in port_ships.KONGO else (35000,62000)
+            if sid==3555669712:
+                cost=65000
+            tile=self.tile(self.page('shop'),sid)
+            self.assertIn(port_ships.ARP_ROSTER[sid]['label'].split(' (',1)[0],tile)
+            self.assertIn('data-price="%d"'%cost,tile)
+            self.assertIn(format(cost,','),tile)
             before = self.state()
             self.page('shop',form=self.form('shop'),item=sid,operation='buy')
             state = self.state()

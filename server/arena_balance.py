@@ -299,7 +299,7 @@ def yamato_shell(shell):
     if shell['ammoType']=='HE':
         spec.update(bulletSpeed=920.)
     if shell['ammoType']=='AP':
-        spec.update(alphaDamage=shell['alphaDamage']+1000.,
+        spec.update(alphaDamage=shell['alphaDamage']+1000.,bulletDetonator=.0055,
                     bulletRicochetAt=65.,bulletAlwaysRicochetAt=82.)
     return spec
 
@@ -464,14 +464,27 @@ MUSASHI, MUSASHI_CAPTAIN, RED_TAKAO = 3559864016, 3856836304, 3793153744
 MUSASHI_NAME = 'PJSB701_ARP_Musashi'
 RED_NAME = 'PJES478_RED_TAKAO'
 KONGO = {3555669712:'PJSB705_Kongou',3554621136:'PJSB706_Kirishima',3553572560:'PJSB707_Haruna'}
+KONGO_FLAGSHIP = 3555669712
+
+
+def kongo_gold(sid):
+    return 65000 if sid==KONGO_FLAGSHIP else 50000
+
+
 def kongo_ap(sid,shell):
     # Snapshot per volley: all four ships share the Hiei projectile IDs.
     if sid not in KONGO and sid!=3552523984:
         return shell
-    factor=1.58 if sid==3555669712 else 1.38
-    return dict(shell,alphaDamage=shell['alphaDamage']+(1000 if sid==3555669712 else 0),
-                bulletKrupp=shell['bulletKrupp']*factor,
-                bulletDetonator=.006,citadelDelayMetres=2.5,kongoDive=True)
+    flagship=sid==KONGO_FLAGSHIP
+    shot=dict(shell,bulletKrupp=shell['bulletKrupp']*(1.58 if flagship else 1.38))
+    if flagship:
+        shot['alphaDamage']+=1000
+    if sid==3552523984:
+        # Hiei keeps the base high-speed fuse and follows the real impact axis.
+        shot['apPath']='straight'
+    else:
+        shot.update(bulletDetonator=.006,citadelDelayMetres=2.5,apPath='kongo')
+    return shot
 
 
 KONGO_CREWS = (4288849616,4287801040,4286752464)

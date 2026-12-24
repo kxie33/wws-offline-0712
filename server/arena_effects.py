@@ -117,7 +117,7 @@ for _src, (_dst, _) in YAMATO_SHELLS.items():
     _base = CATALOG['shells'][str(_src)]
     CATALOG['shells'][str(_dst)] = dict(_base, **yamato_shell(_base))
     if _base['ammoType']=='AP':
-        CATALOG['shells'][str(_dst)].update(citadelDelayMetres=3.,bulletDetonator=.005)
+        CATALOG['shells'][str(_dst)]['citadelDelayMetres'] = 3.
     if str(_src) in CATALOG['projectiles']:
         CATALOG['projectiles'][str(_dst)] = CATALOG['projectiles'][str(_src)]
 from arena_balance import YAMATO_SECONDARY, MUSASHI_SECONDARY
@@ -743,7 +743,9 @@ class Effects(object):
             return None
         interior = self.armored and ammo['ammoType']=='AP'
         if interior and event.get('item') in HIEI_AP:
-            interior = 'kongo' if ammo.get('kongoDive') and armor.species=='Battleship' else 'hiei'
+            interior = ammo.get('apPath','hiei')
+            if interior=='kongo' and armor.species!='Battleship':
+                interior='hiei'
         if getattr(self,'trace_match',None) and event['owner']==PLAYER and event['kind']==MAIN:
             along=min(hi,max(lo,x*flight.dx+z*flight.dz))
             pt=flight.at(along)

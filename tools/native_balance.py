@@ -419,7 +419,7 @@ def _balance_load(*args, **kwargs):
             publish(FIELD_NAME,replace_fields(event,id=FIELD_ID,index=FIELD_NAME[:6],name=FIELD_NAME,Default=mode))
             fifth = replace_fields(fields(slots)['AbilitySlot4'],abils=[(FIELD_NAME,'Default')])
             changes['ShipAbilities'] = replace_fields(slots,AbilitySlot4=fifth)
-        changes['ShipUpgradeInfo'] = replace_fields(fields(GameParams.data[key])['ShipUpgradeInfo'],costGold=50000)
+        changes['ShipUpgradeInfo'] = replace_fields(fields(GameParams.data[key])['ShipUpgradeInfo'],costGold=kongo_gold(sid))
         publish(key,replace_fields(GameParams.data[key],**changes))
     for ident in KONGO_CREWS:
         cap = GameParams.dataByID[ident]

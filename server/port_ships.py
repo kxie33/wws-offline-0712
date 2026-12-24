@@ -77,7 +77,7 @@ for _sid,_pair in ARP_ROSTER.items():
     if _sid in ARP_CREWS or SHIPS[_sid]['name'] != _pair['name'] or SHIPS[_sid]['permoflages']:
         raise ValueError('ARP roster mismatch: %s' % _sid)
     ARP_CREWS[_sid] = {'id': _pair['captain']}
-from arena_balance import KONGO, MYOKO, MUSASHI, MUSASHI_NAME, MUSASHI_CAPTAIN, RED_TAKAO
+from arena_balance import KONGO, kongo_gold, MYOKO, MUSASHI, MUSASHI_NAME, MUSASHI_CAPTAIN, RED_TAKAO
 if MUSASHI in SHIPS:
     raise ValueError('Musashi ID collision')
 SHIPS[MUSASHI] = copy.deepcopy(SHIPS[ARP_YAMATO])
@@ -87,7 +87,7 @@ if sekiryu.SHIP in SHIPS:
     ARP_CREWS[sekiryu.SHIP] = {'id':sekiryu.balance.SEKIRYU_CREWS[0]}
 SHIPS[3552491216]['permoflages'] = [RED_TAKAO]
 for _sid in KONGO:
-    SHIPS[_sid].update(level=8,costGold=50000,abilities=copy.deepcopy(SHIPS[HIEI]['abilities']))
+    SHIPS[_sid].update(level=8,costGold=kongo_gold(_sid),abilities=copy.deepcopy(SHIPS[HIEI]['abilities']))
 SHIPS[3555669712]['abilities'][4] = [4287798544]
 from arena_balance import FIELD_ID, HARUNA
 SHIPS[HARUNA]['abilities'][4] = [FIELD_ID]
