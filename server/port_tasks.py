@@ -26,7 +26,8 @@ REWARDS = {
     'offline_hunt': ('credits', 50000), 'offline_fire': ('credits', 30000),
     'offline_aa': ('freeXP', 300), 'offline_ops': ('gold', 50),
 }
-CURRENCY = {'gold': u'金币', 'credits': u'银币', 'freeXP': u'全局经验'}
+CURRENCY = {'gold': u'金币', 'credits': u'银币', 'freeXP': u'全局经验',
+            'coal': u'煤炭', 'steel': u'钢铁'}
 LOCALES = ('zh_cn', 'zh_sg', 'zh_tw', 'zh', 'zh_CN', 'zh-cn', 'cn', 'en', 'ru',
            'be', 'uk', 'de', 'fr', 'es', 'cs', 'pl', 'tr', 'it', 'nl', 'es_mx',
            'pt_br', 'ja', 'th', 'ko')

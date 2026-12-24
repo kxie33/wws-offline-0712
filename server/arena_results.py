@@ -3,6 +3,7 @@
 import time
 
 import arena_campaign
+import battle_economy
 import epoch_campaign
 from campaign_rules import RULES as TASKS
 import port_boxes
@@ -95,7 +96,7 @@ def _commander(state, result, xp):
         return
 
 
-def _score(state, result, index, row, duel=None):
+def _score(state, result, index, row, duel=None, division=None):
     sid = result['sid']
     ship = port_ships.SHIPS[sid]
     level = ship['level']
@@ -110,12 +111,17 @@ def _score(state, result, index, row, duel=None):
     credits = (5000 + 50 * points) * (150 if naval or premium else 100) // 100
     base = points * (165 if naval else 150 if premium else 100) // 100
     # Apply once before clan/commander bonuses. Quest and mod grants are separate.
-    rate = {'random':120,'challenge':120,'newport':100,'asymmetric':110,'asymmetric1':110,'asymmetric2':110,'coop':100}.get(result.get('battleMode'),100)
+    settings = battle_economy.profile(state)
+    values = settings['values'] if settings['enabled'] else None
+    rate = battle_economy.mode_rate(result.get('battleMode'), values)
+    if values:
+        result['modeRate'] = rate
     credits = credits * rate // 100
     base = base * rate // 100
     xp = base * (100 + port_clan.modifier(state, 'university', level)) // 100
     free = xp * (100 + port_clan.modifier(state, 'design_department', level)) // 2000
     crew = base * (100 + port_clan.modifier(state, 'academy')) // 100
+    credits, xp, free, crew = battle_economy.income(row, (credits, xp, free, crew), values)
     result['xp'] = min(xp, LIMIT - row[1])
     result['credits'] = _add(wallet, 'credits', credits)
     result['freeXP'] = _add(wallet, 'freeXP', free)
@@ -132,12 +138,18 @@ def _score(state, result, index, row, duel=None):
     # Keep side prizes separate from battle earnings and the daily box counter.
     # Only native campaign rewards may modify the report's income fields.
     stats = arena_campaign.statistics(duel) if getattr(duel,'fleet',None) else {}
+    if values:
+        shares = []
+        if division:
+            from port_division import contributions
+            shares = [(d, k) for _, d, k in contributions(state, division, duel.fleet)]
+        battle_economy.award(state, result, values, shares, now, _add)
     port_tasks.advance(state, result, now, _add)
     epoch_campaign.advance(state, result, ship, stats, points, _add)
     _campaigns(state, result, ship, duel, stats)
 
 
-def settle(state, result, duel=None):
+def settle(state, result, duel=None, division=None):
     """Apply one finished local match. IDs must increase across restarts.
 
     A stale ID returns a zero grant, including after history truncation.
@@ -177,7 +189,7 @@ def settle(state, result, duel=None):
     for index, (key, row) in enumerate(state['ships']):
         if key == sid and row[0] and sid in port_ships.SHIPS:
             if summary['outcome'] != 'left':
-                _score(state, summary, index, row, duel)
+                _score(state, summary, index, row, duel, division)
             state['arenaHistory'] = [summary] + history[:HISTORY - 1]
             return dict(summary, completed=list(summary['completed']))
     raise ValueError('Arena ship not owned')
@@ -221,7 +233,14 @@ def render(state):
             if mode!=r['battleMode'] and mode in labels:
                 labels[r['battleMode']]=band.label+u' 级 · '+labels[mode]
             if r['battleMode'] in labels:
-                details.insert(0,u'<span><b>'+labels[r['battleMode']]+u'</b></span>')
+                label = labels[r['battleMode']]
+                if 'modeRate' in r:
+                    label = label.rsplit(' ', 1)[0] + u' %d%%' % r['modeRate']
+                details.insert(0,u'<span><b>'+label+u'</b></span>')
+        if r.get('firstClear'):
+            details.append(u'<span><b>行动首通</b></span>')
+        if r.get('divisionCredits'):
+            details.append(u'<span>额外奖励含编队分成 {:,} 银币</span>'.format(r['divisionCredits']))
         if r.get('taskLoot'):
             details.append(u'<span>额外奖励　<b>'+port_tasks.receipt(r)+u'</b></span>')
         if r.get('estimated'):

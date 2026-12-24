@@ -67,6 +67,31 @@ class OceanTactics(unittest.TestCase):
         later=self.battle('newport')
         self.assertFalse(any(s.ocean or s.name.startswith(':AI_') for s in later.duel.fleet.ships.values()))
 
+    def test_share_only_from_deployed_clan_ship_once(self):
+        uid=self.recruit('Destroyer','rush','Keel')
+        self.post(action='deploy',uid=uid)
+        with self.fixture.db as db:
+            state=port_store.read(db)
+            state['battleEconomy']=dict(enabled=True)
+            port_store.save(db,state)
+        a=self.battle('summit_annihilation')
+        a.duel.fleet.apply(1003,2001,8000,'main','test')
+        a.duel.fleet.apply(1001,2002,9000,'main','test')
+        a.duel.damage=1000
+        a.phase='running'
+        a.battle_started=a.clock()-120.
+        a.settle('win')
+        self.assertEqual(a.report['divisionCredits'],1000)
+        self.assertEqual(a.report['damage'],1000)
+        self.assertTrue(a.report['firstClear'])
+        saved=port_store.read(self.fixture.db)
+        self.assertEqual(saved['arenaHistory'][0]['divisionCredits'],1000)
+        self.assertEqual(saved['localClan']['officers'][0]['damage'],8000)
+        a.report=None
+        a.settle('win')
+        self.assertTrue(a.report['duplicate'])
+        self.assertEqual(port_store.read(self.fixture.db)['wallet'],saved['wallet'])
+
     def test_stable_orders_and_variety(self):
         a=self.battle()
         d=a.duel

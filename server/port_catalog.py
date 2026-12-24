@@ -98,8 +98,7 @@ def cards(state,page):
             if k=='Ship' and sid in port_ships.ARP_CREWS:note='含专属舰长与船位'
             if k=='Skin':note='适用战舰　'+title(port_ships.SHIPS[sid])
             if k=='Ship' and sid==3549411024:
-                note='独立涂装 · 纳米工场 · 含船位和 3 技能点日系指挥官'
-                if not offer['owned']:label='免费领取'
+                note='独立涂装 · 纳米工场 · 含船位、千早群像与伊欧娜'
             yield dict(key=offer['id'],name=name,kind=k,sid=sid,item=item,group='bundle',info=info,
                        price=offer['price'],currency=offer['currency'],label=label,note=note,maximum=1,
                        desc=offer['description'])
@@ -156,7 +155,7 @@ def cards(state,page):
 def tile(data):
     s=port_ships.SHIPS.get(data['sid'],{})
     kind=data['kind']
-    offer=data['label'] in ('购买','出售','兑换','免费领取')
+    offer=data['label'] in ('购买','出售','兑换')
     key=data['key']
     group=data['group']
     disabled='' if offer else ' owned'

@@ -111,16 +111,22 @@ def muster(state,extras,draw=None):
     return crew
 
 
-def record(state,division,fleet,outcome):
+def contributions(state,division,fleet):
     """Use the identities at queue time even if a slot has since been reassigned."""
     members={o['uid']:o for o in state.get('localClan',{}).get('officers',[])}
     for key,member in division.items():
         o=members.get(member['uid'])
         if o and key in fleet.ships:
-            o['battles']+=1
-            o['wins']+=int(outcome=='win')
-            o['kills']+=fleet.kills.get(key,0)
-            o['damage']+=int(sum(sum(hits.values()) for (owner,_),hits in fleet.damage.items() if owner==key))
+            damage=int(sum(sum(hits.values()) for (owner,_),hits in fleet.damage.items() if owner==key))
+            yield o,damage,fleet.kills.get(key,0)
+
+
+def record(state,division,fleet,outcome):
+    for o,damage,kills in contributions(state,division,fleet):
+        o['battles']+=1
+        o['wins']+=int(outcome=='win')
+        o['kills']+=kills
+        o['damage']+=damage
 
 
 

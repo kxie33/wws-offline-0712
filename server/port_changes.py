@@ -1,3 +1,4 @@
+# coding: utf-8
 """Native deltas for the 0.7.12 dock. Amounts are deltas, inventory counts absolute."""
 import pickle, struct, zlib
 import port_tiny, port_crew, port_boxes
@@ -84,6 +85,8 @@ def updates(before,after):
                 out.append(call('receiveChanges',blob(port_tiny.dumps({key:dict(rows[start:start+30])}))))
     if diff:out.append(call('receiveChanges',blob(port_tiny.dumps(diff))))
     out.extend(port_boxes.notifications(before,after))
+    if diff.get('moneyGL',0)>0 and before['lootboxes']['inStorage']>after['lootboxes']['inStorage']:
+        out.append(notice(u'经验集装箱额外获得　金币 +%d'%diff['moneyGL']))
     if before['activeShip']!=after['activeShip']:
         out.append(call('receiveActiveShip',struct.pack('<I',after['activeShip'])))
     if before.get('playerName') != after.get('playerName'):

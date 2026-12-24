@@ -63,7 +63,7 @@ def _clean(value):
 
 
 def _catalog():
-    root = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.dirname(os.path.abspath(__file__.decode('mbcs' if os.name=='nt' else 'utf-8') if isinstance(__file__,bytes) else __file__))
     path = os.path.join(root, 'client/bin/1219756/res/texts/zh_cn/LC_MESSAGES/global.mo')
     with open(path, 'rb') as f:
         texts = gettext.GNUTranslations(f)._catalog
@@ -133,7 +133,7 @@ for number,(sid,name,currency,price) in ARP_OFFERS.items():
 
 import sekiryu
 if sekiryu.SHIP in port_ships.SHIPS:
-    PRICES[225] = 'freeXP',0
+    PRICES[225] = PRICES[221]
     _CATALOG[225] = dict(id=225,name=u'ARP 赤龙',description=u'纳米工场、克莱因力场，附千早群像和伊欧娜',kind='Ship',
                          item=sekiryu.SHIP,ship=0,count=1)
     _FINISHES[sekiryu.SHIP] = None
@@ -181,7 +181,7 @@ def redeem(state, offer_id):
         raise ValueError('Already redeemed or required ship missing')
     currency, price = row['currency'], row['price']
     if (currency not in ('coal', 'steel', 'freeXP') or type(price) not in (int, long)
-            or price < 0 or (not price and row['item']!=sekiryu.SHIP) or state['wallet'].get(currency, 0) < price):
+            or price <= 0 or state['wallet'].get(currency, 0) < price):
         raise ValueError('Invalid price or insufficient resources')
     item = row['item']
     if row['kind'] == 'Ship':

@@ -8,6 +8,9 @@ import time
 # GameEconomicParams._LOOT_PRICES_LIST stores increments. The client adds
 # the cumulative price of previously claimed containers to the remaining XP.
 PRICES = (2000, 10500, 24500)
+# Extra gold (chance in percent, amount) by XP claim order. The client
+# renders up to three existing drops, so this uses the wallet notice channel.
+XP_GOLD = ((25, 50), (35, 100), (50, 150))
 INTERVAL = 3 * 3600
 CHOICES = (1, 2, 3, 4, 34)
 SUPER = 5
@@ -111,6 +114,9 @@ def apply(state, op, args, rng=random):
     if rng.randrange(100) < (LUCKY_CHANCE if kind == 4 else NORMAL_CHANCE):
         kind = SUPER
     _store(state, _queue(state) + [kind])
+    # The same LIFO queue also contains campaign grants. Keep the claim
+    # number on the storage position across renewals and intervening prizes.
+    state.setdefault('boxClaims', {})[boxes['inStorage']] = bought + 1
     boxes['lootExp'] -= PRICES[bought]
     boxes['boughtToday'] += 1
     return True
@@ -166,5 +172,11 @@ def handle(state, gateway, command, args):
         grants.append((account,field,total))
     for account,field,total in grants:
         account[field] = total
+    slot = state.get('boxClaims', {}).pop(len(queue), None)
+    if slot:
+        chance, gold = XP_GOLD[slot - 1]
+        if kind == SUPER or random.randrange(100) < chance:
+            wallet = state['wallet']
+            wallet['gold'] = min(0xffffffff, wallet.get('gold', 0) + gold)
     _store(state, queue[:-1])
     return calls

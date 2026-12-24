@@ -277,6 +277,9 @@ class Asymmetric(unittest.TestCase):
                     e['ship']['sid'] for e in extras if e['team']==side])
             own=levels(0,sid)
             self.assertEqual(own,levels(1,bot['sid']))
+            if tier<=2:
+                self.assertEqual(own,[tier]*12)
+                continue
             self.assertEqual(set(own),set(range(min(own),min(own)+3)))
             self.assertIn(tier,own)
             self.assertEqual(own.count(tier),6)

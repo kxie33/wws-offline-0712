@@ -310,6 +310,9 @@ def challenge_fleet():
 
 
 def random_room(tier):
+    # Protect starter ships even when the account is already fully leveled.
+    if tier in (1,2):
+        return (tier,)
     # Lower bound of a three-tier room. Preserve the relative odds at the edges.
     floors = [low for low in (tier-2,tier-1,tier-1,tier) if 1<=low<=9]
     low = random.choice(floors)
@@ -868,10 +871,11 @@ class Arena(object):
             wallet=before['wallet']
             self.premium_type=2 if wallet.get('wowsPremiumLeft') else 1 if wallet.get('premiumLeft') else 0
             state=copy.deepcopy(before)
-            report=arena_results.settle(state,result,self.duel)
-            if not report['duplicate'] and outcome!='left' and getattr(self.objectives,'division',None):
+            division=getattr(self.objectives,'division',None)
+            report=arena_results.settle(state,result,self.duel,division)
+            if not report['duplicate'] and outcome!='left' and division:
                 from port_division import record
-                record(state,self.objectives.division,self.duel.fleet,outcome)
+                record(state,division,self.duel.fleet,outcome)
             self.campaign_before=before.get('campaigns',{})
             self.campaign_after=state.get('campaigns',{})
             delta=port_changes.updates(before,state)
@@ -884,7 +888,11 @@ class Arena(object):
             if report.get('taskLoot') or report.get('boxRenewed'):
                 notes=[]
                 if report.get('taskLoot'):
-                    notes.append(u'任务奖励　'+port_tasks.receipt(report))
+                    notes.append(u'额外奖励　'+port_tasks.receipt(report))
+                if report.get('firstClear'):
+                    notes.append(u'行动首通')
+                if report.get('divisionCredits'):
+                    notes.append(u'含军团编队分成 {:,} 银币'.format(report['divisionCredits']))
                 if report.get('boxRenewed'):
                     notes.append(u'集装箱已刷新，本场经验已计入新一轮。')
                 delta.append(port_changes.notice(u'　'.join(notes)))

@@ -112,7 +112,9 @@ class BeginnerProfile(unittest.TestCase):
         self.assertTrue(dict(restored['ships'])[CHESTER][0])
         self.assertEqual(restored['slots'],2)
         self.assertIn(CHESTER,restored['crews'][2][0].values())
-        self.assertEqual(restored['wallet']['credits'],15700)
+        # The first 1,000 XP and three sorties also complete monthly objectives.
+        self.assertEqual(restored['wallet']['credits'],35700)
+        self.assertEqual(restored['wallet']['gold'],30)
 
     def test_preexisting_dock_is_not_reset_or_reseeded(self):
         self.load()

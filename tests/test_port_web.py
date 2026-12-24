@@ -46,6 +46,7 @@ class PortWebTests(unittest.TestCase):
         self.assertIn(u'0.5% 耐久',page)
         self.assertIn('href="/operations"',page)
         self.assertIn('href="/tasks"',page)
+        self.assertIn('href="/rewards"',page)
         lobby=self.page('operations')
         self.assertIn('href="/tasks"',lobby)
         self.assertIn('href="/tasks"',self.page('results'))
@@ -87,6 +88,51 @@ class PortWebTests(unittest.TestCase):
                 page=self.page('newport',form=token,choice=mode,intent='save')
             self.assertIn(u'已保存',page)
             self.assertEqual(port_web.selected_mode(),mode)
+
+    def test_reward_controls_persist_pause_lock_and_stop_stale_writes(self):
+        import battle_economy as eco
+        def change(action, revision, **params):
+            return self.page('rewards', form=self.form('rewards'), revision=revision, action=action, **params)
+        self.assertIn(u'额外收益已暂停', self.page('rewards'))
+        self.assertNotIn('battleEconomy', self.state())
+        self.assertIn(u'参数已锁定', change('lock', 0, tab='income', credits='2.25', xp=8, freeXP=15, crewXP=11))
+        self.assertEqual(eco.profile(self.state())['values']['credits'], 225)
+        self.assertIn(u'请先解锁', change('classic', 1))
+        self.assertIn(u'额外收益已启用', change('enable', 1))
+        self.assertIn(u'其他页面更新', change('unlock', 1))
+        self.assertIn(u'额外收益已暂停', change('pause', 2))
+        self.assertTrue(eco.profile(self.state())['locked'])
+        self.assertEqual(eco.profile(self.state())['values']['credits'], 225)
+        change('unlock', 3)
+        change('classic', 4)
+        self.assertEqual(eco.profile(self.state())['values'], eco.defaults(True))
+        change('recommended', 5)
+        self.assertEqual(eco.profile(self.state())['values'], eco.defaults())
+        for rev, tab, field in ((6, 'resources', 'steel_step'), (7, 'operations', 'summit_rate')):
+            page = 'rewards?tab='+tab
+            params = dict(re.findall(r'<input [^>]*name="([^"]+)" value="([^"]*)"', self.page(page)))
+            self.assertEqual(params['revision'], str(rev))
+            self.assertIn(field, params)
+            params[field] = '175'
+            self.assertIn(u'已保存本页', self.page(page, action='save', **params))
+            self.assertEqual(eco.profile(self.state())['values'][field], 175)
+        self.assertFalse(self.events)
+
+    def test_repeatable_signal_purchase_and_single_use_form(self):
+        page='rewards?tab=flags'
+        self.assertIn(u'全局经验 +777%', self.page(page))
+        key=4270682032
+        initial=self.state()
+        for n in (1,2):
+            token=self.form(page)
+            params=dict(action='buy', form=token, signal=key, count=2)
+            self.assertIn(u'已购入', self.page(page, **params))
+            self.assertIn(u'已过期', self.page(page, **params))
+            state=self.state()
+            self.assertEqual(state['wallet']['credits'],initial['wallet']['credits']-n*250000)
+            self.assertEqual(state['storage'][key],initial['storage'].get(key,0)+2*n)
+            self.assertEqual(self.last_delta()['moneyCR'],-250000)
+        self.assertNotIn('battleEconomy', state)
 
     def test_operation_announcer(self):
         import client_locale, operation_voice as voice

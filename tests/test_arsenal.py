@@ -73,7 +73,7 @@ class ArsenalTest(unittest.TestCase):
             self.assertNotIn('<span', row['name'] + row['description'])
             self.assertIn(row['currency'], ('steel', 'coal', 'freeXP'))
             if row['id']==225:
-                self.assertEqual((row['item'],row['price']),(3549411024,0))
+                self.assertEqual((row['item'],row['price']),(3549411024,750000))
             else:
                 self.assertGreater(row['price'], 0)
             if row['kind'] == 'Skin':

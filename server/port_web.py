@@ -13,7 +13,7 @@ HOST='127.0.0.1:20714'
 BASE='http://'+HOST
 PAGES={'armory':'兵工厂','shop':'高级商店','inventory':'仓库','roster':'军团','guide':'港口指南','tech-tree':'新版科技线',
        'profile':'账号','results':'近期战绩','settings':'设置'}
-FORM_PAGES=('roster','shop','armory','inventory','settings','tech-tree','division')
+FORM_PAGES=('roster','shop','armory','inventory','settings','tech-tree','division','rewards')
 KINDS={'Flags':'信号旗','Camouflage':'涂装','Ability':'消耗品','Modernization':'升级品','Ensign':'旗帜'}
 NATIONS={'Japan':'日本','USA':'美国','Germany':'德国','Russia':'苏联','United_Kingdom':'英国','Pan_Asia':'泛亚','Poland':'波兰','Commonwealth':'联邦','Italy':'意大利','France':'法国','Pan_America':'泛美'}
 LANGUAGE=client_locale.language()
@@ -273,6 +273,7 @@ def asymmetric_page(server,params):
     <form method="post" action="/asymmetric"><input type="hidden" name="form" value="%s">%s</form>
     <p>%s</p><a href="/division" style="width:auto;padding:12px 28px">军团与 AI 编队　›</a>
     <a href="/tasks" style="width:auto;padding:12px 28px">挑战与战役　›</a>
+    <a href="/rewards" style="width:auto;padding:12px 28px">收益与信号旗　›</a>
     <a href="/arp-equipment" style="width:auto;padding:12px 28px">ARP 装备参数　›</a>
     %s
     <p>极限挑战　·　3 艘 X 级友舰　·　敌方至多 4 艘驱逐舰，0–2 艘航母<br>
@@ -324,6 +325,9 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
                     elif path=='division':
                         import port_division
                         msg=port_division.apply(state,params)
+                    elif path=='rewards':
+                        import reward_board
+                        msg=reward_board.apply(state,params)
                     elif path=='settings':
                         msg=port_modifiers.apply(state,params)
                     elif path=='tech-tree':
@@ -347,7 +351,7 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
                 if calls:self.server.notify(calls)
                 return msg
             except (ValueError,KeyError,OverflowError) as exc:
-                if path in ('roster','division') and exc.args and isinstance(exc.args[0],unicode):
+                if path in ('roster','division','rewards') and exc.args and isinstance(exc.args[0],unicode):
                     return cgi.escape(exc.args[0])
                 if path=='settings':
                     if params.get('operation')==['playerName']:
@@ -385,7 +389,7 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
                 return
         path=resource.strip('/')
         if path.startswith('roster/'):path='roster'
-        if path not in ('asymmetric','newport','division','tasks') and path not in PAGES:return self.send_error(404)
+        if path not in ('asymmetric','newport','division','tasks','rewards') and path not in PAGES:return self.send_error(404)
         params=None
         if write:
             if path not in ('asymmetric','newport') and path not in FORM_PAGES:return self.send_error(405)
@@ -394,7 +398,7 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
                 return self.send_error(403)
             try:n=int(self.headers.get('Content-Length','0'))
             except ValueError:return self.send_error(400)
-            if not 0<n<=(4096 if path in ('roster','settings','division') else 256):return self.send_error(400)
+            if not 0<n<=(4096 if path in ('roster','settings','division','rewards') else 256):return self.send_error(400)
             if self.headers.gettype()!='application/x-www-form-urlencoded':return self.send_error(415)
             params=parse_qs(self.rfile.read(n),keep_blank_values=True)
         if path=='newport':
@@ -411,6 +415,10 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
             tab=parse_qs(target.query).get('chapter',['monthly'])[0]
             return self.reply(task_board.render(state,tab),'text/html; charset=utf-8')
         nonce=self.server.new_form(path) if path in FORM_PAGES else ''
+        if path=='rewards':
+            import reward_board
+            tab=parse_qs(target.query).get('tab',['income'])[0]
+            return self.reply(reward_board.render(state,nonce,msg,tab),'text/html; charset=utf-8')
         if path=='division':
             import port_division
             kind=parse_qs(target.query).get('kind',['Destroyer'])[0]
