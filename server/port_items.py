@@ -147,7 +147,7 @@ def modernization_allowed(ship,slot,key):
     group='premium' if ship['index'] in NA_PREMIUM else ship['group']
     return (ship['name'] in v['ships'] or
             (ship['level'] in v['shiplevel'] and ship['species'] in v['shiptype'] and
-             group in v['group'] and ship['nation'] in v['nation']))
+             group in v['group'] and ship.get('legacyNation',ship['nation']) in v['nation']))
 
 def equip_mod(state,op,a,ship,slots):
     slot=a.get('slot')

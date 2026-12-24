@@ -12,7 +12,14 @@ DEFAULT_CREW = {
     'Italy': 4293043952, 'Poland': 4293043504, 'Commonwealth': 4293043568,
     'Pan_Asia': 4293043408, 'Pan_America': 4293043536, 'Events': 4293043472,
 }
-AZUR_NATION = {info['id']: DEFAULT_CREW[SHIPS[sid]['nation']]
+
+
+def crew_nation(sid):
+    ship = SHIPS[sid]
+    return ship.get('legacyNation',ship['nation'])
+
+
+AZUR_NATION = {info['id']: DEFAULT_CREW[crew_nation(sid)]
                for sid, info in AZUR_CREWS.items()}
 # Permanent campaign commanders retain their nation when reassigned.
 AZUR_NATION.update({4275218128: DEFAULT_CREW['Japan'], 4187138032: DEFAULT_CREW['USA']})
@@ -131,7 +138,7 @@ def _default(state, sid):
         raise ValueError('Ship is not owned')
     if sid in state.get('locked', {}) or sid in state.get('battleLocked', {}):
         raise ValueError('Ship locked')
-    params = DEFAULT_CREW.get(SHIPS[sid]['nation'])
+    params = DEFAULT_CREW.get(crew_nation(sid))
     if not params:
         raise ValueError('No default commander for this nation')
     return params

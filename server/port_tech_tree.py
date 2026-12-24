@@ -50,6 +50,8 @@ def shop_lines():
             ('Spain','意大利',[('巡洋舰',['PSSC1%02d'%i for i in range(1,11)])])):
         codes = {code for _,group in groups for code in group}
         if codes == {r['code'] for r in ROUTES.values() if r.get('region')==region}:
+            if region=='Spain' and SHIPS[TECH_TARGETS['PSSC101']['id']]['nation']=='Spain':
+                page = COUNTRIES[region]
             lines[region.lower()] = (region,page,groups)
     return lines
 
@@ -397,6 +399,7 @@ def shop_tree(state, nonce, line):
 
 def shop_cards(group,path,state,dock,nonce):
     import port_clan
+    from port_crew import crew_nation
     from port_web import NATIONS
     for code in group:
         ship = TECH_TARGETS[code]
@@ -431,7 +434,7 @@ def shop_cards(group,path,state,dock,nonce):
             action = ('<form method="post" action="%s#%s">'
                       '<input type="hidden" name="form" value="%s">'
                       '<input type="hidden" name="ship" value="%s">%s</form>')%(path,code,nonce,code,action)
-        crew = ' · %s舰长'%NATIONS[SHIPS[sid]['nation']] if route.get('region') else ''
+        crew = ' · %s舰长'%NATIONS[crew_nation(sid)] if route.get('region') else ''
         yield ('<article class="%s" id="%s"><div class="panTier">%s<small>%s</small></div>'
                     '<img src="/art/s%d.png" alt=""><h2>%s</h2><small>%s</small>%s%s</article>'%(
                         style,code,TIERS[ship['tier']],code,sid,cgi.escape(display_name(ship)),hint+crew,

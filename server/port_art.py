@@ -110,6 +110,9 @@ if '/art/s3762206512.png' in ART:
 # Only fixed, catalogued filenames may be served outside gui_0001.pkg.
 def _loose_art():
     root=os.path.join(ROOT,'client/bin/1219756/res_mods/0.7.12.0/gui')
+    spanish=os.path.join(root,'nation_flags','big','flag_Spain.png')
+    if os.path.isfile(spanish):
+        ART['/art/nSpain.png']=spanish
     for key,item in ITEMS.items():
         if item['kind']!='Modernization' or not item['name'].replace('_','').isalnum():
             continue

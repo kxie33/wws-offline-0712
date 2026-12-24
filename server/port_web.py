@@ -15,7 +15,7 @@ PAGES={'armory':'兵工厂','shop':'高级商店','inventory':'仓库','roster':
        'profile':'账号','results':'近期战绩','settings':'设置'}
 FORM_PAGES=('roster','shop','armory','inventory','settings','tech-tree','division','rewards')
 KINDS={'Flags':'信号旗','Camouflage':'涂装','Ability':'消耗品','Modernization':'升级品','Ensign':'旗帜'}
-NATIONS={'Japan':'日本','USA':'美国','Germany':'德国','Russia':'苏联','United_Kingdom':'英国','Pan_Asia':'泛亚','Poland':'波兰','Commonwealth':'联邦','Italy':'意大利','France':'法国','Pan_America':'泛美'}
+NATIONS={'Japan':'日本','USA':'美国','Germany':'德国','Russia':'苏联','United_Kingdom':'英国','Pan_Asia':'泛亚','Poland':'波兰','Commonwealth':'联邦','Italy':'意大利','France':'法国','Pan_America':'泛美','Spain':'西班牙'}
 LANGUAGE=client_locale.language()
 TEXTS=client_locale.translations(LANGUAGE)
 

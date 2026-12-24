@@ -118,6 +118,16 @@ def _native_research():
         return {}
     with open(path,'rb') as stream:
         routes = {int(k):v for k,v in json.load(stream).items()}
+    # Project the whole line before checking parent nations. The original
+    # package still describes the stock 1219756 crew and equipment pools.
+    spanish = {sid for sid,row in routes.items() if row.get('nation')=='Spain'}
+    if spanish:
+        if ({routes[sid]['code'] for sid in spanish} != {'PSSC%d'%n for n in range(101,111)}
+                or len(spanish)!=10 or any(SHIPS[sid]['nation']!='Italy' or
+                    routes[sid].get('region')!='Spain' for sid in spanish)):
+            raise ValueError('Incomplete Spanish nation')
+        for sid in spanish:
+            SHIPS[sid] = dict(SHIPS[sid],nation='Spain',legacyNation='Italy')
     # Register upgrade nodes before attaching any outgoing research edges.
     # The supplemental package remains a catalog of the original battle rigs.
     known = {key for ship in SHIPS.values() for key in ship['modules']}

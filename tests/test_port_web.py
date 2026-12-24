@@ -354,6 +354,30 @@ class PortWebTests(unittest.TestCase):
             self.assertTrue(dict(self.state()['ships'])[TECH_TARGETS[root]['id']][0])
         self.assertEqual(self.state()['wallet'],self.initial['wallet'])
 
+    def test_spanish_nation_filter_and_compatibility(self):
+        import port_crew,port_items,port_ships
+        from port_tech_tree import TECH_TARGETS, SHOP_LINES
+        if not any(row.get('nation')=='Spain' for row in port_ships.NATIVE_RESEARCH.values()):
+            self.skipTest('Spain trial not installed')
+        html=self.page('shop')
+        self.assertIn(u'<option value="Spain">西班牙</option>',html)
+        self.assertIn('/art/nSpain.png',html)
+        self.assertEqual(SHOP_LINES['spain'][1],u'西班牙')
+        self.assertEqual(sum(s['nation']=='Spain' for s in port_ships.SHIPS.values()),10)
+        for tier in range(1,11):
+            sid=TECH_TARGETS['PSSC%d'%(100+tier)]['id']
+            ship=port_ships.SHIPS[sid]
+            self.assertEqual(ship['nation'],'Spain')
+            self.assertEqual(port_crew.crew_nation(sid),'Italy')
+            legacy=dict(ship,nation='Italy')
+            del legacy['legacyNation']
+            for mid,item in port_items.ITEMS.items():
+                if item['kind']=='Modernization':
+                    slot=item['slot']
+                    self.assertEqual(port_items.modernization_allowed(ship,slot,mid),
+                                     port_items.modernization_allowed(legacy,slot,mid))
+        self.assertEqual(port_ships.SHIPS[4179539696]['nation'],'Italy')
+
     def test_pan_cruiser_route_shared_by_shop_and_native_port(self):
         import port_ships, port_arena
         from port_tech_tree import PAN_CRUISERS, TECH_TARGETS

@@ -42,7 +42,8 @@ class SurfaceModules(unittest.TestCase):
                     if sid not in ps.SUPERSHIPS:
                         port_crew.apply(state,'HireDefaultCrew',dict(shipID=sid))
                     before = port_arena.native_ship(state,sid)
-                    self.assertEqual(before['crew'],port_crew.DEFAULT_CREW[ps.SHIPS[sid]['nation']])
+                    nation = 'Italy' if key=='spain' else ps.SHIPS[sid]['nation']
+                    self.assertEqual(before['crew'],port_crew.DEFAULT_CREW[nation])
                     for mid,unit in row.get('upgrades',{}).items():
                         for op in ('module-research','module-fit'):
                             apply(state,dict(ship=[code],operation=[op],module=[mid]))
