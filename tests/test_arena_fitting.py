@@ -13,7 +13,7 @@ import port_items
 import port_ships
 import ship_extensions
 from arena_codec import ArenaCodec
-from arena_effects import CATALOG
+from arena_effects import CATALOG, IMPORTED_TUBES
 from arena_fitting import compact, concealment, sensor_consumables
 
 
@@ -30,9 +30,11 @@ def unpack(data):
 class BattleCatalogTests(unittest.TestCase):
     """Check the actual base and extension data loaded by the offline client."""
     def test_ocean_boarding_preserves_server_modules(self):
-        # Brest drops the template torpedo unit. Amalfi replaces every ID.
+        # Brest drops the template torpedo unit. The verified Amalfi tree
+        # retains the port tube but replaces all four other client IDs.
+        restored = ('4181636848','3200006466','3200006464') in IMPORTED_TUBES
         cases = ((4075730768, (3200006148, 3200006150, 0, 3200006147, 3200006149)),
-                 (4181636848, (3200015002, 3200015000, 0, 3200015003, 3200015001)))
+                 (4181636848, (3200015002, 3200015000, 3200006464 if restored else 0, 3200015003, 3200015001)))
         if not all(sid in port_ships.SHIPS for sid, _ in cases):
             self.skipTest('Supplemental cruisers unavailable')
         for sid, expected in cases:

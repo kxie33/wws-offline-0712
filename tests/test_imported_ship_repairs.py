@@ -7,9 +7,10 @@ import json
 import math
 import struct
 
-from test_arena_duel import (Duel, ArenaCodec, AirWing, MUSASHI, SHIMAKAZE,
+from test_arena_duel import (Duel, ArenaCodec, AirWing, MUSASHI, SHIMAKAZE, cell,
                              _unfitted, native_ship, scene)
 from arena_effects import CATALOG, IMPORTED_TUBES, _imported_torpedoes
+from arena_superships import ALTERNATE
 from arena_skills import _fitted_system, _ROOT_MODULES
 from arena_torpedoes import NpcTorpedoes
 from port_ships import SHIPS, _stock
@@ -116,3 +117,66 @@ class ImportedCombat(unittest.TestCase):
         self.assertTrue(d.launch(1,0))
         for event in d.effects.pending:
             self.assertIsNone(d.effects._contact(event,d.clock+10.,d.bot))
+
+    @unittest.skipUnless(('3655251664','3200004814','3200004817') in IMPORTED_TUBES, 'needs Kitakami')
+    def test_kitakami_bot_reloads_on_range_and_target_class_changes(self):
+        d = Duel(ArenaCodec(),scene(4182685648)[0],scene(3655251664)[0],AirWing(4182685648,_unfitted(True)))
+        ai = d.bot_torpedoes
+        d.bot.position,d.bot.yaw = (0.,0.,0.),0.
+        d.player.position = (500.,0.,0.)
+        d.clock = 100.
+        count,change = ai.aim(d,d.bot,d.player,40.)
+        self.assertEqual((count,len(change),ai.deep_selected),(0,12,True))
+        self.assertEqual(ai.aim(d,d.bot,d.player,40.),(0,[]))
+        d.clock = 181.
+        self.assertEqual(ai.aim(d,d.bot,d.player,40.)[0],4)
+        self.assertEqual(d.effects.pending[-1]['item'],4165354192)
+        d.player.position = (150.,0.,0.)
+        d.player.collider.species = 'Destroyer'
+        count,change = ai.aim(d,d.bot,d.player,40.)
+        self.assertEqual((count,len(change),ai.deep_selected),(0,12,False))
+        d.clock += 81.
+        self.assertEqual(ai.aim(d,d.bot,d.player,40.)[0],4)
+        self.assertEqual(d.effects.pending[-1]['item'],4168499920)
+
+    @unittest.skipUnless(('3655251664','3200004814','3200004817') in IMPORTED_TUBES, 'needs Kitakami')
+    def test_kitakami_g_reload_and_first_eligible_contact(self):
+        from arena_duel import Driver
+        from arena_collision import HullCollider
+        sid = 3655251664
+        fiji = scene(4182685648)[0]
+        for deep in (False,True):
+            d = Duel(ArenaCodec(),scene(sid)[0],scene(SHIMAKAZE)[0],AirWing(sid,_unfitted(True)))
+            self.assertEqual(d.xi.keys,'G')
+            self.assertEqual(len(d.tube_ready),10)
+            d.player.position = (-75.,0.,0.)
+            d.bot.position = (0.,0.,0.)
+            d.player.yaw = d.bot.yaw = 0.
+            d.player.team, d.bot.team = 0,1
+            d.player.hp, d.bot.hp = d.hp,d.enemy_hp
+            cruiser = Driver(fiji['motion'],(75.,0.,0.),0.,2002)
+            cruiser.hp, cruiser.team = fiji['hp'],1
+            cruiser.collider = HullCollider(cruiser,fiji,1)
+            cruiser.flood_chance = fiji['flood'][0]
+            d.tube_choice = 0
+            half = math.radians(d.tubes['launchers'][0]['arcs'][0]*.5)
+            d.cursor[2] = (math.cos(half),0.,-math.sin(half))
+            d.clock = 200.
+            if deep:
+                self.assertTrue(d.handle(21,cell('B',ALTERNATE)))
+                self.assertEqual(d.xi.tube_index,1)
+                self.assertTrue(all(t==281. for t in d.tube_ready))
+                self.assertFalse(d.launch(1,0))
+                d.clock = 282.
+            self.assertTrue(d.launch(1,0))
+            self.assertEqual(len(d.effects.pending),4)
+            self.assertEqual(d.tube_choice,0)
+            # Isolate the first straight track of the four. The destroyer
+            # sits in front of a shallow cruiser on the same line of fire.
+            event = d.effects.pending[0]
+            self.assertEqual(event['item'],4165354192 if deep else 4168499920)
+            self.assertEqual(event['power'],20967 if deep else 11833)
+            self.assertAlmostEqual(event['vector'][2],0.)
+            d.effects.pending = [event]
+            _,hits = d.effects.resolve_many(d.clock+40.,[d.player,d.bot,cruiser])
+            self.assertEqual([batch[1] for batch in hits],[cruiser.identity if deep else d.bot.identity])

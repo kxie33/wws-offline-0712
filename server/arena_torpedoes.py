@@ -3,7 +3,7 @@ import math
 import random
 
 from arena_codec import select
-from arena_effects import SCALE, direction
+from arena_effects import SCALE, TORPEDO_FILTERS, direction
 from arena_modules import TUBE
 
 
@@ -35,6 +35,12 @@ class NpcTorpedoes(object):
         self.lead = {}
         self.launchers = (tubes or {}).get('launchers',())
         self.ignored = (tubes or {}).get('ignoreClasses',())
+        self.deep = None
+        self.deep_selected = False
+        self.switch_until = 0.
+        if (tubes or {}).get('deepWaterIndex') == 1:
+            item,speed,reach,arming = tubes['ammo'][1]
+            self.deep = dict(id=item,speed=speed,range=reach,arming=arming,damage=tubes['ammoPower'][1])
         self.ready = [launcher['delay'] for launcher in self.launchers]
         self.yaws = [0. if _in_sector(0.,row['sector']) else _angle_delta(row['sector'][0])
                      for row in self.launchers]
@@ -42,13 +48,37 @@ class NpcTorpedoes(object):
     def aim(self,duel,driver,target,delta):
         if self.ignored and getattr(getattr(target,'collider',None),'species',None) in self.ignored:
             return 0,[]
+        if self.deep:
+            if duel.clock < self.switch_until:
+                return 0,[]
+            # Keep the current load while it can intercept. Only switch if
+            # the other ammunition can reach a target this load cannot hit.
+            species = getattr(getattr(target,'collider',None),'species',None)
+            for use_deep in (self.deep_selected, not self.deep_selected):
+                ammo = self.deep if use_deep else self.launchers[0]['ammo']
+                if species in TORPEDO_FILTERS.get(ammo['id'],()):
+                    continue
+                speed = ammo['speed']*SCALE
+                time = _intercept(driver.position,target,speed)
+                if time is not None and ammo['arming'] < time <= ammo['range']/speed:
+                    break
+            else:
+                return 0,[]
+            if use_deep != self.deep_selected:
+                self.deep_selected = use_deep
+                self.lead.clear()
+                self.switch_until = duel.clock+self.launchers[0]['delay']*driver.reload_factor
+                self.ready[:] = [self.switch_until]*len(self.launchers)
+                changes = [duel.w.method('Vehicle','setAmmoTorpedoTube',[i,int(use_deep)])
+                           for i in xrange(len(self.launchers))]
+                return 0,[select(driver.identity)]+changes+[select()]
         # Identical mounts on one ship share the same terrain segment
         # only during this call. The next simulation step gets a fresh test.
         clear = {}
         for index,launcher in enumerate(self.launchers):
             if getattr(driver,'modules',None) and TUBE+index in driver.modules.until:
                 continue
-            ammo = launcher['ammo']
+            ammo = self.deep if self.deep_selected else launcher['ammo']
             speed = ammo['speed']*SCALE
             time = _intercept(driver.position,target,speed)
             if time is None or not ammo['arming']<time<=ammo['range']/speed:

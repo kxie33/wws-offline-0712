@@ -200,19 +200,28 @@ def _imported_torpedoes(catalog, package, path):
         if sid not in package['port'] or options is None or unit in options:
             continue
         try:
-            item = bank['ammo'][0][0]
-            meta = data['projectiles'][str(item)]
-            if (len(bank['ammo']) != 1 or not 0 < bank['count'] == len(bank['launchers']) <= 32
-                    or any(l['ammo']['id'] != item for l in bank['launchers'])
-                    or any(catalog[k].get(str(item), meta[k]) != meta[k] for k in tables)):
+            items = [row[0] for row in bank['ammo']]
+            if (len(items) not in (1,2) or len(set(items)) != len(items)
+                    or not 0 < bank['count'] == len(bank['launchers']) <= 32
+                    or any(l['ammo']['id'] != items[0] for l in bank['launchers'])):
                 continue
-            ignored = tuple(bank['ignoreClasses'])
+            ignored = {items[0]:tuple(bank['ignoreClasses'])}
+            if len(items) == 2:
+                if bank.get('deepWaterIndex') != 1 or len(bank['ammoPower']) != 2:
+                    continue
+                ignored[items[1]] = ('Destroyer','Submarine')
+            # Validate the whole bank before publishing either projectile.
+            metadata = {i:data['projectiles'][str(i)] for i in items}
+            if any(catalog[k].get(str(i), meta[k]) != meta[k]
+                   for i, meta in metadata.iteritems() for k in tables):
+                continue
         except (IndexError, KeyError, TypeError):
             continue
-        for table in tables:
-            catalog[table].setdefault(str(item), meta[table])
-        if ignored:
-            filters[item] = ignored
+        for item, meta in metadata.iteritems():
+            for table in tables:
+                catalog[table].setdefault(str(item), meta[table])
+            if ignored[item]:
+                filters[item] = ignored[item]
         banks[(sid, hull, unit)] = dict(bank, imported=True)
     return banks, filters
 
@@ -313,6 +322,11 @@ def _passage(event, now, other, armor, pose):
         radius = math.hypot(max(-bounds[0],bounds[3]),max(-bounds[2],bounds[5]))
         if distance(at(start),previous)>radius+distance(previous,other.position)+math.hypot(vx,vz)*(end-start):
             return None
+        # Class filtering has already rejected destroyers. A modern deep
+        # track can pass beneath the entire legacy cruiser mesh. Limit only
+        # this target's contact plane, leaving the trail and other ships alone.
+        if event.get('item') in TORPEDO_FILTERS and bounds[1] < 0.:
+            origin = (origin[0],max(origin[1],bounds[1]*.70),origin[2])
         turn = (other.yaw-yaw+math.pi)%(2.*math.pi)-math.pi
         def relative(t):
             f = (t-start)/(now-start)

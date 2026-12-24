@@ -34,7 +34,8 @@ class SupershipActions(object):
         self.panel_ship = PACKAGE.get('port',{}).get(str(sid),{}).get('index','')
         self.burst = profile.get('burst')
         self.instructions = profile.get('instructions')
-        self.alternate = profile and (duel.tubes or {}).get('ammoPower')
+        tubes = duel.tubes or {}
+        self.alternate = (profile or tubes.get('deepWaterIndex') == 1) and tubes.get('ammoPower')
         self.keys = ('F' if self.burst or self.instructions else '')+('G' if self.alternate else '')
         # Some clients deliver both the mapped and raw key to ShipInput in
         # one update. Do not toggle twice or restart the same reload twice.
@@ -111,7 +112,8 @@ class SupershipActions(object):
         if self.instructions:
             parts.append(u'%s · 指令蓄满后按 F 激活'%self.name)
         if self.alternate:
-            parts.append(u'G 切换鱼雷类型')
+            parts.append(u'G 普通雷 / 深水雷（换弹重新装填）' if self.d.tubes.get('deepWaterIndex') == 1
+                         else u'G 切换鱼雷类型')
         return self.status(u'　'.join(parts)) if parts else []
 
     def modifiers(self):
@@ -141,6 +143,9 @@ class SupershipActions(object):
                 d.tube_ready[index] = d.clock+d.torp_reload*d.player_reload()
                 out.append(d.w.method('Vehicle','setAmmoTorpedoTube',[index,self.tube_index]))
             ammo = d.tubes['ammo'][self.tube_index]
+            if d.tubes.get('deepWaterIndex') == 1:
+                label = u'深水雷' if self.tube_index else u'普通雷'
+                return out+self.status(u'%s · %.1f 公里 · %g 节 · 重新装填'%(label,ammo[2]*.03,ammo[1]))
             return out+self.status(u'鱼雷类型 %d · %.1f 公里 · 重新装填'%
                                    (self.tube_index+1,ammo[2]*.03))
         if self.auto_he or command!=SPECIAL:

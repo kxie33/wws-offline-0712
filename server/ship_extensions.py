@@ -76,8 +76,9 @@ def _fixed_battle_units(entry, record, by_name, template):
         if kind in units:
             return
         units[kind] = unit['id']
-    # A hull may supply its own launchers without a separate torpedo unit.
-    if set(units) == required and set(units.values()) != set(map(int, modules)):
+    # A fixed import may replace its hull, guns and engine but retain a
+    # separate torpedo unit. Preserve the complete client set in both cases.
+    if set(units) in (required, kinds) and set(units.values()) != set(map(int, modules)):
         return units
 
 
