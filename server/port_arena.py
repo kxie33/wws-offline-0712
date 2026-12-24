@@ -50,6 +50,7 @@ COUNTDOWN_SECONDS=10
 LOCAL_AVATAR_ID=2
 BIND_TO_VEHICLE=149
 QUICK_COMMAND=159
+CHAT_MESSAGE=162
 RADIO_FIELDS=struct.Struct('<BBIQ')
 RESULTS_DELAY_SECONDS=8
 RETURN_DELAY_SECONDS=6
@@ -931,7 +932,7 @@ class Arena(object):
                 return self.dock()
             return None
         if entity!=1:return {}
-        if (self.phase not in ('running','countdown') or method in (137,138,146,149)) and method not in (42,43):
+        if (self.phase not in ('running','countdown') or method in (137,138,146,149)) and method not in (42,43,CHAT_MESSAGE):
             print('avatar',self.phase,method,len(raw),raw[:12].encode('hex'))
         if method==137 and not raw:
             self.settle_return_to_port()
@@ -953,12 +954,23 @@ class Arena(object):
             if self.load_failure_stage or self.load_timeout_stage:
                 return self.leave()
             return self.begin()
+        if method==CHAT_MESSAGE:
+            if self.phase not in ('running','countdown'):return {}
+            from arena_commands import decode_chat
+            chat=decode_chat(raw)
+            if not chat:return {}
+            channel,text=chat
+            if self.fleet_chat and self.phase=='running' and channel!='battle_prebattle':
+                self.fleet_chat.chat(self.duel.clock,text)
+            args=[LOCAL_AVATAR_ID,channel,text.encode('utf-8'),'']
+            return dict(wireMessages=[select(),self.w.method('Avatar','onChatMessage',args)],
+                        battleInput=True)
         if method==QUICK_COMMAND:
             if self.phase!='running' or len(raw)!=RADIO_FIELDS.size:return {}
             public,command,first,second=RADIO_FIELDS.unpack(raw)
             if public not in (0,1):return {}
             if self.fleet_chat:
-                self.fleet_chat.quiet(self.duel.clock)
+                self.fleet_chat.command(self.duel,command,first,second)
             args=[bool(public),LOCAL_AVATAR_ID,command,first,second]
             return dict(wireMessages=[select(),self.w.method('Avatar','receive_CommonCMD',args)],
                         battleInput=True)
@@ -1169,7 +1181,7 @@ class Arena(object):
                     if kind=='newport':
                         import newport
                         if self.fleet_chat:
-                            self.fleet_chat.quiet(self.duel.clock)
+                            self.fleet_chat.announcement(self.duel.clock)
                         if 'fallback' in event:
                             if newport.announce(event['voice']):
                                 continue
@@ -1215,7 +1227,7 @@ class Arena(object):
                 updates+=[select(),self.w.method('Avatar','onBattleEnd',[{'win':0,'loss':1,'draw':-1}[outcome],0])]
                 return self.enter('finished',wire=updates,batch_wire=True)
             if advanced and self.fleet_chat:
-                updates+=self.fleet_chat.tick(self.duel.clock,self.duel.fleet,self.w)
+                updates+=self.fleet_chat.tick(self.duel.clock,self.duel.fleet,self.w,self.duel)
             if updates:
                 # Local IPC only. Label the pose with the simulation deadline,
                 # not the time it happened to finish crossing the worker queue.

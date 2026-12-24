@@ -155,6 +155,7 @@ class ShipState(object):
         self.ammo_roll = random.random()
         self.next_shot,self.salvos,self.last_seen = 12.+driver.identity%7,0,{}
         self.blocked_until,self.alternate_gun_target = {},None
+        self.radio_focus = None
         self.route_goal,self.route_waypoint,self.route_retry = None,None,0.
         self.shore_reverse = None
         self.navigation = Navigation(driver.identity) if driver.identity!=PLAYER else None
@@ -1026,6 +1027,14 @@ class FleetDuel(Duel):
         nav.steer(self.clock,state,self.fleet.living(state.team),known)
 
     def _gun_target(self,state,target,known):
+        if state.radio_focus:
+            key,until=state.radio_focus
+            contact=next((s for s in known if s.identity==key),None)
+            if (contact and self.clock<until and
+                    state.blocked_until.get(key,0.)<=self.clock and
+                    1.<distance(state.position,contact.position)<=state.ship['guns']['distance']):
+                return contact
+            state.radio_focus=None
         # Keep a substitute while the guns rotate. The original contact
         # still guides navigation, torpedoes and mission priorities.
         blocked = state.blocked_until.get(target.identity,0.)>self.clock
@@ -1075,13 +1084,17 @@ class FleetDuel(Duel):
         if state.ocean and state.ocean.role in ('hunter','sniper','torpedo'):
             target=state.ocean.target(self.clock,state,known,target)
         if getattr(operation,'scripted',False):
-            target=operation.priority(state,known) or target
+            mission_target=operation.priority(state,known)
+            if mission_target:
+                state.radio_focus=None
+                target=mission_target
         if getattr(operation,'newport',False) and state.identity in (2016,2017) and operation.success:
             target=next((s for s in known if s.identity==1009),target)
         self._navigate(state,target,known)
         if getattr(operation,'scripted',False) and state.ship.get('escort_only') and not state.ship['guns']:
             return []
         if target is None:
+            state.radio_focus=None
             return state.main_slots.update(self.w,state.driver,None,None,delta,self.clock)[0]
         count,out = state.torpedoes.aim(self,state.driver,target,delta)
         if count:

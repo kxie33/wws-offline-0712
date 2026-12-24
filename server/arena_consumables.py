@@ -96,6 +96,12 @@ class NpcSmoke(object):
             self.exposed = now
         if now-self.exposed < (2. if ship.hp < ship.full*.95 else 6.+ship.identity%6):
             return []
+        return self.release(duel,ship)
+
+    def release(self, duel, ship):
+        now = duel.clock
+        if not self.charges or now < self.ready or ship.hp<=0:
+            return []
         if not duel.smoke.start(ship.identity,now,ship.position,self.spec):
             return []
         self.exposed = None
