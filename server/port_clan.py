@@ -323,8 +323,8 @@ def render(state, nonce, message=''):
     parts.append('''<div class="panel"><div class="sidebar"><small>海军基地　 /　 本机单人军团</small>
         <div class="mark"><b>[{}]</b>　{}</div>
         <small>成立于 {}　·　成员 {} / {} 人</small>
-        <div class="line"><a href="/roster?view=team" style="color:#83f5de">{} {} / {}　·　预备 {}　›</a>
-        <br><a href="/roster?view=recruit" style="color:#83f5de">招募 AI 成员　›</a></div>
+        <div class="line"><label for="tab-team" class="switchLink">{} {} / {}　·　预备 {}　›</label>
+        <label for="tab-recruit" class="switchLink">招募 AI 成员　›</label></div>
         <div class="line">{}　<span class="value">军团长</span>
         <br><small>个人累计贡献　{:,} 石油</small></div>
         <div class="line">{} 可用石油　<b>{:,}</b></div><div class="oil">'''.format(

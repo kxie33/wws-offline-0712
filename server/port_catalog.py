@@ -317,36 +317,32 @@ def settings_page(state,nonce):
         '<h4>已修改舰船</h4><ul>'+overrides+'</ul>' if overrides else '',form('aiAA'),aa_options))
 
 
-def render(state,page,nonce,message='',office=None,branch=False):
+def render(state,page,nonce,message='',office=None,branch=False,clan_tokens=None):
     from port_web import PAGES
     w=state['wallet']
     files=['<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>'+PAGES[page]+
-           '</title><link rel="stylesheet" href="/port.css"></head><body class="'+page+'"><header><nav>']
+           '</title><link rel="stylesheet" href="/port.css"></head><body class="'+page+'">']
     # The native Clans tab owns a separate dock panel under the navigation
     # strip. Keep the clan workflow inside it. General CEF uses a full window.
-    active='shop' if branch else page
-    for k in (('roster',) if page=='roster' else ('armory','shop','inventory','profile','results','guide','settings')):
-        label='舰队' if k=='profile' else PAGES[k]
-        files.append('<a href="/%s" class="%s">%s</a>'%(k,'selected' if active==k and not office else '',label))
     if page=='roster':
         import division_board
-        for tab,label in division_board.CLAN_VIEWS:
-            selected='selected' if office and office['view']==[tab] else ''
-            files.append('<a href="/roster?view={}" class="{}">{}</a>'.format(tab,selected,label))
+        current=office['view'][0] if office else 'base'
+        controls,nav,panes=division_board.embedded(state,current,office,clan_tokens or
+            dict.fromkeys(('base','recruit','team','members'),nonce))
+        files.append(controls+'<header><nav>'+nav+'<a href="/roster">刷新</a>')
+    else:
+        files.append('<header><nav>')
+        active='shop' if branch else page
+        for k in ('armory','shop','inventory','profile','results','guide','settings'):
+            label='舰队' if k=='profile' else PAGES[k]
+            files.append('<a href="/%s" class="%s">%s</a>'%(k,'selected' if active==k else '',label))
     resources={'armory':('coal','steel','freeXP','gold','credits'),'roster':('coal','steel','credits'),
                'profile':('gold','credits','barCapacity')}.get(page,('gold','credits','barCapacity'))
     files.append('</nav><div class="wallet">')
     for key in resources:files.append(money(key,state['slots'] if key=='barCapacity' else w.get(key,0)))
     files.append('</div></header><main>')
     if message:files.append('<div id="message" onclick="this.style.display=\'none\'">'+message+'　×</div>')
-    if page=='roster' and office:
-        files.append('<style>'+division_board.PANEL_CSS+'''
-          main h2,main h3,main form{margin:0}main p,main small{font-size:14px;color:#b4cfdd}
-          main a,main summary{color:#7be6db;text-decoration:none;cursor:pointer}
-          main a:hover{color:#fff}main .short{color:#ffac96}main .bar{margin-bottom:12px}
-          </style>''')
-        files.append(division_board.Office(state,nonce,office,'/roster').panel())
-    elif page=='roster':files.append(port_clan.render(state,nonce))
+    if page=='roster':files.append(panes)
     elif page=='results':files.append(results_page(state))
     elif page=='settings':files.append(settings_page(state,nonce))
     elif page=='tech-tree':

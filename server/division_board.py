@@ -2,6 +2,7 @@
 """Local F8 clan office for the 1219756 embedded browser."""
 from __future__ import unicode_literals
 import time
+import re
 import port_art
 import port_clan as base
 import port_division as div
@@ -122,6 +123,8 @@ class Office(object):
 
     def form(self,body,member=None):
         path=self.path+'?view='+self.view
+        if self.path=='/roster':
+            body=hidden('officeView',self.view)+body
         if self.view=='members':
             path+=''.join('&amp;{}={}'.format(key,val) for key,val in sorted(self.filters.items()))
         return '<form method="post" action="{}">{}{}{}</form>'.format(
@@ -259,7 +262,9 @@ class Office(object):
             out.append('<div class="member"><div class="line">'+self.identity(o)+
                        self.form('<div class="actions">'+action+'</div>',o)+'</div>'+self.manage(o)+'</div>')
         if not count:
-            out.append('<p>此列表暂无成员。<a href="'+self.path+'?view=recruit">前往招募中心　›</a></p>')
+            link=('<label class="switchLink" for="tab-recruit">前往招募中心　›</label>' if self.path=='/roster'
+                  else '<a href="/division?view=recruit">前往招募中心　›</a>')
+            out.append('<p>此列表暂无成员。'+link+'</p>')
         return ''.join(out)+'</section>'
 
     def operations(self):
@@ -302,6 +307,43 @@ class Office(object):
             return self.welcome()
         views=dict(recruit=self.recruit,team=self.team,members=self.roster,base=self.operations)
         return self.banner()+views[self.view]()
+
+
+def embedded(state, current, query, tokens):
+    """The dock browser may intercept navigations to its own clan URL."""
+    tabs=(('base','军团'),)+CLAN_VIEWS
+    out=[]
+    css=[]
+    for key,label in tabs:
+        out.append('<input type="radio" name="clanTab" class="clanSwitch" id="tab-{}"{}>'.format(
+            key,' checked' if key==current else ''))
+        css.append('#tab-%s:checked~main #pane-%s{display:block}'%(key,key))
+        css.append('#tab-%s:checked~header label[for="tab-%s"]{border-color:#5cf1db;color:white;background:#15475a}'%(key,key))
+    # The F8 stylesheet also contains global selectors. Keep them off the base.
+    def scope(match):
+        selectors=match.group(2)
+        if selectors.startswith('@'):
+            return match.group(0)
+        return match.group(1)+','.join('.clanOffice '+s.strip() for s in selectors.split(','))+'{'
+    css.append(re.sub(r'(^|(?<=[{}]))\s*([^{}]+)\{',scope,PANEL_CSS))
+    css.append('''.clanSwitch{position:absolute;left:-9999px}.clanPane{display:none}
+      header nav label{line-height:46px;cursor:pointer;white-space:nowrap;padding:0 16px;
+      color:#b4cbd2;border-bottom:2px solid transparent}header nav label:hover{color:white;background:#15475a}
+      .clanOffice h2,.clanOffice h3,.clanOffice form{margin:0}.clanOffice p,.clanOffice small{font-size:14px;color:#b4cfdd}
+      .clanOffice a,.clanOffice summary,.clan label.switchLink{color:#7be6db;text-decoration:none;cursor:pointer}
+      .clanOffice a:hover,.clanOffice .switchLink:hover{color:white}.clanOffice .bar{margin-bottom:12px}
+      .clanOffice .switchLink{color:#83f5de;cursor:pointer}''')
+    out.append('<style>'+''.join(css)+'</style>')
+    nav=''.join('<label for="tab-{}">{}</label>'.format(k,label) for k,label in tabs)
+    panes=[]
+    for key,label in sorted(tabs,key=lambda pair:pair[0]!=current):
+        if key=='base':
+            panel=base.render(state,tokens[key])
+        else:
+            office=Office(state,tokens[key],query if key==current else {'view':[key]},'/roster')
+            panel='<div class="clanOffice">'+office.panel()+'</div>'
+        panes.append('<div id="pane-{}" class="clanPane">{}</div>'.format(key,panel))
+    return ''.join(out),nav,''.join(panes)+TIMER
 
 
 def render(state,nonce,message,query):

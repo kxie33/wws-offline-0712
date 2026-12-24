@@ -423,6 +423,8 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
         if path=='roster':
             import division_board
             query=parse_qs(target.query)
+            if write and 'officeView' in params:
+                query['view']=params['officeView']
             if query.get('view',[''])[0] in dict(division_board.CLAN_VIEWS):
                 office=query
                 form_path='division'
@@ -435,6 +437,11 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
             import task_board
             tab=parse_qs(target.query).get('chapter',['monthly'])[0]
             return self.reply(task_board.render(state,tab),'text/html; charset=utf-8')
+        if path=='roster':
+            tokens={'base':self.server.new_form('roster')}
+            for tab,label in division_board.CLAN_VIEWS:
+                tokens[tab]=self.server.new_form('division')
+            return self.reply(render(state,path,'',msg,office,clan_tokens=tokens),'text/html; charset=utf-8')
         nonce=self.server.new_form(form_path) if form_path in FORM_PAGES else ''
         if path=='rewards':
             import reward_board

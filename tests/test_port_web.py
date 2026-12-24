@@ -786,7 +786,7 @@ class PortWebTests(unittest.TestCase):
         self.assertIn('href="/division"',self.page('asymmetric'))
         self.assertIn(u'免费创建军团',self.page('division'))
         self.assertIn(u'北海',post('create',name=u'北海',tag='NAVY'))
-        self.assertIn('href="/roster?view=recruit"',self.page('roster'))
+        self.assertIn('for="tab-recruit"',self.page('roster'))
         self.assertIn(u'不能超过',post('refresh',level=11))
         cards=post('refresh',kind='Battleship',level=8)
         self.assertEqual(cards.count('<article'),6)
@@ -829,9 +829,16 @@ class PortWebTests(unittest.TestCase):
         self.addCleanup(setattr,dv,'ARP_CHANCE',dv.ARP_CHANCE)
         dv.ARP_CHANCE=100
         self.page('roster',form=self.form('roster'),action='create',name='Fleet',tag='QA')
+        html=self.page('roster')
+        for tab in ('base','recruit','team','members'):
+            self.assertIn('for="tab-'+tab+'"',html)
+            self.assertIn('id="pane-'+tab+'"',html)
+            self.assertIn('#tab-%s:checked~main #pane-%s'%(tab,tab),html)
+        token=re.search('id="pane-recruit".*?name="form" value="([^"]+)"',html,re.S).group(1)
         path='roster?view=recruit'
         balance=self.state()['wallet']['coal']
-        cards=self.page(path,form=self.form(path),action='refresh',kind='Cruiser',level=9)
+        cards=self.page('roster',officeView='recruit',form=token,action='refresh',kind='Cruiser',level=9)
+        self.assertIn('id="tab-recruit" checked',cards)
         self.assertIn('body class="roster"',cards)
         self.assertIn('action="/roster?view=recruit"',cards)
         self.assertIn(u'ARP · 稀有',cards)
