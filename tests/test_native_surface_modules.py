@@ -14,6 +14,38 @@ import port_ships as ps
 
 
 class SurfaceModules(unittest.TestCase):
+    def test_empty_launcher_is_absent_from_preview_and_battle(self):
+        from ship_extensions import CLIENT_DATA
+        import xml.etree.ElementTree as ET
+        import port_arena
+        codes = set(('PSSC101 PWSC101 PHSC101 PHSC104 PHSC105 PHSC106 PHSC109 '
+                     'PHSC110 PHSC010 PHSC019 PISC102 PUSC001 PUSC012').split())
+        targets = {sid:r for sid,r in ps.NATIVE_RESEARCH.items() if r['code'] in codes}
+        if not any(r['code']=='PSSC101' for r in targets.values()):
+            self.skipTest('Regional research not installed')
+        with open(CLIENT_DATA, 'rb') as stream:
+            records = json.load(stream)['records']
+        lobby = os.path.join(os.path.dirname(os.path.dirname(CLIENT_DATA)), 'gui', 'lobby')
+        self.assertEqual({r['code'] for r in targets.values()}, codes)
+        for sid, route in targets.items():
+            ship = ps.SHIPS[sid]
+            rows = records[ship['name']]['$components']['ShipUpgradeInfo']['$set']
+            path = os.path.join(lobby, 'moduletree', ship['index']+'.xml')
+            panel = ET.parse(path)
+            names = {n.get('name') for n in panel.findall('modules/module')}
+            stock = ps._stock(ship)
+            key = ship['modules'][str(stock['_Torpedoes'])]['name']
+            self.assertIn(key, records)
+            self.assertNotIn(key, rows)
+            self.assertNotIn(key, names)
+            self.assertTrue(names.issubset(rows))
+            self.assertEqual(set(ps.client_units(sid, stock)),
+                             {'_Hull','_Engine','_Artillery','_Suo'})
+            state = dict(ships=[(sid,ps._unfitted(True))],crews=(0,[],({},)))
+            battle = port_arena.native_ship(state,sid)
+            self.assertTrue(battle['guns'])
+            self.assertFalse(battle.get('tubes'))
+
     def test_all_regional_forks_with_legacy_commanders(self):
         import native_bootstrap, port_arena, port_crew
         from port_tech_tree import SHOP_LINES, TECH_TARGETS, apply
