@@ -155,6 +155,7 @@ class ShipState(object):
         self.prefer_player = team==1 and random.random()<.30
         self.ammo_roll = random.random()
         self.next_shot,self.salvos,self.last_seen = 12.+driver.identity%7,0,{}
+        self.blocked_until,self.alternate_gun_target = {},None
         self.route_goal,self.route_waypoint,self.route_retry = None,None,0.
         self.shore_reverse = None
         self.navigation = Navigation(driver.identity) if driver.identity!=PLAYER else None
@@ -1025,6 +1026,26 @@ class FleetDuel(Duel):
             self._npc_steer(state,point,state.standoff.speed,brake=bool(state.terrain))
         nav.steer(self.clock,state,self.fleet.living(state.team),known)
 
+    def _gun_target(self,state,target,known):
+        # Keep a substitute while the guns rotate. The original contact
+        # still guides navigation, torpedoes and mission priorities.
+        blocked = state.blocked_until.get(target.identity,0.)>self.clock
+        if state.alternate_gun_target is not None and self.clock>=state.alternate_until:
+            state.alternate_gun_target = None
+        if not blocked and state.alternate_gun_target is None:
+            return target
+        eligible = [s for s in known if state.blocked_until.get(s.identity,0.)<=self.clock
+                    and 1.<distance(state.position,s.position)<=state.ship['guns']['distance']]
+        for contact in eligible:
+            if contact.identity==state.alternate_gun_target:
+                return contact
+        state.alternate_gun_target = None
+        if blocked and eligible:
+            target = npc_target(state,eligible)
+            state.alternate_gun_target = target.identity
+            state.alternate_until = self.clock+15.
+        return target
+
     def _npc(self,state,delta):
         operation=getattr(self,'objectives',None)
         if self.passive_target or (getattr(operation,'newport',False) and operation.waiting(state)):
@@ -1063,13 +1084,14 @@ class FleetDuel(Duel):
             return []
         if target is None:
             return state.main_slots.update(self.w,state.driver,None,None,delta,self.clock)[0]
-        gap = distance(state.position,target.position)
         count,out = state.torpedoes.aim(self,state.driver,target,delta)
         if count:
             self.shots_by_owner[state.identity]['ship'] += count
         guns = state.ship['guns']
         if not guns:
             return out
+        target = self._gun_target(state,target,known)
+        gap = distance(state.position,target.position)
         ammo = npc_ammo(guns,target.ship['species'],direction(state.position,target.position),
                         target.yaw,state.ammo_roll,state.ship['species'],gap,target.ship.get('armor'),
                         target.ship['species']=='Destroyer' and any(
@@ -1083,6 +1105,14 @@ class FleetDuel(Duel):
             mounts = [i for i in mounts if MAIN_GUN+i not in state.modules.until]
         if not mounts or self.clock<state.next_shot or not 1.<gap<=guns['distance']:
             return out
+        if self.clock<state.blocked_until.get(target.identity,0.):
+            return out
+        mounts = self.effects.clear_main_mounts(state.driver,aim,guns,ammo,mounts)
+        state.alternate_gun_target = None
+        if not mounts:
+            state.blocked_until[target.identity] = self.clock+2.
+            return out
+        state.blocked_until.clear()
         state.next_shot = self.clock+guns['delay']*guns.get('reloadFactor',1.)*state.driver.reload_factor
         state.salvos += 1
         state.ammo_roll = random.random()

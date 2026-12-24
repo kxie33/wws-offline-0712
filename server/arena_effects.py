@@ -355,6 +355,21 @@ def packets(w, shots=(), trails=(), stops=(), effects=()):
     return result
 
 
+def _muzzle(owner,guns,mount,barrel,secondary):
+    if secondary is not None and 'visualSlot' in guns:
+        across,along = guns['visualSlot'][:2]
+    elif owner.identity!=PLAYER and secondary is None and 'mainSlots' in guns:
+        across,along = guns['mainSlots'][mount][:2]
+    else:
+        along,across = 3.-2.*mount,.25*(barrel-1)
+    return shift(owner.position,owner.yaw,along,across,1.3)
+
+
+def _pitch(trajectory,length,start,end):
+    return (trajectory.pitch if trajectory else
+            min(.45,length*.00036)+math.atan2(end[1]-start[1],length))
+
+
 class Effects(object):
     """Resolve moving shots against the fitted ships and first surface."""
     def __init__(self, w):
@@ -383,6 +398,24 @@ class Effects(object):
                                  point=point, at=at, source=source, shot=self.serial,
                                  graphic=graphic, **extra))
         return self.serial
+
+    def clear_main_mounts(self,owner,aim,guns,ammo,mounts):
+        """Test ready AI guns on the undisplaced arc, without rolling a salvo."""
+        if self.terrain is None:
+            return mounts
+        ammunition = CATALOG['shells'].get(str(guns['ammo'][ammo][0]))
+        open_box = getattr(self.terrain,'_open_box',None)
+        clear = []
+        for mount in mounts:
+            pos = _muzzle(owner,guns,mount,1,None)
+            if not (open_box and open_box(pos[0],pos[2],aim[0],aim[2],0.)):
+                length = max(.5,distance(pos,aim))
+                trajectory = solve_shell(ammunition,length,pos[1],aim[1])
+                pitch = _pitch(trajectory,length,pos,aim)
+                if self._shell_landfall(pos,aim,length,pitch,trajectory):
+                    continue
+            clear.append(mount)
+        return clear
 
     def shells(self, now, owner, aim, guns, ammo, mounts, power, secondary=None, modifiers=None, target_shift=1.):
         item, speed, _, _ = guns['ammo'][ammo]
@@ -450,14 +483,7 @@ class Effects(object):
             profile = guns['dispersion'][mount]
             radii = ellipse(profile,length,maximum,spread)
             for barrel in xrange(barrels[index]):
-                if secondary is not None and 'visualSlot' in guns:
-                    across,along = guns['visualSlot'][:2]
-                    pos = shift(start, owner.yaw, along, across, 1.3)
-                elif owner.identity!=PLAYER and secondary is None and 'mainSlots' in guns:
-                    across,along = guns['mainSlots'][mount][:2]
-                    pos = shift(start,owner.yaw,along,across,1.3)
-                else:
-                    pos = shift(start, owner.yaw, 3. - 2. * mount, .25 * (barrel - 1), 1.3)
+                pos = _muzzle(owner,guns,mount,barrel,secondary)
                 sigma=guns.get('sigmaFactor',1.)
                 if owner.identity!=PLAYER and 7<=guns.get('shipTier',0)<=11:
                     sigma*=1.10
@@ -474,8 +500,7 @@ class Effects(object):
                     end = trajectory.at_time(trajectory.seconds)
                     path = end.distance
                     point = shift(pos,heading,path,height=max(0.,end.height))
-                pitch = (trajectory.pitch if trajectory else
-                         min(.45, path * .00036) + math.atan2(point[1]-pos[1], path))
+                pitch = _pitch(trajectory,path,pos,point)
                 h = speed * math.cos(pitch)
                 delay = max(.3,trajectory.seconds) if trajectory else shell_flight_seconds(path,h,resistance)
                 flight = ShellPath(pos,point,path,pitch,trajectory,delay,resistance)
@@ -604,6 +629,13 @@ class Effects(object):
                   fired=event.get('born'),origin=event.get('origin'),stop=point,
                   kind=kind,target=target,damage=damage,near=event.get('near'),
                   localEntry=result.get('entry'),plate=result.get('plate'),angle=result.get('angle'),material=result.get('material'))
+        if kind=='ground' and self.terrain is not None and point:
+            fine = getattr(self.terrain,'shell_heights',None)
+            x,_,z = point
+            line.update(map=getattr(self.terrain,'map_name',None),
+                        coarseY=round(self.terrain.height(x,z),3),
+                        nativeY=round(fine.height(x,z),3) if fine else None,
+                        end=getattr(event.get('flight'),'point',None))
         sys.stdout.write('ocean shell '+json.dumps(line,separators=(',',':'))+'\n')
 
     def _shell_contact(self,event,now,other,segment):

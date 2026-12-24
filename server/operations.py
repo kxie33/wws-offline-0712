@@ -11,7 +11,7 @@ def gap(a,b):
 
 def operation_terrain(key):
     with open(os.path.join(ROOT,key+'.json'),'rb') as f:
-        return n.Terrain.from_catalog(json.load(f))
+        return n.Terrain.from_catalog(json.load(f),key)
 
 class Operation(object):
     DURATION = 1500

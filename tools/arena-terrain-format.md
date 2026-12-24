@@ -9,3 +9,18 @@ Some spaces have `terrain/enabled=false` in their rendering configuration and st
 Terrain lookup uses full world names such as `spaces/34_OC_islands`. The runtime API accepts world coordinates `(x, y, z)`. Bounds are `(minX, minZ, maxX, maxZ)`. Pass the map’s playable bounds to `waypoint` to keep routes on the playable side of the map border. `nearest_water` can move a target station off land while keeping it inside a specified circle. Torpedoes and hull centerlines use water at `y=0`. Hull clearance should use the collider’s waterline dimensions. NPC waypoint search can use 8–12 world units to leave room for steering, then retain each leg until the ship approaches it or the objective moves. Radar and hydro can use their own detection path independently of terrain sight.
 
 Regenerate from the project root with `tools\python2-2.7.18\tools\python.exe -B -E -s tools\arena_terrain_export.py`.
+
+## Shell collision on battle and operation maps
+
+Use Python 3 and a local 1219756 client to generate the optional finer height tiles. In the following commands, the client and output folders are relative to the project root.
+
+```powershell
+# All 30 battle maps and seven operation maps
+python -B tools/arena_shell_heights.py server/client server/data/shell_heights
+# Only the seven operation maps
+python -B tools/arena_shell_heights.py server/client server/data/shell_heights naval_base naval_defense labyrinth atoll advance s09_LePVE uss_cl
+```
+
+Keep generated tiles local. The server loads each map by its resource name, then decodes individual tiles as needed. If a file is missing, shells fall back to the 3.125-unit grid. Visibility, navigation and torpedo collision continue to use the coarse grid.
+
+AI main guns check the predicted arc from each ready mount before firing. Shell dispersion still applies after this check. For a player shell that hits ground, the `ocean shell` entry in `state/port-worker.log` includes the map, shot origin, intended endpoint, contact position, coarse height and native height. A null `nativeY` indicates coarse fallback.

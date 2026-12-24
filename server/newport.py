@@ -28,7 +28,7 @@ LANES = ('West','Northwest','North')
 
 def terrain():
     with open(GRID,'rb') as f:
-        return Terrain.from_catalog(json.load(f))
+        return Terrain.from_catalog(json.load(f),KEY)
 
 def announce(key):
     if not key or 'unittest' in __import__('sys').modules:

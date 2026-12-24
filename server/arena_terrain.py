@@ -76,7 +76,7 @@ class Terrain(object):
                     self._peaks[x//COARSE_CELLS,z//COARSE_CELLS] = peak*.1
 
     @classmethod
-    def from_catalog(cls,row):
+    def from_catalog(cls,row,map_name=None):
         grid = array('h')
         grid.fromstring(zlib.decompress(base64.b64decode(row['grid'])))
         if sys.byteorder!='little':
@@ -84,7 +84,13 @@ class Terrain(object):
         width,depth = row['shape']
         if len(grid)!=width*depth:
             raise ValueError('Incorrect terrain sample count')
-        return cls(row['bounds'],row['shape'],row['step'],grid)
+        terrain = cls(row['bounds'],row['shape'],row['step'],grid)
+        terrain.map_name = map_name
+        if map_name:
+            path = os.path.join(os.path.dirname(CATALOG_PATH),'shell_heights',map_name.split('/')[-1]+'.json')
+            if os.path.isfile(path):
+                terrain.shell_heights = ShellHeights(path)
+        return terrain
 
     def height(self,x,z):
         """Bilinear coast height in world units. Outside map data is open sea."""
@@ -335,9 +341,5 @@ def for_map(map_name):
     if map_name not in _MAPS:
         return None
     if not isinstance(_MAPS[map_name],Terrain):
-        terrain = Terrain.from_catalog(_MAPS[map_name])
-        path = os.path.join(os.path.dirname(CATALOG_PATH),'shell_heights',map_name.split('/')[-1]+'.json')
-        if os.path.isfile(path):
-            terrain.shell_heights = ShellHeights(path)
-        _MAPS[map_name] = terrain
+        _MAPS[map_name] = Terrain.from_catalog(_MAPS[map_name],map_name)
     return _MAPS[map_name]

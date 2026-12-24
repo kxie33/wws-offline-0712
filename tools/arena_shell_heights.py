@@ -10,6 +10,8 @@ from pathlib import Path
 
 import arena_terrain_export as terrain
 
+OPERATIONS = ('naval_base','naval_defense','labyrinth','atoll','advance','s09_LePVE','uss_cl')
+
 
 def export(client, output, package):
     if package == 'ring':
@@ -44,5 +46,5 @@ def export(client, output, package):
 if __name__ == '__main__':
     dest = Path(sys.argv[2])
     dest.mkdir(parents=True,exist_ok=True)
-    for package in sys.argv[3:] or terrain.PACKAGES:
+    for package in sys.argv[3:] or terrain.PACKAGES+OPERATIONS:
         export(sys.argv[1],dest,package)

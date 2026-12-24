@@ -736,16 +736,19 @@ class Duel(object):
         mounts = [i for i in mounts if MAIN_GUN+i not in self.bot.modules.until]
         if not mounts or self.clock<self.next_bot or gap>guns['distance'] or gap<1.:
             return out
+        import random
+        ammo = npc_ammo(guns,self.player_species,direction(self.bot.position,self.player.position),
+                        self.player.yaw,random.random(),self.bot_species,gap,self.player_armor)
+        mounts = self.effects.clear_main_mounts(self.bot,aim,guns,ammo,mounts)[:3]
+        if not mounts:
+            self.next_bot = self.clock+2.
+            return out
         self.next_bot = self.clock + guns['delay']*guns.get('reloadFactor',1.)*self.bot.reload_factor
         self.salvos += 1
-        mounts = mounts[:3]
         power = max(1,int(self.full * .094 / sum(barrel_counts(guns,xrange(min(3,guns['count']))))))
         out += self.bot_slots.fire(self.w,self.bot,mounts)
         self.sight.fired(BOT)
         first = len(self.effects.pending)
-        import random
-        ammo = npc_ammo(guns,self.player_species,direction(self.bot.position,self.player.position),
-                        self.player.yaw,random.random(),self.bot_species,gap,self.player_armor)
         out += self.effects.shells(self.clock,self.bot,aim,guns,ammo,mounts,power,target_shift=self.target_shift[PLAYER])
         return out+self.incoming_alert(BOT,gap,first)
 
