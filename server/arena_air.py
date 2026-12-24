@@ -474,6 +474,10 @@ class AirWing(object):
             if kind=='Bomber':
                 health *= f['xiBomberHealth']
                 params['speed'] *= f['xiAirTorpedoSpeed']
+                if f['xiAirTorpedoArming']!=1.:
+                    params['arming'] *= f['xiAirTorpedoArming']
+                if f['xiAirTorpedoDamage']!=1.:
+                    params['damage'] = int(round(params['damage']*f['xiAirTorpedoDamage']))
             elif kind=='Dive':
                 health *= f['xiDiveHealth']
             params['vitality'] *= health

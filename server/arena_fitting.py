@@ -63,8 +63,9 @@ def _fitting_modifiers(ship_data):
                 for name, value in arena_balance.ARP_MODS[key][-1].items():
                     factors[name] *= value
                 continue
-            if slots is modernizations and key in arena_balance.XI_MODS:
-                for name,value in arena_balance.XI_MODS[key][4].items():
+            if slots is modernizations and (key in arena_balance.XI_MODS or key in arena_balance.UNIQUE_MODS):
+                spec = arena_balance.XI_MODS.get(key) or arena_balance.UNIQUE_MODS[key]
+                for name,value in spec[4].items():
                     factors[name] *= value
                 continue
             values = CATALOG['fittingModifiers'].get(str(key), {})
@@ -93,6 +94,8 @@ def apply_fitting(stats, modules, ship_data, motion):
         stats['guns'] = dict(guns, distance=guns['distance']*reach*f['GMMaxDist'],
                              sigmaFactor=sigma, radiusFactor=f['GMIdealRadius'],
                              reloadFactor=f['GMShotDelay'])
+        if f['xiAPDamage']!=1.:
+            stats['guns']['apDamageFactor']=f['xiAPDamage']
         if f['GMRotationSpeed']!=1. and 'mainSlots' in guns:
             stats['guns']['mainSlots'] = [slot[:3]+[slot[3]*f['GMRotationSpeed']]+slot[4:]
                                           for slot in guns['mainSlots']]
@@ -101,6 +104,9 @@ def apply_fitting(stats, modules, ship_data, motion):
         if f['xiTorpedoSpeed']!=1.:
             stats['tubes']['ammo'] = [[key,speed*f['xiTorpedoSpeed'],reach,arming]
                                      for key,speed,reach,arming in stats['tubes']['ammo']]
+            stats['tubes']['launchers'] = [
+                dict(g,ammo=dict(g['ammo'],speed=g['ammo']['speed']*f['xiTorpedoSpeed']))
+                for g in stats['tubes']['launchers']]
         if arena_balance.TAKAO_LOOKOUT in ship_data[3][0]:
             stats['tubes']['launchers'] = [dict(g,arcs=[a*.8 for a in g['arcs']])
                                           for g in stats['tubes']['launchers']]
@@ -149,12 +155,20 @@ def sensor_consumables(ship_data, fitted):
         if consumable=='regenCrew':
             factor *= factors['xiRepairTime']
         updated = dict(spec)
+        if spec.get('numConsumables',0)>0:
+            for key in ship_data[3][0]:
+                delta=arena_balance.UNIQUE_CHARGES.get(key,{})
+                updated['numConsumables']=max(1,updated['numConsumables']+delta.get(consumable,delta.get('*',0)))
+        if consumable=='speedBoosters' and factors['xiBoostBonus']!=1.:
+            updated['boostCoeff']+=factors['xiBoostBonus']-1.
         if consumable in _WORK_TIME or (factor!=1. and spec.get('workTime',0)>0):
             updated['workTime'] = spec['workTime']*factor
             if consumable == 'smokeGenerator':
                 updated['lifeTime'] *= factors['smokeGeneratorLifeTime']
         if spec.get('reloadTime',0)>0:
             updated['reloadTime'] *= factors['abilReloadTimeFactor']
+            if consumable=='sonar':
+                updated['reloadTime'] *= factors['xiSonarReload']
         if spec.get('regenerationHPSpeed',0)>0:
             updated['regenerationHPSpeed'] *= factors['regenerationHPSpeed']
         results[kind] = updated
@@ -183,7 +197,7 @@ def compact(sid, ship_data):
     for i, key in enumerate(mods):
         if key == 0:
             continue
-        if count == 8 or key in arena_balance.ARP_MODS:
+        if count == 8 or key in arena_balance.ARP_MODS or key in arena_balance.UNIQUE_MODS:
             _require(key not in mods[:i] and modernization_allowed(ship, i, key))
         else:
             _require(_kind(key) == 'Modernization' and ITEMS[key]['slot'] == i)

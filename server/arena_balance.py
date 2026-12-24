@@ -66,7 +66,18 @@ _HIGHER = set(('AAAura AAMaxDist ADMaxHP GMMaxDist GMMaxHP GMRotationSpeed '
                'visionTorpedoCoeff visionXRayShipCoeff').split())
 
 
-def upgrade(field, value, code=None):
+# Only sixth-slot upgrades with a tradeoff. Scale the existing bonus, not
+# the complete multiplier. In particular a -14% spread becomes -15.4%.
+TRADEOFF_SIX = frozenset(('PCM013','PCM014','PCM044','PCM045','PCM046',
+                           'PCM052','PCM054','PCM057','PCM060','PCM061'))
+
+
+def sixth_factor(field,value):
+    penalty = (value<1.) != (field in _LOWER)
+    return round(max(.1,1.+(value-1.)*(.5 if penalty else 1.1)),8)
+
+
+def _base_upgrade(field, value, code):
     if code == 'PCM006' and field == 'GMShotDelay':
         return .85
     if value == 1 or field not in _LOWER | _HIGHER:
@@ -77,6 +88,77 @@ def upgrade(field, value, code=None):
         return max(1.5, 1. + (value - 1.) * 2.5)
     scale = 2. if field in ('burnProb', 'floodProb', 'GMIdealRadius') else 1.5
     return round(max(.1, 1. + (value - 1.) * scale), 8)
+
+
+def upgrade(field,value,code=None):
+    tuned = _base_upgrade(field,value,code)
+    if code in TRADEOFF_SIX and field in _LOWER | _HIGHER:
+        return sixth_factor(field,tuned)
+    return tuned
+
+
+# These two XI adaptations already have final multipliers, unlike PCM001-062.
+for _name,_slot,_template,_cost,_effects,_owners in XI_MODS.values():
+    if _name in ('PCM106_XI_Satsuma','PCM108_XI_Patrie'):
+        for _field in list(_effects):
+            _effects[_field]=sixth_factor(_field,_effects[_field])
+
+
+# Imported variants whose legacy counterparts already have a unique upgrade.
+# Use exact installed names. PISC110 is Castilla here, not Venezia.
+UNIQUE_VARIANTS = {
+    'PCM043': 'PBSB920_MC_Conqueror', 'PCM046': 'PJSB710_FBO_Yamato',
+    'PCM047': 'PASB820_BA_Montana', 'PCM048': 'PJSC890_CLR_Zao',
+    'PCM049': 'PGSC890_Azur_Hindenburg', 'PCM056': 'PGSD910_East_Z_52',
+    'PCM057': 'PJSD890_AZUR_Shimakaze', 'PCM061': 'PASA110_Midway',
+    'PCM062': 'PJSA110_Hakuryu',
+}
+
+# 15.11 unique upgrades on 1219756 hulls. Separate IDs avoid the ARP and XI
+# ranges. Effects starting with xi are applied by the offline battle only.
+# Charge deltas are additive and are never multiplied like timing factors.
+UNIQUE_MODS = {}
+UNIQUE_CHARGES = {}
+def _unique(number,label,slot,owners,effects,charges=None,tradeoff=False):
+    key=4192391088-(number-97)*1048576
+    if tradeoff:
+        effects={field:sixth_factor(field,value) for field,value in effects.items()}
+    template='PCM046_Special_Mod_I_Yamato' if slot==5 else 'PCM047_Special_Mod_I_Montana'
+    UNIQUE_MODS[key]=('PCM%03d_Unique_%s'%(number,label),slot,template,5000000,effects,owners.split())
+    if charges:
+        UNIQUE_CHARGES[key]=charges
+
+
+_unique(110,'Daring',4,'PBSD110_Daring',
+        dict(visibilityDistCoeff=.9,xiTorpedoSpeed=1.15,GTShotDelay=.8,GMShotDelay=1.12))
+_unique(111,'Kleber',5,'PFSD110_Kleber PFSD810_Colorful_Kleber',
+        dict(visibilityDistCoeff=.8,GMShotDelay=1.6),tradeoff=True)
+_unique(112,'Harugumo',4,'PJSD210_Harugumo',
+        dict(smokeGeneratorLifeTime=1.3,smokeGeneratorWorkTime=2.,GMShotDelay=.94),{'*':1})
+_unique(113,'Kremlin',5,'PRSB110_Sovetskaya_Rossiya',
+        dict(GMShotDelay=.82,GMMaxDist=.88),{'*':1},tradeoff=True)
+# RTS planes use deck servicing instead of a per-squadron boost gauge.
+_unique(114,'Audacious',5,'PASA210_Audacious',
+        dict(visibilityDistCoeff=.85,engineForwardUpTime=.5,engineBackwardUpTime=.5,
+             SGRudderTime=.7,airplanesPrepareTime=.8))
+_unique(115,'ARPYamato',5,'PJSB700_ARP_Yamato',
+        dict(GMIdealRadius=.93,GMRotationSpeed=.87),tradeoff=True)
+_unique(116,'Halland',5,'PWSD110_Halland',dict(xiBoostBonus=1.08),{'*':1})
+# The local Venezia has sonar instead of an exhaust smoke generator.
+_unique(117,'Venezia',4,'PISC003_Venezia',dict(xiSonarReload=.45),{'sonar':2})
+_unique(118,'Petropavlovsk',5,'PRSC310_Petropavlovsk PRSC920_PostApoc_Petropavlovsk',
+        dict(xiAPDamage=1.075,GMIdealRadius=.9,xiWorkTime=.75),tradeoff=True)
+_unique(119,'Richthofen',5,'PGSA110_Manfred_Richthofen PGSA910_Pinata_Richthofen',
+        dict(xiBomberHealth=1.15,xiAirTorpedoArming=.9,xiAirTorpedoDamage=1.1))
+_unique(120,'Elbing',5,'PGSD210_Elbing',
+        dict(xiBoostBonus=1.12,GMRotationSpeed=2.,GMShotDelay=.94,GMMaxDist=.92),tradeoff=True)
+# Local air support is a spotter. Vermont has no ASW reload and Colombo
+# pays the reduced one-charge penalty on its catapult instead of smoke.
+_unique(121,'GoudenLeeuw',5,'PGSC010_Gouden_Leeuw',
+        dict(scoutWorkTime=1.1,GMMaxDist=1.08),{'scout':1})
+_unique(122,'Vermont',4,'PASB110_Vermont',dict(AAAura=1.15,GMShotDelay=.9))
+_unique(123,'Colombo',5,'PISB110_Cristoforo_Colombo',
+        dict(GMIdealRadius=.94,GMShotDelay=.94),{'scout':-1,'fighter':-1},tradeoff=True)
 
 
 def skill(field, value):

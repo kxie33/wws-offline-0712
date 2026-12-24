@@ -38,7 +38,16 @@ for _key, (_name, _slot, _, _price, _) in ARP_MODS.items():
                        costCR=_price, costGold=0, ships=arp_mod_owners(_key),
                        excludes=[], group=[], nation=[], shiptype=[], shiplevel=[])
 
-from arena_balance import XI_MODS
+from arena_balance import XI_MODS, UNIQUE_MODS, UNIQUE_VARIANTS
+_hull_names = set(s['name'] for s in SHIPS.values())
+for _key, (_name,_slot,_,_price,_,_owners) in UNIQUE_MODS.items():
+    _ships = [owner for owner in _owners if owner in _hull_names]
+    if _ships:
+        if _key in ITEMS:
+            raise ValueError('Conflicting unique upgrade ID')
+        ITEMS[_key] = dict(index=_name[:6],name=_name,slot=_slot,kind='Modernization',
+                           costCR=_price,costGold=0,ships=_ships,excludes=[],group=[],nation=[],
+                           shiptype=[],shiplevel=[])
 for _key, (_name,_slot,_,_price,_,_owners) in XI_MODS.items():
     if _key in ITEMS:
         raise ValueError('Conflicting XI upgrade ID')
@@ -49,6 +58,9 @@ for _key, (_name,_slot,_,_price,_,_owners) in XI_MODS.items():
                            shiptype=[],shiplevel=[])
 for _item in ITEMS.values():
     if _item.get('kind')=='Modernization':
+        _variant=UNIQUE_VARIANTS.get(_item['index'])
+        if _variant in _hull_names and _variant not in _item['ships']:
+            _item['ships'].append(_variant)
         _item['ships'].extend(PACKAGE.get('xiUpgrades',{}).get(_item['name'],[]))
         if 'PJSA111_Sekiryu' in _item['ships'] and _item['name'] in PACKAGE.get('xiUpgrades',{}):
             _item['ships'].append(sekiryu.NAME)
@@ -124,7 +136,7 @@ def modernization_allowed(ship,slot,key):
         return key in sekiryu.balance.SEKIRYU_MODS and v['slot']==slot
     if slot<6 and slot!=v['slot']:
         return False
-    if key in XI_MODS:
+    if key in XI_MODS or key in UNIQUE_MODS:
         return ship['name'] in v['ships']
     if ship['name'] in tuple(KONGO.values())+('PJSB708_Hiei_Arpeggio',) and key not in HIEI_MODS and key not in SIGNATURES:
         return False

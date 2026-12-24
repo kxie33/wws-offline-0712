@@ -17,12 +17,14 @@ class BalanceTests(unittest.TestCase):
     def test_every_upgrade_has_non_neutral_effects(self):
         codes = [v['name'][:6] for v in ITEMS.values() if v['kind']=='Modernization']
         modifiers = sum(len(_fitting_modifiers(self.row(k))) for k in codes)
+        extra = set(arena_balance.UNIQUE_MODS).intersection(ITEMS)
+        counts = (len(codes)-len(extra),modifiers-sum(len(arena_balance.UNIQUE_MODS[k][4]) for k in extra))
         if set(arena_balance.XI_MODS).intersection(ITEMS):
             # The XI catalog adds 12 upgrades and 27 modifiers to the ARP catalog.
             self.assertTrue(set(arena_balance.XI_MODS).issubset(ITEMS))
-            self.assertEqual((len(codes),modifiers), (109,280))
+            self.assertEqual(counts, (109,280))
         else:
-            self.assertIn((len(codes),modifiers), ((84,221),(97,253)))
+            self.assertIn(counts, ((84,221),(97,253)))
         for code in codes:
             values = _fitting_modifiers(self.row(code))
             self.assertTrue(values and all(x>0 and x!=1 for x in values.values()),code)
@@ -35,8 +37,8 @@ class BalanceTests(unittest.TestCase):
         self.assertAlmostEqual(stats['guns']['mainSlots'][0][3],6.)
         self.assertAlmostEqual(stats['guns']['reloadFactor'],.85)
         self.assertEqual(stock['mainSlots'][0][3],4.)
-        self.assertAlmostEqual(_fitting_modifiers(self.row('PCM013'))['GMRotationSpeed'],.935)
-        self.assertAlmostEqual(_fitting_modifiers(self.row('PCM057'))['GTRotationSpeed'],.6)
+        self.assertAlmostEqual(_fitting_modifiers(self.row('PCM013'))['GMRotationSpeed'],.9675)
+        self.assertAlmostEqual(_fitting_modifiers(self.row('PCM057'))['GTRotationSpeed'],.8)
 
     def test_player_torpedoes_and_missing_health(self):
         profile = dict(learnedSkills=(1<<3)|(1<<22)|(1<<23),effectiveness=1.,paramsId=0)

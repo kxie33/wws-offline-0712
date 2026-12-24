@@ -16,6 +16,8 @@ def _balance_modernization(ident, template, owners=None):
     if owners is None:
         name, slot, _, price, effects = ARP_MODS[ident]
         owners = arp_mod_owners(ident)
+    elif ident in UNIQUE_MODS:
+        name, slot, _, price, effects, _ = UNIQUE_MODS[ident]
     else:
         name, slot, _, price, effects, _ = XI_MODS[ident]
     attrs = dict(template)
@@ -43,6 +45,9 @@ def _balance_load(*args, **kwargs):
         if id(record) in _balance_previous:
             continue
         if values.get('index', '') in _balance_items:
+            variant = UNIQUE_VARIANTS.get(values['index'])
+            if variant in GameParams.data and variant not in values['ships']:
+                values['ships'] = list(values['ships'])+[variant]
             for key in _LOWER | _HIGHER:
                 if key in values:
                     values[key] = upgrade(key, values[key], values['index'])
@@ -509,8 +514,11 @@ def _balance_load(*args, **kwargs):
         GameParams.data[name] = GameParams.dataByID[ident] = item
     xi_names = {fields(obj)['index']:fields(obj)['name'] for obj in GameParams.data.itervalues()
                 if fields(obj).get('offlineSupership')}
-    for ident,(name,slot,template,price,effects,codes) in XI_MODS.iteritems():
-        owners = [xi_names[k] for k in codes if k in xi_names]
+    for ident,(name,slot,template,price,effects,codes) in list(XI_MODS.items())+list(UNIQUE_MODS.items()):
+        if ident in UNIQUE_MODS:
+            owners = [k for k in codes if k in GameParams.data]
+        else:
+            owners = [xi_names[k] for k in codes if k in xi_names]
         if owners and name not in GameParams.data:
             item = GPData()
             item.__dict__.update(_balance_modernization(ident,fields(GameParams.data[template]),owners))

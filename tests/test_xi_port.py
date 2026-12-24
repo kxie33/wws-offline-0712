@@ -215,7 +215,7 @@ class XiPortTests(unittest.TestCase):
                 if 'AAAura' in effects:
                     self.assertAlmostEqual(after['aa'][0]['strength'],before['aa'][0]['strength']*1.15)
                 if 'GMIdealRadius' in effects:
-                    self.assertAlmostEqual(after['guns']['radiusFactor'],before['guns']['radiusFactor']*.93)
+                    self.assertAlmostEqual(after['guns']['radiusFactor'],before['guns']['radiusFactor']*.923)
                 if air:
                     updated = arena_air.AirWing(sid,row).groups
                     for a,b in zip(initial,updated):

@@ -493,6 +493,10 @@ class Effects(object):
         self.shots[source if owner.identity==PLAYER or secondary is not None else 'received'+guns['ammoTypes'][ammo]] += count
         ammunition = CATALOG['shells'].get(str(item))
         boosted = None
+        if secondary is None and ammunition and ammunition['ammoType']=='AP' and 'apDamageFactor' in guns:
+            factor = guns['apDamageFactor']
+            boosted = ammunition = dict(ammunition,alphaDamage=ammunition['alphaDamage']*factor)
+            power = int(round(power*factor))
         if ammunition and ammunition['ammoType']=='HE' and guns.get('heFactor',1.)!=1.:
             boosted = ammunition = dict(ammunition,alphaPiercingHE=ammunition['alphaPiercingHE']*guns['heFactor'])
         if (secondary is not None and ammunition and ammunition['ammoType']=='HE' and

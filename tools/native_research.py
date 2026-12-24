@@ -183,15 +183,19 @@ def stage_upgrades(mod, output):
         'TorpedoBomber': ('鱼雷机防护','鱼雷机生命值 +7.5%。'),
         'DiveBomber': ('俯冲轰炸机防护','俯冲轰炸机生命值 +7.5%。'),
         'AirTorpedo': ('航空鱼雷推进','航空鱼雷航速 +5%。'),
-        'Satsuma': ('萨摩精密火控','主炮散布半径 -7%，主炮转速 -13%。'),
+        'Satsuma': ('萨摩精密火控',''),
         'Maine': ('缅因损管与操舵','转舵时间 -30%，舵机修复时间 -70%，火灾和进水持续时间 -10%。'),
-        'Patrie': ('祖国快速装填','主炮装填时间 -18%，火灾和进水持续时间 +15%。'),
+        'Patrie': ('祖国快速装填',''),
         'Clausewitz': ('克劳塞维茨生存系统','维修小组作用时间 +20%，转舵时间 -20%，火灾和进水持续时间 -50%。')}
     for code,slot,_,_,_,owners in balance.XI_MODS.values():
         title, desc = labels[code.split('_')[-1]]
         prefix = '超战专属改型 · ' if len(owners)==1 else '超战 · '
         entries['IDS_TITLE_'+code.upper()] = prefix+title
         entries['IDS_DESC_'+code.upper()] = desc
+        badge(slot).save(icons/('icon_modernization_'+code+'.png'))
+    from unique_upgrades import update
+    update(entries,'zh_cn')
+    for code,slot,_,_,_,_ in balance.UNIQUE_MODS.values():
         badge(slot).save(icons/('icon_modernization_'+code+'.png'))
     (output/locale).parent.mkdir(exist_ok=True,parents=True)
     (output/locale).write_bytes(mo_write(entries))

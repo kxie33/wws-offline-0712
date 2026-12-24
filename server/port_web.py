@@ -147,7 +147,12 @@ def installed_upgrades(row):
             'xiWorkTime':'消耗品作用时间','xiRepairTime':'维修小组作用时间',
             'xiTorpedoSpeed':'鱼雷航速','xiAirTorpedoSpeed':'航空鱼雷航速',
             'airplanesFighterVitalityTime':'战斗机生命值','xiBomberHealth':'鱼雷机生命值',
-            'xiDiveHealth':'俯冲轰炸机生命值'}
+            'xiDiveHealth':'俯冲轰炸机生命值','xiBoostBonus':'引擎增压额外航速',
+            'xiSonarReload':'水听冷却时间','xiAirTorpedoDamage':'航空鱼雷伤害',
+            'xiAirTorpedoArming':'航空鱼雷引信时间','xiAPDamage':'主炮 AP 伤害',
+            'airplanesPrepareTime':'舰载机整备时间','airplanesSpeed':'舰载机速度',
+            'airplanesBomberVitalityTime':'攻击机生命值','smokeGeneratorWorkTime':'发烟时间',
+            'smokeGeneratorLifeTime':'烟幕存留时间','scoutWorkTime':'侦察机持续时间'}
     rows=[]
     for index,item in enumerate(row[3][0]):
         if not item or item not in port_items.ITEMS:
@@ -155,8 +160,12 @@ def installed_upgrades(row):
         temp=port_ships._unfitted(True)
         temp[3][0].append(item)
         factors=_fitting_modifiers(temp)
-        parts=['%s %+.1f%%'%(fields[k],(v-1.)*100) for k,v in sorted(factors.items())
+        parts=['%s %+.2f%%'%(fields[k],(v-1.)*100) for k,v in sorted(factors.items())
                if k in fields and abs(v-1.)>.0001]
+        from arena_balance import UNIQUE_CHARGES
+        for kind,delta in sorted(UNIQUE_CHARGES.get(item,{}).items()):
+            label={'*':'有限次消耗品','sonar':'水听','scout':'侦察机','fighter':'战斗机'}[kind]
+            parts.append('%s 次数 %+d'%(label,delta))
         rows.append('<p>%d　%s<br>%s</p>'%(index+1,title(port_items.ITEMS[item]),
                     '　·　'.join(parts) or '无可显示的数值修正'))
     return ''.join(rows)
