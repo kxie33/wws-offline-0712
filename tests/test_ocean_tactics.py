@@ -12,6 +12,10 @@ class OceanTactics(unittest.TestCase):
         f.setUp()
         self.addCleanup(f.doCleanups)
         self.recruit_time=100.
+        with f.db as db:
+            state=port_store.read(db)
+            state['wallet']['coal']=50000
+            port_store.save(db,state)
         self.post(action='create',name='Pacific',tag='QA')
 
     def post(self,**kw):

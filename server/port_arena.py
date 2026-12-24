@@ -229,7 +229,7 @@ def asymmetric_fleet(sid,mode):
         pools={}
         for key,spec in port_ships.SHIPS.iteritems():
             kind=spec['species']
-            if (spec['level']!=level or spec['group'] not in port_ships.TREE_GROUPS or
+            if (key in port_ships.ARP_CREWS or spec['level']!=level or spec['group'] not in port_ships.TREE_GROUPS or
                     str(key) not in CATALOG['health'] or kind not in ('Cruiser','Battleship','Destroyer','AirCarrier')):
                 continue
             if kind=='AirCarrier' and str(key) not in AIR_DECKS:
@@ -274,7 +274,7 @@ def battle_pools(levels):
     pools = {}
     for key,item in port_ships.SHIPS.iteritems():
         kind = item['species']
-        if (item['level'] in levels and item['group'] in port_ships.TREE_GROUPS
+        if (key not in port_ships.ARP_CREWS and item['level'] in levels and item['group'] in port_ships.TREE_GROUPS
                 and str(key) in CATALOG['health'] and kind in ('Battleship','Cruiser','Destroyer','AirCarrier')
                 and (kind!='AirCarrier' or str(key) in AIR_DECKS)):
             pools.setdefault(item['level'],{}).setdefault(kind,[]).append(key)
@@ -328,18 +328,17 @@ def random_fleet(sid,team_size=RANDOM_TEAM_SIZE,cooperative=False,surface_only=F
     selected = port_ships.SHIPS[sid]
     tier = selected['level']
     species = selected['species']
-    carriers = [key for _,key in sorted((item['index'],key) for key,item in port_ships.SHIPS.items()
-                if item['level']==tier and item['group'] in port_ships.TREE_GROUPS and
-                item['species']=='AirCarrier' and str(key) in CATALOG['health'] and str(key) in AIR_DECKS)]
-    candidates = sorted((item['index'],key,item['species']) for key,item in port_ships.SHIPS.items()
-                        if item['level']==tier and item['group'] in port_ships.TREE_GROUPS and
-                        str(key) in CATALOG['health'] and item['species']!='AirCarrier')
+    # Use the same public pool for the player's tier, fallback and adjacent tiers.
+    pools=battle_pools((10,11) if cooperative and tier==11 else (tier,))
+    def surface(level):
+        return sorted((port_ships.SHIPS[key]['index'],key,kind)
+                      for kind,ids in pools.get(level,{}).items() if kind!='AirCarrier' for key in ids)
+    carriers=sorted(pools.get(tier,{}).get('AirCarrier',()),key=lambda key:port_ships.SHIPS[key]['index'])
+    candidates=surface(tier)
     if cooperative and tier==11 and len(candidates)<team_size:
-        candidates.extend(sorted((item['index'],key,item['species']) for key,item in port_ships.SHIPS.items()
-                                 if item['level']==10 and item['group'] in port_ships.TREE_GROUPS and
-                                 str(key) in CATALOG['health'] and item['species']!='AirCarrier'))
+        candidates.extend(surface(10))
     if not candidates:
-        candidates = [(selected['index'],sid,species)]
+        raise ValueError('No regular surface ships for this battle tier')
     by_type = dict((name,[key for _,key,kind in candidates if kind==name])
                    for name in ('Cruiser','Battleship','Destroyer'))
     # A player carrier already fills the team's one flight deck. Lower
@@ -694,7 +693,7 @@ class Arena(object):
                 else:
                     # A complete surface division fills the last pair of seats
                     # before drawing an optional AI carrier on either side.
-                    full=len(port_division.lineup(state))>=TEAM_SIZES[queue]-1
+                    full=port_division.surface_only(state,TEAM_SIZES[queue]-1)
                     self.bot,self.extras,self.spawns=random_fleet(sid,TEAM_SIZES[queue],queue==COOP_QUEUE,full)
                     sizes=(TEAM_SIZES[queue],)*2
                 division=port_division.muster(state,self.extras,draw if operation else None)

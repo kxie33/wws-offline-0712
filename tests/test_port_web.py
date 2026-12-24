@@ -713,10 +713,10 @@ class PortWebTests(unittest.TestCase):
         self.assertIn('href="/division"',self.page('asymmetric'))
         self.assertIn(u'免费创建军团',self.page('division'))
         self.assertIn(u'北海',post('create',name=u'北海',tag='NAVY'))
-        self.assertIn('href="/division"',self.page('roster'))
+        self.assertIn('href="/roster?view=recruit"',self.page('roster'))
         self.assertIn(u'不能超过',post('refresh',level=11))
         cards=post('refresh',kind='Battleship',level=8)
-        self.assertEqual(cards.count('<article>'),6)
+        self.assertEqual(cards.count('<article'),6)
         self.assertIn('data-wait="4"',cards)
         self.assertIn(u'请等待',post('refresh',level=9))
         rows=self.state()['localClan']['recruitment']['rows']
@@ -749,6 +749,34 @@ class PortWebTests(unittest.TestCase):
         self.assertEqual(self.state()['wallet']['eliteXP'],before['wallet']['eliteXP']+500)
         self.page('roster',form=self.form('roster'),action='claim')
         self.assertEqual(self.state()['wallet']['eliteXP'],before['wallet']['eliteXP']+500)
+
+    def test_native_clan_office_shares_prices_and_members_with_f8(self):
+        import port_division as dv
+        import port_ships
+        self.addCleanup(setattr,dv,'ARP_CHANCE',dv.ARP_CHANCE)
+        dv.ARP_CHANCE=100
+        self.page('roster',form=self.form('roster'),action='create',name='Fleet',tag='QA')
+        path='roster?view=recruit'
+        balance=self.state()['wallet']['coal']
+        cards=self.page(path,form=self.form(path),action='refresh',kind='Cruiser',level=9)
+        self.assertIn('body class="roster"',cards)
+        self.assertIn('action="/roster?view=recruit"',cards)
+        self.assertIn(u'ARP · 稀有',cards)
+        self.assertIn(u'5,000 煤炭',cards)
+        self.assertIn(u'ARP · 稀有',self.page('division'))
+        rows=self.state()['localClan']['recruitment']['rows']
+        uid=next(o['uid'] for o in rows if o['sid'] in port_ships.ARP_CREWS)
+        token=self.form(path)
+        bought=self.page(path,form=token,action='recruit_deploy',uid=uid,callsign='Fog')
+        self.assertIn(u'扣除 5,000 煤炭',bought)
+        self.assertIn(u'已提交',self.page(path,form=token,action='recruit_deploy',uid=uid))
+        self.assertEqual(self.state()['wallet']['coal'],balance-5000)
+        self.assertIn('Fog',self.page('division?view=team'))
+        self.assertIn('Fog',self.page('roster?view=team'))
+        page='roster?view=members'
+        self.assertIn(u'已调回预备队',self.page(page,form=self.form(page),action='reserve',uid=uid))
+        self.assertIn(u'预备 1',self.page('roster'))
+        self.assertEqual(self.state()['wallet']['coal'],balance-5000)
 
     def test_chinese_clan_and_oil_donation(self):
         name, about = u'远洋舰队', u'本地测试军团'

@@ -10,6 +10,7 @@ from port_catalog import RANK
 
 VIEWS=(('recruit','招募中心'),('team','出战编队'),('members','成员管理'),('base','军团运营'))
 KINDS=(('all','全部舰种'),)+div.CLASSES
+CLAN_VIEWS=VIEWS[:3]
 
 STYLE="""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>军团与 AI 编队</title>
 <style>
@@ -18,8 +19,11 @@ body:before{content:"";position:fixed;left:0;right:0;top:0;bottom:0;z-index:-1;b
 main{width:94%;max-width:1370px;margin:auto;padding:3vh 0 6vh}h1,h2,h3,p,form{margin:0}
 h1{font-size:28px;letter-spacing:1px}h2{font-size:20px}h3{font-size:17px}p,small{color:#b4cfdd;font-size:14px}
 p{margin:7px 0;line-height:1.7}a,summary{color:#7be6db;text-decoration:none;cursor:pointer}a:hover{color:white}
-header,.line,.tools,.tabs,.grid,.pills,.actions{display:flex;align-items:center}header,.line,.tools,.grid{justify-content:space-between}
-header{margin-bottom:15px}header a{margin-left:20px}.line,.tools,.grid,.pills,.actions{flex-wrap:wrap}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px}header a{margin-left:20px}
+"""
+PANEL_CSS="""
+.line,.tools,.tabs,.grid,.pills,.actions{display:flex;align-items:center}.line,.tools,.grid{justify-content:space-between}
+.line,.tools,.grid,.pills,.actions{flex-wrap:wrap}
 strong{color:#7fe6d2}b{color:#ffcf81}.bar,section,article{border:1px solid #30566b;background:rgba(9,37,54,.96)}
 .bar{padding:14px 22px;border-left:4px solid #62dad2;background:linear-gradient(110deg,#103e52,#09283a)}
 .bar small,.col small{display:block}.bar span{font-size:20px;font-weight:bold}.bar h2{max-width:44%;overflow-wrap:break-word}
@@ -29,6 +33,9 @@ section{padding:16px 20px;margin:14px 0}.grid{align-items:stretch;justify-conten
 article{margin:7px .65%;width:32%;padding:15px 18px;background:linear-gradient(155deg,#124057,#0b2b3e 75%)}
 .hull{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #396477;padding:5px 0;margin:4px 0 10px}
 .hull img{width:51%;height:74px;object-fit:contain}.hull strong{max-width:49%}
+.fee{font-weight:bold;margin:7px 0}.fee small{font-weight:normal}.short{color:#ffac96}
+article.rare{border-color:#d7aa64;background:linear-gradient(140deg,#493a37,#102f41 66%)}
+.rare .hull strong,.rare .fee{color:#ffda91}.rare .label{font-size:13px;padding:2px 7px;background:#765329;color:#ffeaba}
 button,input,select{border:1px solid #426e82;background:#061f30;color:#effaff;padding:7px 11px;font:15px "Microsoft YaHei";max-width:100%}
 input:focus,select:focus{outline:1px solid #71daca}button{background:#155366;border-color:#448c9e;cursor:pointer;white-space:nowrap}
 button:hover{background:#197675;border-color:#8af4e2}button.main{background:#a34913;border-color:#f5994f;font-weight:bold}
@@ -45,7 +52,9 @@ padding:6px;border:1px solid #406477;margin-right:5px;cursor:pointer}.pills inpu
 .position{font-size:18px;color:#9fe5de;margin-right:10px}.danger{background:#693638;border-color:#ac6868}
 .welcome{max-width:900px;margin:7vh auto;padding:32px}.number{font-size:26px}.mini{padding:10px 16px}
 @media(max-width:1050px){article{width:48.7%}.tabs a{padding:9px 18px}.bar h2{width:100%;max-width:none}
-header a{margin-left:10px}.member .col{min-width:30%}body,button,select,input{font-size:14px}.member img{display:none}}
+.member .col{min-width:30%}body,button,select,input{font-size:14px}.member img{display:none}}
+"""
+STYLE+=PANEL_CSS+"""
 </style></head><body><main><header><h1>军团与 AI 编队</h1><nav><a href="/roster">海军基地</a>
 <a href="/rewards?tab=operations">收益分成</a><a href="/asymmetric">返回战斗模式　›</a></nav></header>"""
 
@@ -91,9 +100,11 @@ def button(action,label,disabled=False,style=''):
 
 
 class Office(object):
-    def __init__(self,state,nonce,query):
+    def __init__(self,state,nonce,query,path='/division'):
         self.state=state
         self.nonce=nonce
+        self.path=path
+        self.coal=state['wallet'].get('coal',0)
         self.clan=state.get('localClan',{})
         self.members=self.clan.get('officers',[])
         self.queue=div.active(self.clan)
@@ -104,13 +115,13 @@ class Office(object):
         if self.view not in dict(VIEWS):
             self.view='recruit'
         self.filters={}
-        for field,allowed in (('kind',dict(KINDS)),('status',('all','active','reserve')),
+        for field,allowed in (('kind',div.LABEL),('status',('all','active','reserve')),
                               ('rank',tuple(str(i) for i in xrange(1,12)))):
             choice=query.get(field,['all'])[0]
             self.filters[field]=choice if choice in allowed else 'all'
 
     def form(self,body,member=None):
-        path='/division?view='+self.view
+        path=self.path+'?view='+self.view
         if self.view=='members':
             path+=''.join('&amp;{}={}'.format(key,val) for key,val in sorted(self.filters.items()))
         return '<form method="post" action="{}">{}{}{}</form>'.format(
@@ -130,6 +141,8 @@ class Office(object):
                     base._escape(self.clan['tag']),base._escape(self.clan['name']),len(self.members)+1,self.capacity,
                     ' · 已暂停' if self.clan.get('standby') else '',len(self.queue),div.LIMIT,
                     len(self.members)-len(self.queue),RANK[self.limit],self.clan['oil'])
+        if self.path=='/roster':
+            return header
         return header+'<nav class="tabs">'+''.join(
             '<a class="{}" href="/division?view={}">{}</a>'.format('on' if self.view==key else '',key,text)
             for key,text in VIEWS)+'</nav>'
@@ -143,8 +156,13 @@ class Office(object):
         selector=('<div class="line"><div class="pills">{}</div><div class="actions"><select name="kind">{}</select>'
                   '<button id="refresh" class="main" name="action" value="refresh" data-wait="{}">刷新候选人</button>'
                   '</div></div>').format(pills,options(KINDS,kind),wait)
-        out=['<section><h2>选择招募等级</h2>',self.form(selector),'<p>按当前港口最高舰船等级开放。每次免费刷新最多 6 人，冷却 4 秒。'
-             '刷新只更换候选人，已招募成员保留。I 级仅巡洋舰，II 级增加驱逐舰，III 级起可选战列舰。</p></section>']
+        out=['<section><div class="line"><h2>选择招募等级</h2><strong>可用煤炭　{:,}</strong></div>'.format(self.coal),
+             self.form(selector),'<p>按当前港口最高舰船等级开放。免费刷新最多 6 人，冷却 4 秒。招募时一次扣费，出战不收费。</p>',
+             '<p>VIII–XI 级有对应舰种时，每批有 {}% 概率出现一名 ARP 成员，费用为同级的 {} 倍。'
+             '赤龙仅在 XI 级「全部舰种」中出现，需有空余的 AI 航母位才能派遣。</p>'.format(div.ARP_CHANCE,div.ARP_FACTOR),
+             '<details><summary>各级招募费用与换舰规则</summary><p>'+
+             '　·　'.join('{} 级 {:,}'.format(RANK[i],div.COAL[i]) for i in xrange(1,len(div.COAL)))+
+             ' 煤炭。换舰只补正差价，降级、解聘不退煤炭。临时适配分房免费。</p></details></section>']
         if len(self.members)+1>=self.capacity:
             out.append('<div class="notice">名册已满。可在 <a href="/division?view=base">军团运营</a> 扩建总部或在成员管理中调整预备队。</div>')
         rows=self.batch.get('rows',[])
@@ -158,11 +176,16 @@ class Office(object):
         for row in rows:
             sid=row['sid']
             role,hint=div.ORDERS[row['role']]
-            full=len(self.members)+1>=self.capacity or self.batch['level']>self.limit
+            cost=div.cost(sid)
+            rare=sid in port_ships.ARP_CREWS
+            full=len(self.members)+1>=self.capacity or self.batch['level']>self.limit or cost>self.coal
             actions=button('recruit','招募至预备队',full)+button('recruit_deploy','招募并编入',full or len(self.queue)>=div.LIMIT,'main')
-            out.append(('<article><div class="line"><h3>{}</h3><small>{}</small></div><div class="hull"><strong>{}</strong>{}</div>'
-                        '<p class="hint"><b>{}</b>　{}</p>{}</article>').format(
-                            base._escape(row['name']),div.LABEL[row['kind']],title(sid),art(sid),role,hint,
+            fee='<div class="fee">招募　{:,} 煤炭　{}</div>'.format(cost,
+                '<small class="short">还差 {:,}</small>'.format(cost-self.coal) if cost>self.coal else '')
+            out.append(('{}<div class="line"><h3>{}</h3>{}<small>{}</small></div><div class="hull"><strong>{}</strong>{}</div>'
+                        '<p class="hint"><b>{}</b>　{}</p>{}{}</article>').format(
+                            '<article class="rare">' if rare else '<article>',base._escape(row['name']),
+                            '<span class="label">ARP · 稀有</span>' if rare else '',div.LABEL[row['kind']],title(sid),art(sid),role,hint,fee,
                             self.form('<div class="actions">'+actions+'</div>',row)))
         out.append('</div>'+TIMER)
         return ''.join(out)
@@ -180,21 +203,26 @@ class Office(object):
         out=['<section><div class="line"><h2>出战顺位</h2>'+toggle+'</div>',
              '<p>随机战最多 11 人，联合 7 人，不对称 5 人，极限挑战 3 人。行动保留维修、运输和任务舰。'
              '依次派遣适合本局的成员，原舰不符合分房时临时换用同舰种战舰。无对应舰种时跳过，空位由普通 AI 补齐。</p>'
-             '<p>调整从下次排队生效。暂停时保留顺位，不派遣成员。</p>']
+             '<p>调整从下次排队生效。暂停时保留顺位，不派遣成员。赤龙仅替换已有的普通友方 AI 航母，行动任务舰保留。</p>']
         for o in self.queue:
             menu=options([(i,'第 %02d 位'%i) for i in xrange(1,len(self.queue)+1)],o['slot'])
             actions='<div class="actions"><select name="position">'+menu+'</select>'+button('move','调整')+button('reserve','调回预备队')+'</div>'
             out.append('<div class="member line"><b class="position">%02d</b>'%o['slot']+
                        art(o['sid'])+self.identity(o)+self.form(actions,o)+'</div>')
-        out.append('<p>剩余 {} 个位置　<a href="/division?view=members&amp;status=reserve">从预备队调入或轮换　›</a>'
-                   '　<a href="/division?view=recruit">招募新成员　›</a></p></section>'.format(div.LIMIT-len(self.queue)))
+        out.append('<p>剩余 {0} 个位置　<a href="{1}?view=members&amp;status=reserve">从预备队调入或轮换　›</a>'
+                   '　<a href="{1}?view=recruit">招募新成员　›</a></p></section>'.format(div.LIMIT-len(self.queue),self.path))
         return ''.join(out)
 
     def manage(self,o):
         fields=('<div class="tools"><label>成员呼号<input name="callsign" maxlength="12" required value="{}"></label>'
                 '<label>战术偏好<select name="role">{}</select></label>').format(
                     base._escape(o['name']),options([(role,div.ORDERS[role][0]) for role in div.ROLES[o['kind']]],o['role']))
-        choices=[(c['uid'],title(c['sid'])) for c in self.batch.get('rows',[]) if c['kind']==o['kind'] and c['sid']!=o['sid']]
+        choices=[]
+        for c in self.batch.get('rows',[]):
+            if c['kind']==o['kind'] and c['sid']!=o['sid']:
+                delta=div.refit_cost(o['sid'],c['sid'])
+                choices.append((c['uid'],title(c['sid'])+(' · 补 {:,} 煤炭'.format(delta) if delta else ' · 免费')))
+        fields+=hidden('original',o['sid'])
         fields+='<label>从当前候选人换舰<select name="replacement">'+options([('','保留原舰')]+choices)+'</select></label>'
         fields+=button('edit','保存配置')+'</div>'
         result=[]
@@ -203,7 +231,7 @@ class Office(object):
             result.append('<small>上次出战　{}　·　伤害 {:,}　·　击沉 {}</small>'.format(
                 title(last['sid']),last['damage'],last['kills']))
         result.extend(['<details><summary>调整呼号、战术与战舰</summary>',self.form(fields,o),
-                       '<p>呼号限 2–12 位英文字母、数字、短横线或下划线。换舰会使用本批同舰种候选人，保留当前成员战绩。</p>'])
+                       '<p>呼号限 2–12 位英文字母、数字、短横线或下划线。换舰会消耗同舰种候选人，保留战绩，只补正差价，降级不退款。可用煤炭 {:,}。</p>'.format(self.coal)])
         if not o['slot']:
             result.append(self.form('<div class="actions"><label><input type="checkbox" name="confirm" value="yes" required>'
                                     '确认删除此成员及其战绩</label>'+button('release','解聘',False,'danger')+'</div>',o))
@@ -211,11 +239,11 @@ class Office(object):
 
     def roster(self):
         filters=self.filters
-        criteria=(('kind',KINDS),('status',(('all','全部成员'),('active','出战中'),('reserve','预备队'))),
+        criteria=(('kind',KINDS+(('AirCarrier','航空母舰'),)),('status',(('all','全部成员'),('active','出战中'),('reserve','预备队'))),
                   ('rank',[('all','全部等级')]+[(str(i),RANK[i]) for i in xrange(1,12)]))
         controls=''.join('<select name="{}">{}</select>'.format(key,options(values,filters[key])) for key,values in criteria)
-        out=['<section><div class="line"><h2>成员管理</h2><form class="actions" method="get" action="/division">'+
-             hidden('view','members')+controls+'<button>筛选</button><a href="/division?view=members">清除</a></form></div>',
+        out=['<section><div class="line"><h2>成员管理</h2><form class="actions" method="get" action="'+self.path+'">'+
+             hidden('view','members')+controls+'<button>筛选</button><a href="'+self.path+'?view=members">清除</a></form></div>',
              '<p>调入后排在队尾。轮换时直接接替所选队员的顺位，被替换的成员回到预备队。</p>']
         count=0
         for o in sorted(self.members,key=lambda m:(m['slot'] or div.LIMIT+1,m['name'])):
@@ -231,7 +259,7 @@ class Office(object):
             out.append('<div class="member"><div class="line">'+self.identity(o)+
                        self.form('<div class="actions">'+action+'</div>',o)+'</div>'+self.manage(o)+'</div>')
         if not count:
-            out.append('<p>此列表暂无成员。<a href="/division?view=recruit">前往招募中心　›</a></p>')
+            out.append('<p>此列表暂无成员。<a href="'+self.path+'?view=recruit">前往招募中心　›</a></p>')
         return ''.join(out)+'</section>'
 
     def operations(self):
@@ -268,14 +296,17 @@ class Office(object):
         return ''.join(out)
 
 
+
+    def panel(self):
+        if not self.clan:
+            return self.welcome()
+        views=dict(recruit=self.recruit,team=self.team,members=self.roster,base=self.operations)
+        return self.banner()+views[self.view]()
+
+
 def render(state,nonce,message,query):
-    office=Office(state,nonce,query)
     out=[STYLE]
     if message:
         out.append('<div class="notice">'+message+'</div>')
-    if office.clan:
-        views=dict(recruit=office.recruit,team=office.team,members=office.roster,base=office.operations)
-        out.extend([office.banner(),views[office.view]()])
-    else:
-        out.append(office.welcome())
+    out.append(Office(state,nonce,query).panel())
     return (''.join(out)+'</main></body></html>').encode('utf8')

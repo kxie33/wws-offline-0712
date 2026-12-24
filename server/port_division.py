@@ -7,16 +7,21 @@ import time
 import os
 import re
 import port_clan
-from ocean_tactics import ROLES
+from ocean_tactics import ROLES as SURFACE_ROLES
 
 # Keep the first two legacy Ocean identities and fill normal ally seats only.
 SLOTS=(1003,1006,1002,1004,1005,1007,1009,1008,1010,1011,1012)
 LIMIT=len(SLOTS)
 BATCH,COOLDOWN=6,4
+COAL=(0,100,150,200,300,450,600,800,1000,1250,1500,2000)
+ARP_CHANCE,ARP_FACTOR=5,4
+# The XI guest uses FleetAir's own orders, never a surface-ship pilot.
+ROLES=dict(SURFACE_ROLES,AirCarrier=('balanced',))
 CALLSIGNS=('Falcon','Keel','Vega','Frost','Lynx','Raven','Nova','Coral','Orion','Echo',
            'Drake','Kite','Surf','Dawn','Talon','Luna','Gale','Reef','Lance','Sky')
 CLASSES=(('Destroyer','驱逐舰'),('Cruiser','巡洋舰'),('Battleship','战列舰'))
 LABEL=dict(CLASSES)
+LABEL['AirCarrier']='航空母舰'
 ORDERS={
     'balanced':('均衡','按原有战术行动，兼顾推进与周旋。'),
     'rush':('突击','有友军掩护时短距离突进，过近时拉开。'),
@@ -41,7 +46,31 @@ def ships(level):
     """Only the normal queue's usable surface ships, including fitted XI hulls."""
     from port_arena import battle_pools
     pool=battle_pools([level]).get(level,{})
-    return {kind:sorted(pool.get(kind,())) for kind in ROLES}
+    return {kind:sorted(pool.get(kind,())) for kind in SURFACE_ROLES}
+
+
+def guests(level,kind):
+    """Only the locally registered ARP hulls, independent of the random bot pool."""
+    import port_arena,port_ships
+    result=[]
+    for sid in sorted(port_ships.ARP_CREWS):
+        ship=port_ships.SHIPS[sid]
+        species=ship['species']
+        if (ship['level']==level and species in ROLES and kind in ('all',species)
+                and str(sid) in port_arena.CATALOG['health']
+                and (species!='AirCarrier' or str(sid) in port_arena.AIR_DECKS)):
+            result.append((species,sid))
+    return result
+
+
+def cost(sid):
+    import port_ships
+    base=COAL[port_ships.SHIPS[sid]['level']]
+    return base*ARP_FACTOR if sid in port_ships.ARP_CREWS else base
+
+
+def refit_cost(current,target):
+    return max(0,cost(target)-cost(current))
 
 
 def remaining(clan,now):
@@ -61,7 +90,7 @@ def refresh(state,params,now):
         raise ValueError('招募等级不能超过当前拥有的最高等级战舰。')
     level=int(raw)
     kind=port_clan._field(params,'kind','all')
-    if kind!='all' and kind not in ROLES:
+    if kind!='all' and kind not in SURFACE_ROLES:
         raise ValueError('未知的舰种。')
     rng=random.SystemRandom()
     pool=ships(level)
@@ -85,6 +114,14 @@ def refresh(state,params,now):
                 break
         rows.append(dict(uid=os.urandom(8).encode('hex'),kind=group,sid=sid,
                          role=rng.choice(ROLES[group]),name=name))
+    # Roll once for the whole batch. Keep the original class filter, even
+    # when the player specifically asks for a class with no ARP hulls.
+    rare=guests(level,kind)
+    if rare and rng.randrange(100)<ARP_CHANCE:
+        group,sid=rng.choice(rare)
+        # Retain the other classes when drawing a mixed batch.
+        row=next((r for r in reversed(rows) if r['kind']==group),rows[-1])
+        row.update(kind=group,sid=sid,role=rng.choice(ROLES[group]))
     clan['recruitment']=dict(rows=rows,level=level,kind=kind,until=now+COOLDOWN)
     return '已刷新 %d 名候选人。'%len(rows)
 
@@ -134,13 +171,20 @@ def apply(state,params,now=None):
         if deploy and len(active(clan))>=LIMIT:
             raise ValueError('编队已满，可先招募至预备队。')
         replacement=value('replacement','') if not hiring else ''
+        fee=0
         if hiring or replacement:
             ticket=entry if hiring else next((r for r in candidates if r['uid']==replacement and r['kind']==kind),None)
             if not ticket:
                 raise ValueError('换舰人选已变更，请重新选择。')
             level=clan['recruitment']['level']
-            if level>max_level(state) or ticket['sid'] not in ships(level)[kind]:
+            if level>max_level(state) or (ticket['sid'] not in ships(level).get(kind,())
+                    and (kind,ticket['sid']) not in guests(level,kind)):
                 raise ValueError('该战舰已超出当前招募等级，请重新刷新。')
+            fee=cost(ticket['sid']) if hiring else refit_cost(entry['sid'],ticket['sid'])
+            if replacement and value('original',str(entry['sid']))!=str(entry['sid']):
+                raise ValueError('成员已更换战舰，请重新确认换舰费用。')
+            if fee>state['wallet'].get('coal',0):
+                raise ValueError('煤炭不足，还差 {:,} 煤炭。'.format(fee-state['wallet'].get('coal',0)))
         if hiring:
             if len(officers)+1>=port_clan.capacity(state):
                 raise ValueError('成员已满，请升级军团总部或管理预备队。')
@@ -154,9 +198,13 @@ def apply(state,params,now=None):
             candidates.remove(ticket)
             entry['sid']=ticket['sid']
         entry.update(name=name,role=role)
+        paid=''
+        if fee:
+            state['wallet']['coal']-=fee
+            paid=' 扣除 {:,} 煤炭。'.format(fee)
         if deploy:
-            return '已招募 %s，编入第 %d 顺位。'%(name,entry['slot'])
-        return '已招募 %s，已加入预备队。'%name if hiring else '配置已保存，下次出战生效。'
+            return '已招募 %s，编入第 %d 顺位。'%(name,entry['slot'])+paid
+        return ('已招募 %s，已加入预备队。'%name if hiring else '配置已保存，下次出战生效。')+paid
     queue=active(clan)
     if action=='deploy':
         if entry['slot'] or len(queue)>=LIMIT:
@@ -194,6 +242,11 @@ def lineup(state):
     return [] if clan.get('standby') else active(clan)
 
 
+def surface_only(state,count):
+    queue=lineup(state)[:count]
+    return len(queue)==count and all(o['kind']!='AirCarrier' for o in queue)
+
+
 def muster(state, extras, draw=None):
     """Keep native identities, positions and the level distribution of normal queues."""
     import port_arena,port_ships
@@ -211,11 +264,16 @@ def muster(state, extras, draw=None):
         if draw and (key==1008 or key==1009 and e['name']!=':Vanguard:' or
                      e['name']==':Flagship:' or any(ship.get(k) for k in ('transport','escort_only','anchored'))):
             continue
-        if ship['species'] in ROLES or ship['species']=='AirCarrier':
+        if ship['species'] in ROLES:
             seats.append(key)
     levels={key:port_ships.SHIPS[roster[key]['ship']['sid']]['level'] for key in seats}
     pools=port_arena.battle_pools(set(levels.values()))
     crew={}
+    def compatible(kind):
+        # Do not create an extra carrier, commandeer a mission deck or give
+        # a second flight deck to a player already commanding a carrier.
+        return [k for k in seats if pools.get(levels[k],{}).get(kind) and
+                (kind!='AirCarrier' or (not draw and roster[k]['ship']['species']==kind))]
     # Choose by deployment order first. In III rooms a battleship cannot
     # substitute at II, so fit constrained members before flexible cruisers.
     pending=[]
@@ -227,7 +285,7 @@ def muster(state, extras, draw=None):
         if sid not in port_ships.SHIPS or officer['role'] not in ROLES.get(kind,()):
             continue
         original=port_ships.SHIPS[sid]['level']
-        usable=[k for k in seats if pools.get(levels[k],{}).get(kind)]
+        usable=compatible(kind)
         if not usable or sum(o['kind']==kind for _,o in pending)>=len(usable):
             continue
         rank=(len(usable),original not in levels.values()) if not draw else (0,False)
@@ -235,7 +293,7 @@ def muster(state, extras, draw=None):
     for _,officer in sorted(pending,key=lambda row:row[0]):
         kind,sid=officer['kind'],officer['sid']
         original=port_ships.SHIPS[sid]['level']
-        usable=[k for k in seats if pools.get(levels[k],{}).get(kind)]
+        usable=compatible(kind)
         if not usable:
             continue
         if draw:
@@ -256,7 +314,9 @@ def muster(state, extras, draw=None):
             candidates=pools[level][kind]
         if not candidates:
             continue
-        if sid not in candidates:
+        # The sole path into battle for an ARP ally is an explicitly deployed
+        # recruit in a compatible seat. Substitutes are always ordinary hulls.
+        if sid not in candidates and (kind,sid) not in guests(level,kind):
             sid=random.choice(candidates)
         seats.remove(key)
         roster[key].update(ship=fitted_ship(sid),name=(':AI_'+officer['name']+':').encode('ascii'))
@@ -268,7 +328,7 @@ def assign_orders(division, fleet):
     from ocean_tactics import Pilot
     for key,member in division.items():
         ship=fleet.ships[key]
-        if ship.ocean is None:
+        if ship.ocean is None and ship.ship['species'] in SURFACE_ROLES:
             ship.ocean=Pilot(member['role'],ship,True)
 
 

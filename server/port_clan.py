@@ -10,7 +10,7 @@ import unicodedata
 from native_bootstrap import player_name
 
 
-with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'clan.json'), 'rb') as f:
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__.decode('mbcs' if os.name=='nt' else 'utf-8') if isinstance(__file__,bytes) else __file__)), 'data', 'clan.json'), 'rb') as f:
     FACILITIES = json.load(f)
 BY_CODE = {row['code']: row for row in FACILITIES}
 NAMES = {
@@ -122,7 +122,7 @@ def apply(state, params):
         clan = _identity(params)
         clan.update(founded=_today(), oil=0, contributed=0, base={})
         state['localClan'] = clan
-        return '本机军团已创建，可免费招募 AI 成员。'
+        return '本机军团已创建。可免费刷新候选人，使用煤炭招募 AI 成员。'
     if not clan:
         raise ValueError('请先创建本机军团。')
     if action == 'edit':
@@ -318,15 +318,20 @@ def render(state, nonce, message=''):
           </div><div class="enter">{}</div></div></div>'''.format(
               _icon('oil'), _icon('coal'), _icon('steel'), _identity_form(nonce, {})))
         return ''.join(parts)
+    import port_division
+    deployed=len(port_division.active(clan))
     parts.append('''<div class="panel"><div class="sidebar"><small>海军基地　 /　 本机单人军团</small>
         <div class="mark"><b>[{}]</b>　{}</div>
         <small>成立于 {}　·　成员 {} / {} 人</small>
-        <div class="line"><a href="/division" style="color:#83f5de">招募 AI 成员与管理编队　›</a></div>
+        <div class="line"><a href="/roster?view=team" style="color:#83f5de">{} {} / {}　·　预备 {}　›</a>
+        <br><a href="/roster?view=recruit" style="color:#83f5de">招募 AI 成员　›</a></div>
         <div class="line">{}　<span class="value">军团长</span>
         <br><small>个人累计贡献　{:,} 石油</small></div>
         <div class="line">{} 可用石油　<b>{:,}</b></div><div class="oil">'''.format(
             _escape(clan['tag']), _escape(clan['name']), _date(clan['founded']),
-            1+len(clan.get('officers',[])),capacity(state),_escape(player_name(state)),
+            1+len(clan.get('officers',[])),capacity(state),
+            '暂停派遣' if clan.get('standby') else '出战',deployed,port_division.LIMIT,
+            len(clan.get('officers',[]))-deployed,_escape(player_name(state)),
             clan['contributed'], _icon('oil'), clan['oil']))
     parts.append(_form(nonce, 'donate', '<select name="oil">' + ''.join(
         '<option value="{}">{:,} 银币　兑换 {:,} 石油</option>'.format(n, n*CREDITS_PER_OIL, n)

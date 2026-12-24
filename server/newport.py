@@ -51,14 +51,14 @@ def roster(tier, attackers=None, draw=None):
     names = iter(random.sample(a.BOT_NAMES,7+len(attackers) if attackers else 6+ENEMIES))
     extras = []
     level = min(10,max(3,tier))
-    ids={v['index']:k for k,v in p.SHIPS.items() if str(k) in a.CATALOG['health']}
+    ids={v['index']:k for k,v in p.SHIPS.items() if k not in p.ARP_CREWS and str(k) in a.CATALOG['health']}
     def build(code,side,ident):
         sid=draw.replacement(code,side,ident) if draw else None
         if sid is None and len(code)>1:
             sid=ids['P'+code[0]+'S'+code[1:]]
         elif sid is None:
             kind=dict(B='Battleship',C='Cruiser',D='Destroyer')[code]
-            pool=[k for k,v in p.SHIPS.items() if v['level']==level and v['species']==kind
+            pool=[k for k,v in p.SHIPS.items() if k not in p.ARP_CREWS and v['level']==level and v['species']==kind
                   and v['group'] in p.TREE_GROUPS and str(k) in a.CATALOG['health']]
             sid=random.choice(sorted(pool))
         return a.native_ship(dict(ships=[(sid,p._unfitted(True))],crews=(0,[],({},))),sid)

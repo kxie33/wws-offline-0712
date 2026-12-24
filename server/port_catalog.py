@@ -313,7 +313,7 @@ def settings_page(state,nonce):
         '<h4>已修改舰船</h4><ul>'+overrides+'</ul>' if overrides else '',form('aiAA'),aa_options))
 
 
-def render(state,page,nonce,message=''):
+def render(state,page,nonce,message='',office=None):
     from port_web import PAGES
     w=state['wallet']
     files=['<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>'+PAGES[page]+
@@ -322,16 +322,26 @@ def render(state,page,nonce,message=''):
     # strip. Keep the clan workflow inside it. General CEF uses a full window.
     for k in (('roster',) if page=='roster' else ('armory','shop','inventory','profile','results','guide','settings')):
         label='舰队' if k=='profile' else PAGES[k]
-        files.append('<a href="/%s" class="%s">%s</a>'%(k,'selected' if page==k else '',label))
+        files.append('<a href="/%s" class="%s">%s</a>'%(k,'selected' if page==k and not office else '',label))
     if page=='roster':
-        files.append('<span class="base-title">海军基地</span>')
+        import division_board
+        for tab,label in division_board.CLAN_VIEWS:
+            selected='selected' if office and office['view']==[tab] else ''
+            files.append('<a href="/roster?view={}" class="{}">{}</a>'.format(tab,selected,label))
     resources={'armory':('coal','steel','freeXP','gold','credits'),'roster':('coal','steel','credits'),
                'profile':('gold','credits','barCapacity')}.get(page,('gold','credits','barCapacity'))
     files.append('</nav><div class="wallet">')
     for key in resources:files.append(money(key,state['slots'] if key=='barCapacity' else w.get(key,0)))
     files.append('</div></header><main>')
     if message:files.append('<div id="message" onclick="this.style.display=\'none\'">'+message+'　×</div>')
-    if page=='roster':files.append(port_clan.render(state,nonce))
+    if page=='roster' and office:
+        files.append('<style>'+division_board.PANEL_CSS+'''
+          main h2,main h3,main form{margin:0}main p,main small{font-size:14px;color:#b4cfdd}
+          main a,main summary{color:#7be6db;text-decoration:none;cursor:pointer}
+          main a:hover{color:#fff}main .short{color:#ffac96}main .bar{margin-bottom:12px}
+          </style>''')
+        files.append(division_board.Office(state,nonce,office,'/roster').panel())
+    elif page=='roster':files.append(port_clan.render(state,nonce))
     elif page=='results':files.append(results_page(state))
     elif page=='settings':files.append(settings_page(state,nonce))
     elif page=='tech-tree':
@@ -347,7 +357,7 @@ def render(state,page,nonce,message=''):
             <h3>补给箱</h3><p>每轮累计获得 2,000、12,500、37,000 经验时各可领取一箱。领满三箱后，下一场战斗结算时刷新，当场经验计入新一轮。已领取的箱子保留。普通选择有 3% 的概率获得超级补给箱，“试试您的运气”为 12%。</p>
             <h3>近期战绩</h3>
             <p>从舰队页打开<a href="/results">近期战绩</a>，查看每局收入和本月任务进度。提前离开不结算奖励。</p>
-            <h3>军团与基地</h3><p>创建本机军团，捐献银币获取石油，选择设施建设。每日基地补给在军团页领取。</p>
+            <h3>军团与基地</h3><p>在军团页建设设施、领取每日补给，或进入招募中心用煤炭招募队友。出战编队最多 11 人。只有主动派出的军团成员能驾驶 ARP 战舰作为友军参战。</p>
             <h3>离线设置</h3><p>打开<a href="/settings">设置</a>修改玩家名字，也可在港口按 F9。</p>
             <p>所有进度仅保存在这份离线档。按 Esc 返回港口。</p></section>''')
     else:files.append(catalog(state,page,nonce))

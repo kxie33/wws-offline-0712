@@ -26,6 +26,7 @@ def post(state,action,now=100,**values):
 
 
 def create(state):
+    state['wallet']['coal']=100000
     post(state,'create',name='Squadron',tag='QA')
     return state['localClan']
 
@@ -42,6 +43,68 @@ def fill(state,level,kind='all'):
 
 
 class Office(unittest.TestCase):
+    def test_guest_price_and_exactly_once_payment(self):
+        state=native_bootstrap.starter()
+        state['ships'].append((dv.ships(8)['Cruiser'][0],port_ships._unfitted(True)))
+        clan=create(state)
+        saved=dv.ARP_CHANCE
+        self.addCleanup(setattr,dv,'ARP_CHANCE',saved)
+        dv.ARP_CHANCE=100
+        post(state,'refresh',level=8,kind='Cruiser')
+        rows=clan['recruitment']['rows']
+        regular=rows[0]
+        rare,=[o for o in rows if o['sid'] in port_ships.ARP_CREWS]
+        self.assertEqual(rare['kind'],'Cruiser')
+        price=dv.cost(regular['sid'])
+        self.assertEqual((price,dv.cost(rare['sid'])),(1000,4000))
+        self.assertEqual(state['wallet']['coal'],100000)
+        state['wallet']['coal']=3999
+        before=copy.deepcopy(state)
+        self.assertRaises(ValueError,post,state,'recruit_deploy',uid=rare['uid'],cost=1)
+        self.assertEqual(state,before)
+        post(state,'recruit',uid=regular['uid'])
+        self.assertEqual(state['wallet']['coal'],2999)
+        before=copy.deepcopy(state)
+        self.assertRaises(ValueError,post,state,'edit',uid=regular['uid'],replacement=rare['uid'])
+        self.assertEqual(state,before)
+        state['wallet']['coal']+=1
+        post(state,'edit',uid=regular['uid'],replacement=rare['uid'])
+        self.assertEqual(state['wallet']['coal'],0)
+        self.assertEqual(clan['officers'][0]['sid'],rare['sid'])
+        self.assertRaises(ValueError,post,state,'recruit',uid=rare['uid'])
+        post(state,'deploy',uid=regular['uid'])
+        post(state,'reserve',uid=regular['uid'])
+        post(state,'release',uid=regular['uid'],confirm='yes')
+        self.assertEqual(state['wallet']['coal'],0)
+
+    def test_only_eligible_rare_batches_and_no_public_draws(self):
+        import operation_tiers
+        state=native_bootstrap.starter()
+        state['ships'].append((dv.ships(11)['Cruiser'][0],port_ships._unfitted(True)))
+        clan=create(state)
+        self.addCleanup(setattr,dv,'ARP_CHANCE',dv.ARP_CHANCE)
+        for chance in (0,100):
+            dv.ARP_CHANCE=chance
+            for level in range(7,12):
+                for kind in ('all','Destroyer','Cruiser','Battleship'):
+                    post(state,'refresh',clan.get('recruitment',{}).get('until',100),level=level,kind=kind)
+                    rows=clan['recruitment']['rows']
+                    pool=dv.ships(level)
+                    available=sum(len(v) for k,v in pool.items() if kind in ('all',k))
+                    self.assertEqual(len(rows),min(dv.BATCH,available))
+                    rare=[o for o in rows if o['sid'] in port_ships.ARP_CREWS]
+                    self.assertEqual(len(rare),int(bool(chance and dv.guests(level,kind))))
+                    self.assertTrue(all(kind in ('all',o['kind']) for o in rows))
+        self.assertEqual({sid for lv in range(8,12) for _,sid in dv.guests(lv,'all')},set(port_ships.ARP_CREWS))
+        for band in operation_tiers.BRACKETS:
+            draw=operation_tiers.FleetDraw(band,'newport')
+            for ids in draw.pools.values():
+                self.assertFalse(set(ids).intersection(port_ships.ARP_CREWS))
+        for sid in port_ships.ARP_CREWS:
+            for n in (8,12):
+                _,extras,_=port_arena.random_fleet(sid,n,n==8)
+                self.assertFalse(any(e['ship']['sid'] in port_ships.ARP_CREWS for e in extras if not e['team']))
+
     def test_refresh_uses_ownership_not_research_and_rechecks_on_hire(self):
         state=native_bootstrap.starter()
         clan=create(state)
@@ -157,6 +220,45 @@ class BattleEntry(unittest.TestCase):
                 if tier<=5:
                     self.assertEqual(ours,{tier-1:3,tier:6,tier+1:3})
         self.assertEqual(port_store.read(self.fixture.db)['localClan'],self.state['localClan'])
+
+    def test_hired_guests_only_use_compatible_seats(self):
+        import sekiryu
+        clan=self.state['localClan']
+        clan['officers']=[]
+        self.addCleanup(setattr,dv,'ARP_CHANCE',dv.ARP_CHANCE)
+        dv.ARP_CHANCE=100
+        for level,kind in ((11,'all'),(9,'Cruiser')):
+            post(self.state,'refresh',now=500-level*5,level=level,kind=kind)
+            guest,=[o for o in clan['recruitment']['rows'] if o['sid'] in port_ships.ARP_CREWS]
+            post(self.state,'recruit_deploy',uid=guest['uid'])
+        air,cruiser=dv.lineup(self.state)
+        self.assertEqual(air['sid'],sekiryu.SHIP)
+        with self.fixture.db as db:
+            port_store.save(db,self.state)
+        def fleet(mode,tier,queue=1):
+            port_web.select_asymmetric(mode)
+            a=self.fixture.launch(tier,queue)
+            actual={v['uid']:v['sid'] for v in a.objectives.division.values()}
+            for e in a.extras:
+                if not e['team'] and e['ship']['sid'] in port_ships.ARP_CREWS:
+                    self.assertEqual(a.objectives.division[e['id']]['sid'],e['ship']['sid'])
+            return a,actual
+        a,actual=fleet('random',11)
+        self.assertEqual(actual[air['uid']],sekiryu.SHIP)
+        a.begin()
+        a.duel.tick(.25)
+        deck=next(k for k,v in a.objectives.division.items() if v['uid']==air['uid'])
+        self.assertTrue(a.duel.fleet_air.wings[deck].groups)
+        a,actual=fleet('random',9,2)
+        self.assertEqual(actual[cruiser['uid']],cruiser['sid'])
+        self.assertNotIn(actual[air['uid']],port_ships.ARP_CREWS)
+        self.assertEqual(port_ships.SHIPS[actual[air['uid']]]['species'],'AirCarrier')
+        a,actual=fleet('raptor',9)
+        self.assertNotIn(air['uid'],actual)
+        self.assertEqual(actual[cruiser['uid']],cruiser['sid'])
+        a,actual=fleet('random',4)
+        self.assertFalse(set(actual.values()).intersection(port_ships.ARP_CREWS))
+        self.assertEqual(port_store.read(self.fixture.db)['localClan'],clan)
 
     def test_only_present_members_are_paid_and_recorded(self):
         a=self.launch('challenge',8,3)

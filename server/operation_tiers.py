@@ -44,12 +44,12 @@ class FleetDraw(object):
         self.super_count=[0,0]
         for sid,row in sorted(p.SHIPS.items()):
             level,kind=row['level'],row['species']
-            if (level not in band.levels or str(sid) not in a.CATALOG['health']
+            if (sid in p.ARP_CREWS or level not in band.levels or str(sid) not in a.CATALOG['health']
                     or (row['group'] not in p.TREE_GROUPS and sid not in p.SUPERSHIPS)):
                 continue
             self.pools[kind,level].append(sid)
 
-    def pick(self,kind,side):
+    def pick(self,kind,side,require_smoke=False):
         tiers=[t for t in self.band.levels if self.pools[kind,t]]
         # XI hulls are rare flagships, not a whole wave. At most one per
         # seven friendly hulls / two per fourteen attackers.
@@ -68,7 +68,16 @@ class FleetDraw(object):
         if not self.bags.get(key):
             self.bags[key]=list(self.pools[kind,level])
             random.shuffle(self.bags[key])
-        return self.bags[key].pop()
+        bag=self.bags[key]
+        if require_smoke:
+            # Pick the harbor screen from the same shuffled tier. Leave
+            # smoke-less destroyers in the bag for later reinforcements.
+            from arena_consumables import SMOKE,fitted
+            from port_ships import _unfitted
+            for i in reversed(xrange(len(bag))):
+                if SMOKE in fitted(bag[i],_unfitted(True)):
+                    return bag.pop(i)
+        return bag.pop()
 
     def replacement(self,code,side,ident):
         # The repair tender is an auxiliary, not a regular fighting ship.
@@ -77,4 +86,5 @@ class FleetDraw(object):
         kind=code if len(code)==1 else code[1]
         if ident==1009:
             kind={'raptor':'A','hive':'A','hermes':'B'}.get(self.mode,kind)
-        return self.pick(dict(B='Battleship',C='Cruiser',D='Destroyer',A='AirCarrier')[kind],side)
+        screen=self.mode=='whale' and side==1 and ident==2001 and kind=='D'
+        return self.pick(dict(B='Battleship',C='Cruiser',D='Destroyer',A='AirCarrier')[kind],side,screen)

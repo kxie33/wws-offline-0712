@@ -56,6 +56,22 @@ class Operations(unittest.TestCase):
         for _ in range(15):
             self.advance(2)
 
+    def test_whale_harbor_screen_keeps_smoke_without_changing_the_other_destroyers(self):
+        from arena_consumables import SMOKE,fitted
+        from port_ships import _unfitted
+        band=BY_KEY['veteran']._replace(levels=(8,))
+        draw=FleetDraw(band,'whale')
+        keys=draw.pools['Destroyer',8]
+        smoke=[k for k in keys if SMOKE in fitted(k,_unfitted(True))]
+        dry=[k for k in keys if k not in smoke]
+        self.assertTrue(smoke)
+        if not dry:
+            self.skipTest('No smoke-less Tier VIII destroyers in this catalog')
+        draw.bags[1,'Destroyer',8]=[smoke[0],dry[0]]
+        self.assertEqual(draw.replacement('GD104',1,2001),smoke[0])
+        self.assertEqual(draw.replacement('GD105',1,2008),dry[0])
+        self.assertEqual(draw.counts,[0,2])
+
     def test_whale_channel_waves_and_extraction(self):
         import port_store
         m=self.start('whale',8)

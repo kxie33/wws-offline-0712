@@ -405,16 +405,26 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
             return self.reply(operation_center.page(self.server,params),'text/html; charset=utf-8')
         if path=='asymmetric':
             return self.reply(asymmetric_page(self.server,params),'text/html; charset=utf-8')
+        # Keep the native Clans panel's URL and chrome. Its three AI tabs
+        # use the exact same action handler and one-shot forms as F8.
+        form_path=path
+        office=None
+        if path=='roster':
+            import division_board
+            query=parse_qs(target.query)
+            if query.get('view',[''])[0] in dict(division_board.CLAN_VIEWS):
+                office=query
+                form_path='division'
         db=sqlite3.connect(self.server.database)
         try:
-            msg=self.submit(db,path,params) if write else ''
+            msg=self.submit(db,form_path,params) if write else ''
             state=port_store.read(db)
         finally:db.close()
         if path=='tasks':
             import task_board
             tab=parse_qs(target.query).get('chapter',['monthly'])[0]
             return self.reply(task_board.render(state,tab),'text/html; charset=utf-8')
-        nonce=self.server.new_form(path) if path in FORM_PAGES else ''
+        nonce=self.server.new_form(form_path) if form_path in FORM_PAGES else ''
         if path=='rewards':
             import reward_board
             tab=parse_qs(target.query).get('tab',['income'])[0]
@@ -422,7 +432,7 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
         if path=='division':
             import division_board
             return self.reply(division_board.render(state,nonce,msg,parse_qs(target.query)),'text/html; charset=utf-8')
-        self.reply(render(state,path,nonce,msg),'text/html; charset=utf-8')
+        self.reply(render(state,path,nonce,msg,office),'text/html; charset=utf-8')
 
 def start(notify,port=20714,database=None):
     http=LocalHTTP((b'127.0.0.1',port),Handler)
