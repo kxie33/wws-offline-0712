@@ -50,80 +50,6 @@ def move_branch(tree, ids):
     check_grid(section)
 
 
-def replace(text, old, new, count=1):
-    require(text.count(old)==count,'Unexpected 1219756 binding: '+old)
-    return text.replace(old,new)
-
-
-def patch_dock(raw,ids,original_count):
-    """Supply native controls if the old controller omits a non-enumerated nation.
-
-    A real controller-provided Spain button takes precedence. The alternate
-    button feeds the same ShipTreeElement class the original numeric IDs.
-    No new client type codes or independent copies of the ships are needed.
-    """
-    source = raw.decode('utf-8')
-    nl = '\r\n' if '\r\n' in source else '\n'
-    source = source.replace('\r\n','\n')
-
-    def block(name):
-        key = '<block className="'+name+'">'
-        require(source.count(key)==1, name)
-        start = source.index(key)
-        end = '\n\t</block>'
-        return source[start:source.index(end,start)+len(end)]
-
-    original = block('NationButton')
-    click = """<bind name="event" value="'buttonClick'; onNationButtonClick; labelTF"/>"""
-    event = """<bind name="dispatch" value="'buttonClick'; 'offlineNationChanged'; {_spanishTab: %s}"/>"""
-    extra = replace(original,'className="NationButton"','className="OfflineSpainButton"')
-    extra = replace(extra,click,event%'true',2)
-    regular = replace(original,click,click+'\n\t\t\t'+event%'false',2)
-    source = replace(source,original,regular+'\n\t'+extra)
-    inset = block('ShipResearchInset')
-    marker = '<bind name="controller" value="lesta.dialogs.dock.controllers.ControllerResearchInset"/>'
-    panel = replace(inset,marker,marker+"""
-        <bind name="var" value="{_spanishTab: false}"/>
-        <bind name="catch" value="'offlineNationChanged'"/>
-        <bind name="watch" value="'_treeCountry'; _spanishTab ? 'Spain' : currentNationName"/>""")
-    panel = replace(panel,'_currentNationName: currentNationName','_currentNationName: _treeCountry')
-    buttons = """<bind name="repeat" value="nations; 'NationButton'; {currentNationName: currentNationName, onNationButtonClick: onNationButtonClick}"/>"""
-    panel = replace(panel,buttons,"""<block>
-                <bind name="repeat" value="nations; 'NationButton'; {currentNationName: _treeCountry, onNationButtonClick: onNationButtonClick}"/>
-            </block>
-            <block>
-                <bind name="instance" value="'OfflineSpainButton'; nations.length == %d ? {labelTF: 'Spain', currentNationName: _treeCountry} : null"/>
-            </block>""" % original_count)
-    nodes = ', '.join('{shipId: %s, x: 0, y: %d}'%(sid,i) for i,sid in enumerate(ids))
-    panel = replace(panel,"currentTreeNodes; 'ShipTreeElement'",
-                    "(_spanishTab ? ["+nodes+"] : currentTreeNodes); 'ShipTreeElement'")
-    panel = replace(panel,"currentBranchTypes; 'BranchTypeLabel'",
-                    "(_spanishTab ? [{x: 0, y: -1, nameIDS: 'IDS_CRUISER'}] : currentBranchTypes); 'BranchTypeLabel'")
-    panel = replace(panel,'(maxNodesHorizontal + 1) * blockWidth',
-                    '(_spanishTab ? 2 : (maxNodesHorizontal + 1)) * blockWidth',2)
-    panel = replace(panel,'(maxNodesHorizontal &gt; 10 ?', '(!_spanishTab &amp;&amp; maxNodesHorizontal &gt; 10 ?')
-    arrows = '<bind name="controller" value="lesta.dialogs.dock.controllers.ControllerArrowsPainter;'
-    panel = replace(panel,arrows,'<bind name="visible" value="!_spanishTab"/>\n\t\t\t\t\t'+arrows)
-    # Only the alternate presentation needs its own connector marks.
-    connector = """<block>
-                    <style>
-                        <position value="absolute"/>
-                        <hitTest value="false"/>
-                        <width value="2px"/>
-                        <height value="12px"/>
-                        <backgroundColor value="0x99FFFFFF"/>
-                    </style>
-                    <bind name="visible" value="_spanishTab"/>
-                    <bind name="left" value="blockWidth - 1"/>
-                    <bind name="top" value="54 + blockHeight * %d"/>
-                </block>"""
-    marker = '\n\t\t\t\t<block>\n\t\t\t\t\t<bind name="visible" value="!_spanishTab"/>'
-    panel = replace(panel,marker,''.join('\n\t\t\t\t'+connector%i for i in range(1,len(ids)))+marker)
-    updated = replace(source,inset,panel).replace('\n',nl).encode('utf-8')
-    ET.fromstring(updated)
-    return updated
-
-
 def stage(server,official,output):
     server,official,output = server.resolve(strict=True),official.resolve(strict=True),output.resolve()
     require(not output.exists() and not any(output.is_relative_to(p) for p in (server,official)),
@@ -151,8 +77,8 @@ def stage(server,official,output):
         require(Counter(n.get('shipid') for n in tree.findall('nation/ships/ship'))==before,'Changed ships')
         ET.indent(tree)
         files[path] = ET.tostring(tree,encoding='utf-8',short_empty_elements=False)
-    dock = MOD/'gui/unbound/dock.xml'
-    files[dock] = patch_dock((server/dock).read_bytes(),ids,count)
+    # Leave the shared research controller and its native repeat bindings
+    # untouched. The v115 fallback could blank every nation's ship list.
     build = json.loads((server/'data/modern-tech-tree.json').read_bytes())['build'].split('.')[-1]
     for size in ('small','big','tiny','tree'):
         folder = 'gui/nation_flag_tree' if size=='tree' else 'gui/nation_flags/'+size
@@ -174,7 +100,7 @@ def stage(server,official,output):
         target = output/path
         target.parent.mkdir(parents=True,exist_ok=True)
         target.write_bytes(data)
-    print('Spain:',len(ids),'ships,',len(files),'files, two native trees and one dock')
+    print('Spain:',len(ids),'ships,',len(files),'files, two native trees, stock dock')
 
 
 if __name__=='__main__':
