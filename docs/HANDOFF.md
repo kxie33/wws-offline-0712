@@ -1,0 +1,175 @@
+# 战舰世界 0.7.12 离线版项目交接
+
+## 快速接手
+
+本次核对日期为 2026-12-24。功能基线为 `dev` 的 `c20c0af`，本机已部署 Combat-v110。后续提交可能已经改变现场。这里的提交号用于查历史，不要据此回退分支或安装目录。
+
+1. 先按 [AGENTS.md](../AGENTS.md) 检查仓库、远端、分支和工作区。日常开发走 `dev → origin/dev`。未获明确指示不更新 `main`。遇到已有改动先报告并保留。
+2. **写代码在 `G:\WoWsOfflineDev\wws-offline-0712`，玩家运行的是 `G:\WWS-Offline-0712`。** 提交和部署是两件事。安装版有独有逻辑和数据，整目录覆盖会丢补丁。仅有 Git 仓库无法重建这台机器的游戏环境。
+3. 用户以实际游玩验证为主。先区分讨论、只读排查、制作补丁、实装。对局中可以看日志和在独立目录制作补丁。需要替换运行文件时等正常退出，不强关游戏。除非明确要求，不改玩家资产、账号、存档或官方客户端。
+4. 项目保留旧版 RTS 航母操作和 0.7.12 客户端。用户暂不做潜艇和新版航母玩法。行动以港口 F8 网页为主，新科技树的补充入口是 F9。原生剧情按钮已反复尝试，暂缓继续投入。
+5. 最近完成山本五十六、哈尔西战斗天赋和 38 件传奇升级品调整。已做自动化验证，实战复核项见文末。最近讨论的是科技树缺口，尚未决定新增哪个国家。额外战斗收益按用户选择默认暂停。
+6. 按需读 [部署和回退](#部署和回退)、[功能索引](#功能索引)、[历史故障](#历史故障与排查顺序)、[科技树与后续工作](#科技树与后续工作)。旧聊天里的数值和方案可能已被多次调整，定值前复查当前运行数据。
+
+## 本机目录与版本差异
+
+| 位置 | 用途和边界 |
+|---|---|
+| `G:\WoWsOfflineDev\wws-offline-0712` | Git 源码、工具、测试、少量客户端覆盖文件和文档。`dist` 是本机暂存与归档，默认忽略 |
+| `G:\WWS-Offline-0712` | 安装器生成的可玩目录。快捷方式执行 `C:\Windows\System32\wscript.exe "G:\WWS-Offline-0712\Start-0712.vbs"`。排错可用这里的 `Start-0712.cmd` 或 `.ps1` |
+| `G:\WoWsOfflineDev` | 玩家放置原作者说明、群友补丁和压缩包的地方。先比对清单、版本和同名文件，保留玩家自己的改动 |
+| `G:\Games\World_of_Warships` | 新版官方客户端，本次核对版本 15.11.0.13699633，仅作本地资料参考。`bin\13699633\idx` 配合 `res_packages`，勿混用旧的 `13533378` 索引。15.08 侧载包是另一套输入 |
+
+在仓库根目录打开 PowerShell。下文使用这些变量，重复使用前先核对实际构建号。
+
+```powershell
+$home0712 = 'G:\WWS-Offline-0712'
+$server = Join-Path $home0712 'server'
+$build = Join-Path $server 'client\bin\1219756'
+$mod = Join-Path $build 'res_mods\0.7.12.0'
+$py2 = Join-Path $home0712 'tools\python2-2.7.18\tools\python.exe'
+```
+
+### 源码与运行文件对照
+
+按 `git ls-files` 中 `server` 根目录的 79 个 Python 文件和 `port.css`、`port.js`，逐个对比安装版同名文件。共 81 个，其中 57 个字节相同，3 个仅换行或 BOM 有别，17 个有内容差异，4 个仅在仓库。此统计不含子目录、资源、数据库和二进制文件。
+
+| 文件 | 安装版情况与维护注意事项 |
+|---|---|
+| `arena_dispersion.py`、`port_store.py`、`port_tiny.py` | 仅换行或 BOM 差异。核对补丁时可以归一化比较，计算部署哈希时保留原字节 |
+| `BattleDefinitions.py`、`arena_afterbattle.py`、`arena_codec.py`、`arena_skills.py`、`arena_terrain.py`、`arena_weather.py`、`native_bootstrap.py`、`port_campaigns.py`、`port_items.py`、`port_ships.py`、`ship_extensions.py` | 这 11 个文件的内容差异限于 Python 2 的 `__file__` 路径解码，Windows 用 `mbcs`，其他平台用 UTF-8。合并时保留兼容处理 |
+| `arena_duel.py` | 本机有额外的导航、提前量、命中勋带和辅助开关，部分默认关闭。旧 `_commander_kill` 仍有定义，v110 已断开旧调用。勿再接回每 3 杀触发的旧逻辑，以免与 `arena_talents.py` 重复 |
+| `arena_air.py` | 本机有手动投弹椭圆第 2 项乘 0.5 的代码。当前 `_bomb_ellipse` 取第 1 项再调用 `arena_balance.dive_axes`，不能光看常数判定生效或再叠一层 |
+| `arena_effects.py` | 本机有额外的炮弹、命中和炸弹勋带处理。`FORCE_AP_BOMB_CITADEL` 为关闭状态 |
+| `arena_armor.py` | 本机 `DEPLETED_SECTION_HIT_FRACTION = 0.10` 处理耗尽分区上的有效穿入。判定被装甲挡住时不能由此发放伤害 |
+| `arena_navigation.py` | 本机预测转向的一处倍率为 30，仓库为 15。涉及集体转向、瞄准抖动时两边都要看 |
+| `arena_ballistics.py` | 仓库多一处面向 Python 3 的 `xrange` 兼容处理 |
+| `build_native_methods.py`、`build_port_ships.py`、`native_schema.py`、`ship_migration_scope.py` | 仅在仓库的构建或检查工具，安装目录未找到同名文件 |
+| `arena_shell_info.py`、`fps_limit_patch.py`、`service_level_patch.py`、`signal_flags_patch.py` | 安装目录额外的 4 个脚本，不计入上述 81 个。保留并检查它们的调用点 |
+
+启动链也有差异。两边 `Start-0712.cmd` 一致。安装版 `Start-0712.ps1` 缺少仓库的 `-SetLocalLogin` 和自动刷新 RTS 脚本的步骤，两处等待均为 60 秒，仓库为 12 秒和 10 秒。安装版 `tools` 没有完整的仓库工具集。不要直接用仓库启动脚本替换现用版本。
+
+### 数据、客户端和存档
+
+- 安装版 `server\client` 包含 `bin`、`res_packages` 和 `steam_api.dll`。原版构建号为 `0.7.12.1219756`，覆盖目录名为 `0.7.12.0`。这两个数字不同是正常现象。
+- 本次仓库的 `server\data` 仅见忽略的 `arp-roster.json`，没有完整客户端、存档、状态或嵌入式 Python 2。安装版 `$server\data` 含 `ships.json`、`items.json`、`ship-extensions.json`、`arena_battle.json`、`arena_air.json`、`arena_main_slots.json`、`arena_visual_slots.json`、`arena_sections.json`、`arena_terrain.json`、`arena_skills.json`、`native-schema.json`、`native-research.json`、`modern-tech-tree.json`、`imported_torpedoes.json` 等。行动还有 `$server\newport.json`、其他场景文件、`operation_art.json` 和 `operation_voices`。
+- 客户端覆盖集中在 `$mod`，常查 `scripts.zip`、`content\offline_ships.json`、`content\native-research.json`、`gui\lobby\shipstree.xml` 和 `shipstree_NA.xml`、`gui\lobby\moduletree`、`gui\modernization_icons`、`texts\<语言>\LC_MESSAGES\global.mo`。仓库的 `client_mods\0.7.12.0` 只跟踪三份独立模块树 XML，本次与安装版一致。
+- **`$server\saves\qa-0712.sqlite3` 是玩家实际存档。** `WWS0712_UI_TEST=1` 对应 `qa-0712-ui-test.sqlite3`。测试前核实所用进程的环境及数据库路径。`saves\f8-mode.txt` 和 `saves\operation-voice.txt` 保存模式或语音选择。登录信息、密钥、会话、数据库、日志、备份和游戏资源均留在本机。
+- 参考 [开发说明](DEVELOPMENT.md) 时注意，安装目录本次未见 `server\schema-source` 或 `server\state\superships\package\xi-command.json`。重新生成前应核对输入是否存在，勿用空表覆盖运行数据。
+
+## 部署和回退
+
+### 先定位实际执行链
+
+安装版 `Start-0712.ps1` 启动 Rust 服务 `server\target\debug\wws-local-server.exe`、嵌入式 Python 2.7.18 的 `port_worker.py` 和受保护的旧版客户端。`server\network\Start-GuardedGame.ps1`、本机网络保护与登录配置要保留。`port_tiny.py`、`port_web.py` 提供本地网页。仓库内现成的可执行文件也要先核对版本。
+
+| 要验证的东西 | 优先看哪里 |
+|---|---|
+| 进程是否就绪、是否刚重启 | `$server\state\game-start.log`、`ready.json`、`worker-ready.json`，同时看修改时间和进程，避免读到上次残留 |
+| 开局、编队、异常和结算 | `$server\state\port-worker.log`、`port-worker.err`、`server.out`、`server.err` |
+| 客户端脚本、模型和界面 | `$build\profile\python.log`、`python_1.log`、`python_2.log`、`debug.log`，另查 `$build\Logs\monitor*.log`、`crashes`、`Reports` 和 `preferences.xml` |
+
+先记本局时间、模式、舰船 ID、波次、剩余时间和最后操作。对齐两端日志，只摘取必要且脱敏的片段。若在实时排查，先保留当前会话的证据，避免重启后日志轮换。
+
+```powershell
+Get-Content -LiteralPath "$server\state\port-worker.err" -Tail 60
+Get-Content -LiteralPath "$build\profile\python.log" -Tail 80
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\server\arena_duel.py', "$server\arena_duel.py"
+```
+
+### 从开发到实装
+
+1. **定基线。** 核对 Git 和现场文件，记录部署前哈希、编码、版本和依赖。从 `git show <基线提交>:server/<文件>` 取旧源码，分别对照现有安装文件与本次 Git 修改。对差异文件只移入本次需要的改动，无法判定的重叠部分保留现场并报告。
+2. **独立制作。** 在新的本地 `dist\Combat-v<新编号>` 等目录准备待部署文件、清单和隔离测试。运行模块需兼容 Python 2.7，含中文的源文件保留编码声明。开发工具多用 Python 3。检查解释器和模块的 `__file__`，避免测试无意导入缺少数据的仓库副本。
+3. **按改动验证。** 基础检查可用 `python -B tests/test_public_math.py`、`python -B tools/check_public.py`、`git diff --check`。战斗改动再用本机 Python 2 和匹配的运行数据执行相关测试，覆盖正常战斗和行动。涉及存档用隔离库。检查客户端 ZIP、表、图标及本地化对应关系。公共数学测试不能替代实战。
+4. **按清单部署。** 用户要求实装时，确认客户端和本套服务已退出。复核每个目标仍为预期旧哈希，先保存原件，标记新增文件，再按清单替换和复验。`scripts.zip` 与 `state\native-rts-controls-installed.json` 同步更新。新旧哈希不符就停在对应文件，查清其他补丁的来源。
+5. **失败恢复。** 逐项对照清单核实当前文件仍为这次写入的版本，保留现场后按相反顺序恢复相应备份。新增文件单独处理，避免覆盖后续补丁。只回退本次变更，不动玩家存档。重新核验相关文件和启动日志。
+6. **交付。** 按根目录 Git 规则只提交相关源码、测试或文档，使用英文提交信息并推送 `origin/dev`。分别报告提交号、部署情况、自动化结果和仍需玩家验证的场景。不要将 `dist`、游戏内容或私人运行文件加入提交。
+
+### v110 实例与检查边界
+
+- 仅在本机保留的 `dist\Combat-v110\install-manifest.json` 记录 30 个目标。6 个服务端脚本中 `arena_talents.py` 为新增，另有 `scripts.zip`、对应状态 JSON 和 22 份 `global.mo`。29 份原件在各目标旁的 `.before-combat-v110.bak`。`audit`、`run`、`live` 和测试日志供回查。以清单确定实际部署范围，暂存目录可能含额外文件。
+- 在本机仍处于这一版本时可运行 `python -B dist/Combat-v110/install.py check`，只检查该批文件和备份。后续补丁重写同一路径会使旧检查失效。这个脚本绑定特定路径与哈希，无参数会生成清单，`install` 也不能当作通用更新命令。
+- `tools/native_balance.py` 用嵌入式 Python 2 处理现有客户端脚本包，依次传入源 ZIP、新目标 ZIP、当前状态清单路径，输出还包括目标路径加 `.json` 的新清单。`tools/unique_upgrades.py` 用 Python 3 读取 `$mod`，把升级品资源和文本写到独立输出目录。先核对当前版本的参数和输入，不要将原文件用作输出。
+- 仓库检查有一项已知限制，`tools/check_public.py` 的路径规则未覆盖 `client_mods/0.7.12.0/gui/lobby/moduletree/` 内的 `PJSB700.xml`、`PJSB701.xml`、`PJSC718.xml`。在交接前已有这 3 项报告，文件受 Git 跟踪且对应港口修复。保留它们，新增报告单独调查。
+
+下面的 PowerShell 命令已在本机从仓库根目录跑通 16 项天赋和升级品测试，沿用前面的路径变量。它使用 v110 留存的测试副本与实际安装的服务端，适合复查这次部署。开发新功能时另建对应的测试目录，避免跑到旧用例。输出的 `port_arena.py` 应来自安装目录。
+
+```powershell
+@'
+import os, sys, unittest
+sys.path.insert(0, sys.argv.pop(1))
+import ship_extensions, arena_air, native_bootstrap, port_arena
+sys.path[:0] = ['dist/Combat-v110/live/tests', 'dist/Combat-v110/live/tools']
+print(os.path.abspath(port_arena.__file__))
+unittest.main(module=None)
+'@ | & $py2 -B -E -s - "$server" test_arena_talents test_unique_upgrades
+```
+
+## 功能索引
+
+以下脚本默认位于 `server/`。括号里的提交可用于查看具体改动。历史入口另见 [README](../README.md)、[15.08 侧载说明](SIDELOAD-1508.md) 和 [传奇舰长与升级品](LEGENDARY-v110.md)。
+
+| 领域 | 已有实现与定位 |
+|---|---|
+| 港口和模式 | `port_worker.py`、`port_web.py`、`port_arena.py`、`arena_objectives.py`。联合作战、随机战、不对称一 6 对 9 低两级、二 6 对 12 低三级、超级挑战 4 对 20。随机战 III–V 级压到上下一级。区分正常结束、提前回港和行动目标结算 |
+| 行动 | `operation_center.py`、`operation_tiers.py`、`scenario_catalog.py`、`operations.py`、`operation_scenarios.py`、`newport.py`。F8 分 III–VI、VI–VII、VIII–IX、IX–XI 四档，近岸 9 项，其他各 15 项。档位影响抽舰和脚本，允许跨档选择。旧的无前缀标识归 VIII–IX |
+| 目标、增援和播报 | `operation_coast.py`、`operation_support.py`、`operation_voice.py`。本地脚本控制触发和路线。纽波特防线、猛禽维修护送、杀人鲸西北撤离各有条件。杀人鲸保留基地驱逐舰烟幕，不给玩家维修船。部分机场用固定航母群代替，运输船可由禁用武装的舰船扮演。播报检查语言选择和本地资源，缺失时看文字提示 |
+| 军团、AI 与对话 | `port_clan.py`、`port_division.py`、`division_board.py`、`ocean_tactics.py`、`arena_radio.py`、`arena_dialogue.py`。煤炭招募含稀有 ARP，最多编入 11 名队友。优先原舰，跨级临时换同舰种，保护任务舰。普通随机抽取友军排除 ARP。远海歼灭试验单舰性格。快捷指令响应、军团出战记忆和沉没后闲聊均在本地处理，行动禁用沉没敌舰闲聊 |
+| 经济、战役和挑战 | `battle_economy.py`、`reward_board.py`、`port_boxes.py`、`port_tasks.py`、`port_campaigns.py`、`epoch_campaign.py`。F8 内置收益面板保留推荐值，额外发放默认暂停。别同时开启旧外置 BattleRewards。检查信号旗、会员、行动首通、组队和箱子各自结算，避免重复发放。已接旧版四战役和五个时代相关内容 |
+| 武器与防护 | `arena_fire.py`、`arena_ballistics.py`、`arena_armor.py`、`arena_effects.py`、`arena_torpedoes.py`、`arena_terrain.py`。移植鱼雷只恢复能核对发射架和弹药的舰。北上双弹种，深水雷按用户约定排除驱逐舰和潜艇，允许命中巡洋舰。AI 开火前增加弹道地形检查 |
+| 舰长和升级品 | `arena_talents.py`、`arena_skills.py`、`arena_balance.py`、`arena_fitting.py`、`arena_superships.py`。v110 山本首杀与五杀，哈尔西多目标伤害与双杀，按玩家实际表现跨波统计。原有 20 件、补充 14 件和 XI 级 4 件。普通大和与 ARP 专用强化需分别核对 |
+| 舰船数据与研发 | `ship_extensions.py`、`port_ships.py`、`port_tech_tree.py`、`port_catalog.py`、`port_arsenal.py`。先查舰船 ID，再查舰体、模块 ID、前置研发、售价及商店类别。区分原生研发、F9、兵工厂和高级商店 |
+
+### ARP 与航母的保留项
+
+以 `arena_balance.py`、`sekiryu.py`、`arena_air.py` 和安装版实际装备为准。下表记录基础值和差异，面板、舰长、升级品和消耗品可改变实战结果。
+
+| 舰组 | 识别和回归重点 |
+|---|---|
+| VIII 金刚级 | 金刚、比叡、雾岛、榛名，基础 85,000 HP。保留各自专属升级品、金刚日蚀和榛名维修领域。特殊 AP 内部弹道已从比叡移给金刚，金刚 65,000 金币，其他三艘 50,000（`6bb7387`） |
+| VIII 妙高级 | 基础 62,000 HP。妙高为 AP 连发和装甲强化，足柄偏雷击，羽黑偏 HE，那智偏炮雷。开炮暴露 12 秒。检查升级品槽位、鱼雷射界和装填时区分四个舰船 ID |
+| IX 高雄级 | `PJSC708` 高雄和 `PJSC718` 摩耶，基础 72,000 HP。高雄偏炮雷与隐蔽，开炮暴露 8 秒，仅适用于高雄。摩耶偏主副炮和防空。前述三组均延长过纳米修复，勿再给下列三艘叠加 |
+| 大和与武藏 | `PJSB700`、`PJSB701`，基础 146,220 HP。保留完全纳米修复、高速 AP 和专属引信。武藏有 AP 与 HE 两类副炮。合并侧载包遇同 ID 的大和时保留本项目版本 |
+| XI 赤龙 | `PJSA711`，黄色发光涂装、独立舰载机、千早群像和伊欧娜技能、纳米工场和克莱因力场。区分甲板停机位、机库容量和可出动编队数。近距离手动投雷、改向和带弹取消 F 返航均有专项修复 |
+
+## 历史故障与排查顺序
+
+| 现象 | 先查什么、哪些方案踩过坑 |
+|---|---|
+| 港口进不去或卡在登录后 | 先分清服务未就绪、港口初始化、装备预览和战斗加载。曾因移植价格查错键、升级品注册槽位不对、移植模块和客户端树不匹配而卡住。查 `dcf37b0`、`7974533`、`a8f3760`。加载慢还需排查大量对象构建与回收，不能仅靠延长等待 |
+| 从高雄切到大和后，炮塔、船体、引擎和雷达仍显示高雄 | 独立的 `PJSB700`、`PJSB701`、`PJSC718` 模块树已补齐（`d5fe013`）。验证时来回切舰并分别打开四栏。树、武器说明和战斗参数分属不同层，尤其 HE/AP 分装填、弹速、技能和升级品文本要逐项核实 |
+| 赤龙港口转圈、进战斗才显示，或飞机异常 | 查本机涂装使用的模型路径、网格段和特效挂点（`eb6eb90`、`bf9e79b`）。使用纳米工场时应在载具激活后向 Avatar 发送机库更新（`030fb6a`） |
+| 模型仍在移动，倒计时、血条和操作一起冻结 | 服务端可能还在跑。先看同一时刻客户端首个异常，再对照火炮挂点、炮管编号、副炮索引、防空目标数组和舰载机节点。曾见里加需 4 个防空目标位只收到 3 个。单次越界也可能未导致冻结，不能推断为所有舰船共用的副炮数量上限（`78cc2ea`、`264d877`） |
+| 远海歼灭第三波以后无名无血条，能打中，按 X 无法锁定 | 复用旧身份、仅在刷新时新建身份曾失败，甚至丢失玩家视角。保留 `bfa397a` 的做法，开局预登记所有增援拥有者，分波启用各自舰体，独立记录战绩。当前 `annihilation` 共 9 波 × 8 艘敌舰，含己方共登记 81 个身份。开局日志的 `players 33` 仅含初始编组。登记数和同屏数分开看，不能把历史 24 或 96 当作引擎硬上限。顶部隐藏和 Tab 计分板也要分别验 |
+| 普通战斗偶见船体可见、开炮后才恢复锁定 | 先查 `arena_vision.py` 的发现、开炮暴露、隐蔽切换和实体更新时序。和固定从某一波开始整批失锁分开复现。远海用 `tests/test_arena_asymmetric.py` 的 `test_open_sea_registers_unique_reinforcements` 回归 |
+| 编队转向时走走停停、瞄准抖动 | 已将离线战斗模拟频率从约 63 Hz 降到 21 Hz，客户端按原生 7 Hz 时钟同步，舰队位置重采样（`bc244c5`、`595cda8`）。玩家复测有改善，最初卡顿的唯一原因未定。重点复测友舰相距 3–5 km 同时转向、波次刷新和密集开火 |
+| AP 显示击穿却只打约一成，或核心区很少 | 分开看入射角、跳弹、穿透的装甲层、实际进入的分区、引信起爆点、过穿和分区耗尽。`8fb5f08` 已要求保底伤害必须穿入有效舰体。邓肯等个案仅凭勋带不足以认定误判。穿透炮塔也不等于命中核心区 |
+| 岛上空气墙、AI 对山开火 | `3ffd381` 增加预判和行动地形加载。若仍复现，记录地图、坐标、炮种、仰角与碰撞点，分别查船体水线碰撞、炮弹高程和 AI 选靶。不要全图缩小碰撞体。舰体弹孔已获玩家确认，避免重复放大 |
+| 原生剧情按钮点亮却无响应、网页选完进不了战斗 | 优先 F8 选择并确认，必要时关网页后从随机战入口开始。检查本地服务、保存的模式、船只条件和排队回包。旧版原生覆盖按钮曾遮掉整个页面。战斗修改器的弹窗也曾触发崩溃，优先用既有快捷键和聊天反馈，注意中文编码 |
+
+## 科技树与后续工作
+
+### 当前覆盖范围
+
+以下统计针对本机快照。先分清服务端能识别舰船、港口能显示、能沿前置研发、能购买和能正常进战斗这几层。
+
+- [侧载记录](SIDELOAD-1508.md) 的 1,043 个 ID 含 410 条原始、629 条扩展和 4 条运行时记录，含变体和活动舰。34 艘新增航母沿用旧版 RTS，16 艘另有 F9 研发入口。侧载文档记录合并当时的获取方式，之后部分船又接入了原生研发。
+- 安装版两份原生科技树 XML 一致，368 个节点，按研发关系从 9 个 I 级起点可达 333 个。剩余有特殊和独立获取节点。新增的 150 个原生节点含 2 个起点和 148 条接入关系，仍需区分单舰体展示和完整多模块升级。23 艘常规 XI 级中 21 艘接入原生，鹰和达拉纳走 F9。
+- 用本机 15.11 常规研发清单，排除抢先体验、潜艇和航母后比较 377 艘水面舰。美、日、英、苏、德、法、意、泛亚、英联邦合计 309 艘已对应。其余 68 艘可在本地解析舰船数据，但缺少完整的独立国别研发路线。该统计不代表每艘都已进战斗实测。
+
+| 待处理 | 数量 | 当前兼容映射 |
+|---|---:|---|
+| 泛美 | 21 | 10 艘巡洋舰沿用泛美，8 艘驱逐舰和 3 艘战列舰归美国 |
+| 欧洲 | 24 | 16 艘驱逐舰借波兰，7 艘战列舰和 1 艘巡洋舰借德国 |
+| 荷兰 | 13 | 借德国 |
+| 西班牙 | 10 | 借意大利 |
+
+若继续做原生科技树，建议从已有国籍基础的泛美小分支试起。先核对数字 ID 与别名、国旗和舰长国籍、前置经验、两个区域 XML、模块树、购买与出售、原有玩家的持有状态。不同版本的短代码会冲突，需特别核实卡斯蒂利亚与威尼斯。保留原有获取途径直到新路线可用。
+
+### 下次验证建议
+
+1. v110 本机归档 `dist/Combat-v110/deployed.log` 记录当时 252 项测试通过。这是历史测试结果。实战建议用山本跨波拿首杀和五杀，用哈尔西对六舰各打够 20% 并在 10 秒内双杀。核对队聊、有限消耗品、冷却、恢复、隐蔽和本局重复触发条件。详见 [v110 数值表](LEGENDARY-v110.md)。
+2. 用普通大和检查第六槽精度升级品和第三槽叠加，再切 ARP 大和验证专用项。参考 `tests/test_arena_talents.py`、`tests/test_unique_upgrades.py`、`tests/test_arena_balance.py`。另 11 位新舰长目前只完成候选评估，未加入招募名单。
+3. 多波次与移植舰优先检查锁定、挂点和战绩统计。夜间照明、精细地图实体、新版独有机制和替代式任务目标仍有差距。齐格飞 E 已退出常规使用（`9ac1ce5`），保留的实验代码不代表完整可用。
+4. 后续若更换安装路径、部署方式或研发映射，更新这份快照的基线和相关段落即可。新会话无需读完历史聊天，也不要据旧测试任务再次给玩家发船、发资源或清理账号。

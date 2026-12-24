@@ -2,6 +2,12 @@
 
 本规则适用于整个仓库及后续所有 Codex 会话。
 
+## 新会话先读
+
+新开的 Codex Chat 请优先阅读 [项目交接文档](docs/HANDOFF.md) 的「快速接手」和「本机目录与版本差异」，再按任务查阅相应章节。文档记录的是上次核对的快照，开始工作时仍须执行下方 Git 检查。涉及部署时重新比对安装目录，保留本机独有的改动和存档。
+
+## 仓库与分支
+
 - 本地项目路径为 `G:\WoWsOfflineDev\wws-offline-0712`。
 - `origin` 必须指向用户的 Fork `https://github.com/kxie33/wws-offline-0712.git`。未经用户明确要求，不得修改 Git Remote 配置。
 - `dev` 追踪 `origin/dev`，用于日常开发、功能修改、实验、Bug 修复和测试。
