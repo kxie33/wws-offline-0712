@@ -31,6 +31,8 @@ CLASSES = {'AirCarrier': '航空母舰', 'Battleship': '战列舰', 'Cruiser': '
            'Destroyer': '驱逐舰', 'Submarine': '潜艇'}
 TIERS = ('', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI')
 PAN_CRUISERS = ['PVSC%03d'%n for n in range(101,111)]
+PAN_DESTROYERS = ['PVSD0%d'%i for i in range(13,20)] + ['PVSD010']
+PAN_BATTLESHIPS = ['PVSB018','PVSB019','PVSB010']
 if not all(code in TECH_TARGETS and ROUTES.get(TECH_TARGETS[code]['id'],{}).get('code')==code
            for code in PAN_CRUISERS):
     PAN_CRUISERS = []
@@ -40,7 +42,11 @@ def shop_lines():
     """Only expose lines backed by complete native routes on this installation."""
     lines = {}
     if PAN_CRUISERS:
-        lines['pan-america'] = ('Pan_America','泛美',[('巡洋舰',PAN_CRUISERS)])
+        groups = [('巡洋舰',PAN_CRUISERS)]
+        if set(PAN_DESTROYERS + PAN_BATTLESHIPS) == {
+                r['code'] for r in ROUTES.values() if r.get('region')=='Pan_America'}:
+            groups.extend([('驱逐舰',PAN_DESTROYERS),('战列舰',PAN_BATTLESHIPS)])
+        lines['pan-america'] = ('Pan_America','泛美',groups)
     for region,page,groups in (
             ('Europe','波兰',[('驱逐舰',['PWSC101']+['PWSD1%02d'%i for i in range(2,12)]),
                               ('驱逐舰分支',['PWSD2%02d'%i for i in range(5,11)]),

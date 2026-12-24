@@ -121,6 +121,8 @@ def _native_research():
     # Project the whole line before checking parent nations. The original
     # package still describes the stock 1219756 crew and equipment pools.
     expected = {
+        'Pan_America': ({'PVSB018','PVSB019','PVSB010','PVSD010'}
+                        | {'PVSD0%d'%i for i in range(13,20)}),
         'Spain': {'PSSC%d'%i for i in range(101,111)},
         'Netherlands': {'PHSC%d'%i for i in range(101,111)} | {'PHSC018','PHSC019','PHSC010'},
         'Europe': ({'PWSC101'} | {'PWSD%d'%i for i in range(102,112)}
@@ -135,7 +137,7 @@ def _native_research():
                 or any(r.get('region')!=nation for r in group.values())):
             raise ValueError('Incomplete research nation: '+nation)
         for sid,row in group.items():
-            legacy = 'Italy' if nation=='Spain' else 'Germany'
+            legacy = {'Spain':'Italy', 'Pan_America':'USA'}.get(nation,'Germany')
             if nation=='Europe' and row['code'].startswith('PWSD'):
                 legacy = 'Poland'
             if SHIPS[sid]['nation']!=legacy:

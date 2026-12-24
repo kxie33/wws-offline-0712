@@ -198,7 +198,8 @@ class XiPortTests(unittest.TestCase):
         import port_tech_tree as tree
         routes = port_ships.NATIVE_RESEARCH
         regional = 'europe' in tree.SHOP_LINES
-        self.assertEqual(len(routes), 207 if regional else 160 if tree.PAN_CRUISERS else 150)
+        extended = any(r.get('region')=='Pan_America' for r in routes.values())
+        self.assertEqual(len(routes), 218 if extended else 207 if regional else 160 if tree.PAN_CRUISERS else 150)
         self.assertEqual(len(set(routes).intersection(SUPERSHIPS)), 22 if regional else 21)
         self.assertFalse(set(routes).intersection(row['id'] for row in tree.GOLD_TARGETS.values()))
         for sid, route in routes.items():

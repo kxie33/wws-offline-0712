@@ -14,6 +14,41 @@ import port_ships as ps
 
 
 class SurfaceModules(unittest.TestCase):
+    def test_pan_american_destroyer_and_battleship_forks(self):
+        import native_bootstrap, port_arena, port_crew
+        from port_tech_tree import SHOP_LINES, TECH_TARGETS, apply
+        groups = SHOP_LINES.get('pan-america', (None,None,[]))[2]
+        if not any(r.get('region')=='Pan_America' for r in ps.NATIVE_RESEARCH.values()):
+            self.skipTest('Pan-American forks not installed')
+        self.assertEqual([len(g) for _,g in groups],[10,8,3])
+        state = native_bootstrap.starter(qa=True)
+        state['slots'] = 21
+        state['wallet'].update(freeXP=10000000,credits=1000000000)
+        for title,group in groups:
+            for code in group:
+                sid = TECH_TARGETS[code]['id']
+                row = ps.NATIVE_RESEARCH[sid]
+                args = dict(ship=[code],operation=['research'])
+                if row['parent']:
+                    args['parent'] = [ps.NATIVE_RESEARCH[row['parent']]['code']]
+                apply(state,args)
+                apply(state,dict(ship=[code],operation=['buy']))
+                for mid in row.get('upgrades',{}):
+                    apply(state,dict(ship=[code],operation=['module-research'],module=[mid]))
+                if code.startswith('PVSC'):
+                    continue
+                self.assertEqual(ps.SHIPS[sid]['nation'],'Pan_America')
+                self.assertEqual(port_crew.crew_nation(sid),'USA')
+                self.assertGreater(ps.shop_price(ps.SHIPS[sid]),0)
+                self.assertRaises(ValueError,ps.buy_special,state,sid)
+                if code.startswith('PVSD'):
+                    self.assertTrue(port_arena.native_ship(state,sid)['tubes'])
+        self.assertEqual(state['slots'],0)
+        for code,parent,kind in [('PVSD013','PVSC103','_Suo'),('PVSB018','PVSC107','_Artillery')]:
+            row = ps.NATIVE_RESEARCH[TECH_TARGETS[code]['id']]
+            self.assertEqual(row['parent'],TECH_TARGETS[parent]['id'])
+            self.assertEqual(ps.SHIPS[row['parent']]['modules'][str(row['module'])]['type'],kind)
+
     def test_imported_column_headers_match_stock_unit_types(self):
         from ship_extensions import CLIENT_DATA
         import xml.etree.ElementTree as ET

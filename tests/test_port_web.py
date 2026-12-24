@@ -301,7 +301,8 @@ class PortWebTests(unittest.TestCase):
         html = self.page('tech-tree')
         from port_tech_tree import ROUTES, PAN_CRUISERS, SHOP_LINES
         if 'europe' in SHOP_LINES:
-            self.assertEqual((len(TECH_TARGETS),len(GOLD_TARGETS)),(268,522))
+            extended = any(r.get('region')=='Pan_America' for r in ROUTES.values())
+            self.assertEqual((len(TECH_TARGETS),len(GOLD_TARGETS)),(277,511) if extended else (268,522))
         else:
             self.assertEqual(len(TECH_TARGETS), (230 if PAN_CRUISERS else 222) if ROUTES else 129)
             self.assertEqual(len(GOLD_TARGETS), 542 if ROUTES else 621 if EXTRA_RTS else 370)
@@ -406,7 +407,8 @@ class PortWebTests(unittest.TestCase):
         self.assertIn('/'+page,self.page('shop'))
         self.assertEqual(len(PAN_CRUISERS),10)
         html=self.page(page)
-        self.assertEqual(html.count('<article '),10)
+        total=21 if 'id="PVSB010"' in html else 10
+        self.assertEqual(html.count('<article '),total)
         self.assertIn(u'免费研发',html)
         self.assertIn(u'先研发 IX 级',html)
         self.assertIn(u'无法完成',self.page(page,form=self.form(page),ship='PVSC110',
@@ -455,7 +457,7 @@ class PortWebTests(unittest.TestCase):
                 self.assertEqual(saved['wallet']['credits'],credits)
         self.assertIn(u'无法完成',self.page('shop',form=self.form('shop'),item=sid,operation='buy'))
         self.assertEqual(self.state()['wallet'],saved['wallet'])
-        self.assertIn('10 / 10',self.page(page))
+        self.assertIn('10 / %d'%total,self.page(page))
 
     def test_pan_gold_bundle_and_native_research_share_one_hull(self):
         import port_ships as ps
