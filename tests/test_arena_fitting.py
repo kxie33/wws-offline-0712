@@ -206,6 +206,16 @@ class ArenaFittingTests(unittest.TestCase):
             tree = record.get('$components', {}).get('ShipUpgradeInfo', {}).get('$set', {})
             units = [records[k] for k in tree if k in records and records[k]['typeinfo']['type'] == 'Unit']
             if units and record['group'] == 'special' and ship['species'] != 'AirCarrier':
+                # The client template retains its original group. Researchable
+                # variants must point to stock, never displace it on first fit.
+                upgrades = port_ships.NATIVE_RESEARCH.get(sid,{}).get('upgrades',{})
+                variants = [u for u in units if tree[u['name']]['$set'].get('prev')]
+                self.assertEqual({str(u['id']) for u in variants},set(upgrades),ship['name'])
+                for unit in variants:
+                    base = tree[unit['name']]['$set']['prev']
+                    self.assertEqual(records[base]['typeinfo']['species'],unit['typeinfo']['species'])
+                    self.assertFalse(tree[base]['$set']['prev'])
+                units = [u for u in units if u not in variants]
                 expected = {'_' + unit['typeinfo']['species'][:-4]: unit['id'] for unit in units}
                 self.assertEqual(len(expected), len(units), ship['name'])
             self.assertEqual({k: v for k, v in zip(types, words[1:10]) if v}, expected, ship['name'])

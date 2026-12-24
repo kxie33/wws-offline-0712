@@ -374,6 +374,20 @@ class PortWebTests(unittest.TestCase):
             self.assertEqual(saved['slots'],state['slots']-i-1)
             self.assertTrue(port_arena.native_ship(saved,sid)['guns'])
             self.assertEqual(port_ships.SHIPS[sid]['costGold'],0)
+            for key,unit in port_ships.NATIVE_RESEARCH[sid].get('upgrades',{}).items():
+                if unit['type']=='_Hull' and i+1<len(PAN_CRUISERS):
+                    child=PAN_CRUISERS[i+1]
+                    if port_ships.NATIVE_RESEARCH[TECH_TARGETS[child]['id']]['module']==int(key):
+                        self.assertIn(u'无法完成',self.page(page,form=self.form(page),ship=child,
+                                                       operation='research',parent=code))
+                self.assertIn('name="module" value="%s"'%key,self.page(page))
+                for op,msg in [('module-research',u'配件已研发'),('module-fit',u'配件已安装')]:
+                    self.assertIn(msg,self.page(page,form=self.form(page),ship=code,module=key,operation=op))
+                xp-=unit['costXP']
+                credits-=unit['costCR']
+                saved=self.state()
+                self.assertEqual(saved['wallet']['freeXP'],xp)
+                self.assertEqual(saved['wallet']['credits'],credits)
         self.assertIn(u'无法完成',self.page('shop',form=self.form('shop'),item=sid,operation='buy'))
         self.assertEqual(self.state()['wallet'],saved['wallet'])
         self.assertIn('10 / 10',self.page(page))

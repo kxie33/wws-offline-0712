@@ -109,6 +109,8 @@ main{padding:75px 3% 26px}
 .panCost,.panPath button{display:block;width:100%;margin:10px 0 0;padding:9px 2px;font-size:14px;color:#c7dae0;background:rgba(0,24,39,.52)}
 .panPath button{background:#13685f;border-color:#55cbba;color:white}
 .panPath button:hover,.panPath button:focus{background:#20877a;border-color:#b7fff0}
+.panPath .unitAction,.techTree .unitAction{display:block;border-top:1px solid #375a6d;margin-top:10px;padding-top:9px;color:#99ded3;font-size:13px}
+.unitAction button{display:block;margin:5px auto 0}
 @media(max-width:930px){.panPath article{width:48%}.panPath article:after{display:none}.panSummary{flex-wrap:wrap}.panSummary h1{font-size:22px}}
 .techNations{display:flex;flex-wrap:wrap;margin:16px 0 32px}
 .techNations a{margin:0 10px 6px 0}

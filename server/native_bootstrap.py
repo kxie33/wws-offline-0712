@@ -80,6 +80,9 @@ def write(streams,queue=False,state=None):
             state=load_profile()
         version,created,clock,maps,disabled,tutorial,active=account_calls(state['activeShip'])
         dock={k:state[k] for k in DOCK_FIELDS}
+        from port_ships import client_ship, client_storage
+        dock['ships']=[(sid,client_ship(sid,data)) for sid,data in dock['ships']]
+        dock['storage']=client_storage(dock['storage'])
         # Keep the same map index on both sides of the port / arena handoff.
         # This local metadata is not part of the native message sequence.
         from BattleDefinitions import dock_map_keys

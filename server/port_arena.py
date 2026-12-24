@@ -104,12 +104,25 @@ def native_ship(state,sid):
     row=dict(state['ships']).get(sid)
     if not row or not row[0] or sid in state.get('locked',{}):raise ValueError('No available ship')
     modules=port_ships._installed(port_ships.SHIPS[sid],row[2])
+    upgrades=port_ships.NATIVE_RESEARCH.get(sid,{}).get('upgrades',{})
+    improved=upgrades.get(str(modules['_Hull']))
+    control=upgrades.get(str(modules.get('_Suo')))
+    if improved:
+        # The new hull retains the original mesh, weapon mounts and consumables.
+        # compact() independently transmits the actual fitted module to the client.
+        modules['_Hull']=improved['prev']
     hull=str(modules['_Hull'])
     hp=CATALOG['health'][str(sid)][hull]
     motion=CATALOG['motion'][str(sid)][hull]
     crew=next((r for r in state['crews'][1] if state['crews'][2][0].get(r[0])==sid),None)
     camo=next((k for k in row[3][1][0] if port_items.ITEMS[k]['kind']!='Flags'),0)
     stats=loadout(sid,modules)
+    if improved:
+        hp=improved['health']
+        motion=[motion[0],motion[1],improved['rudder']]
+    if control and stats['guns']:
+        stats['guns']=dict(stats['guns'],fireControl={
+            str(modules['_Suo']):(control['reach'],control['sigma'])})
     if sid==sekiryu.SHIP:
         hp=arena_balance.sekiryu_hp(hp)
     if sid==port_ships.SIEGFRIED_E:

@@ -195,6 +195,14 @@ def apply(state, params):
     if sid is None:
         raise ValueError('No native ship for this line entry')
     operation = field(params, 'operation')
+    if sid in ROUTES and operation in ('module-research','module-fit'):
+        key = field(params,'module')
+        if key not in ROUTES[sid].get('upgrades',{}):
+            raise ValueError('Unknown research module')
+        fit = operation=='module-fit'
+        port_ships.apply(state,'BuyAndInstallUserComponent' if fit else 'ExploreUserComponent',
+                         dict(shipID=sid,ucID=int(key)))
+        return '配件已安装' if fit else '配件已研发'
     if sid in ROUTES and operation in ('research','unlock-super'):
         if operation!='research':
             raise ValueError('Use regular research for a connected branch')
@@ -306,6 +314,38 @@ def actions(ship, code, state, dock, nonce):
             '<input type="hidden" name="ship" value="%s">%s</form>') % (code, nonce, code, controls)
 
 
+def module_actions(ship, code, state, dock, nonce, path='/tech-tree'):
+    sid = installed_id(ship)
+    units = ROUTES.get(sid,{}).get('upgrades',{})
+    if not units or sid not in dock:
+        return ''
+    owned, unused, packed, systems = dock[sid]
+    fitted = port_ships._installed(SHIPS[sid],packed) if owned else {}
+    rows = []
+    for key,unit in sorted(units.items(),key=lambda pair:pair[1]['type']):
+        mid = int(key)
+        label = ('B 舰体 · %s HP'%format(unit['health'],',') if unit['type']=='_Hull'
+                 else '火控 · 射程 +%.0f%%'%((unit['reach']-1)*100))
+        if mid in fitted.values():
+            rows.append('<div class="unitAction">%s · 已安装</div>'%label)
+            continue
+        if mid not in state['storage']:
+            op, text = 'module-research','研发 · %s 经验'%format(unit['costXP'],',')
+        elif not owned:
+            rows.append('<div class="unitAction">%s · 已研发</div>'%label)
+            continue
+        else:
+            op = 'module-fit'
+            text = '从仓库安装' if state['storage'][mid] else '安装 · %s 银币'%format(unit['costCR'],',')
+        rows.append('<form class="unitAction" method="post" action="%s#%s">%s'
+                    '<input type="hidden" name="form" value="%s">'
+                    '<input type="hidden" name="ship" value="%s">'
+                    '<input type="hidden" name="module" value="%s">'
+                    '<button name="operation" value="%s">%s</button></form>'%(
+                        path,code,label,nonce,code,key,op,text))
+    return ''.join(rows)
+
+
 def pan_cruisers(state, nonce):
     """A compact shop view of the same ten native routes and dock records."""
     import port_clan
@@ -335,6 +375,8 @@ def pan_cruisers(state, nonce):
                 '购买 · %s 银币'%format(price,',') if price else '免费入港')
         elif parent and not list(available_parents(ship,dock,state['storage'])):
             style, hint = 'locked', '先研发 ' + TIERS[ship['tier']-1] + ' 级'
+            if parent in dock:
+                hint += ' B 舰体'
         else:
             used = min(dock[parent][1],xp) if parent else 0
             style, hint = 'ready', '需 %s 全局经验'%format(xp-used,',') if parent else '起始舰'
@@ -347,10 +389,11 @@ def pan_cruisers(state, nonce):
                       '<input type="hidden" name="form" value="%s">'
                       '<input type="hidden" name="ship" value="%s">%s</form>')%(code,nonce,code,action)
         rows.append('<article class="%s" id="%s"><div class="panTier">%s<small>%s</small></div>'
-                    '<img src="/art/s%d.png" alt=""><h2>%s</h2><small>%s</small>%s</article>'%(
+                    '<img src="/art/s%d.png" alt=""><h2>%s</h2><small>%s</small>%s%s</article>'%(
                         style,code,TIERS[ship['tier']],code,sid,cgi.escape(display_name(ship)),hint,
                         action or '<div class="panCost">%s</div>'%(
-                            '舰船经验 %s'%format(dock[sid][1],',') if owned else '%s 经验'%format(xp,','))))
+                            '舰船经验 %s'%format(dock[sid][1],',') if owned else '%s 经验'%format(xp,',')),
+                        module_actions(ship,code,state,dock,nonce,'/tech-tree?line=pan-america')))
     return ''.join(rows)+'</div></section>'
 
 
@@ -419,7 +462,8 @@ def render(state, nonce):
             sections.append('<tr id="%s"><th scope="row">%s <small>%s</small></th><td>%s</td>'
                             '<td>%s</td><td>%s%s</td></tr>' % (code, cgi.escape(ship_label(code)), code,
                               CLASSES[ship['species']], branches or '—', compatibility(ship, dock),
-                              actions(ship, code, state, dock, nonce)))
+                              actions(ship, code, state, dock, nonce) +
+                              module_actions(ship, code, state, dock, nonce)))
         sections.append('</tbody></table>')
     if EXTRA_RTS:
         sections.append(carrier_section(state,dock,nonce))

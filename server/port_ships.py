@@ -2,7 +2,7 @@
 import json
 import os
 import struct
-from ship_extensions import PACKAGE
+from ship_extensions import PACKAGE, BATTLE_UNITS
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'ships.json'), 'rb') as f:
     SHIPS = {int(k): v for k, v in json.load(f).items()}
@@ -118,6 +118,24 @@ def _native_research():
         return {}
     with open(path,'rb') as stream:
         routes = {int(k):v for k,v in json.load(stream).items()}
+    # Register upgrade nodes before attaching any outgoing research edges.
+    # The supplemental package remains a catalog of the original battle rigs.
+    known = {key for ship in SHIPS.values() for key in ship['modules']}
+    for sid,row in routes.items():
+        additions = row.get('upgrades')
+        if not additions:
+            continue
+        ship = SHIPS[sid]
+        modules = copy.deepcopy(ship['modules'])
+        for key,unit in additions.items():
+            stock = modules.get(str(unit['prev']))
+            if (key in known or key!=str(int(key)) or not stock or stock['prev']
+                    or stock['type']!=unit['type'] or unit['type'] not in ('_Hull','_Suo')
+                    or unit['costCR']<=0 or unit['costXP']<=0):
+                raise ValueError('Invalid imported module %s on %s' % (key,sid))
+            modules[key] = unit
+            known.add(key)
+        SHIPS[sid] = dict(ship,modules=modules)
     for sid,row in routes.items():
         ship = SHIPS[sid]
         parent,mid = row['parent'],row['module']
@@ -164,6 +182,39 @@ NA_PREMIUM = frozenset("""
 
 def _stock(ship):
     return {m['type']: int(mid) for mid, m in ship['modules'].items() if not m['prev']}
+
+
+# A few imports replaced their stock units in the client only. Keep saved
+# fittings in server IDs and translate at the dock and battle boundaries.
+_CLIENT_STOCK = {}
+_SERVER_STOCK = {}
+for _sid, _units in BATTLE_UNITS.items():
+    if NATIVE_RESEARCH.get(_sid, {}).get('upgrades'):
+        _base = _stock(SHIPS[_sid])
+        _SERVER_STOCK[_sid] = {mid:_base[kind] for kind,mid in _units.items()}
+        _CLIENT_STOCK.update((_base[kind],mid) for kind,mid in _units.items())
+
+
+def client_storage(storage):
+    return {_CLIENT_STOCK.get(mid,mid):count for mid,count in storage.items()}
+
+
+def client_units(sid, fitted):
+    if sid not in BATTLE_UNITS:
+        return fitted
+    units = dict(BATTLE_UNITS[sid])
+    for kind,mid in fitted.items():
+        if str(mid) in NATIVE_RESEARCH.get(sid,{}).get('upgrades',{}):
+            units[kind] = mid
+    return units
+
+
+def client_ship(sid, data):
+    if not data[2] or sid not in _SERVER_STOCK:
+        return data
+    units = client_units(sid, _installed(SHIPS[sid],data[2]))
+    packed = struct.pack('<%dI' % len(units), *sorted(units.values()))
+    return (data[0],data[1],packed,data[3])
 
 
 def seed(state):
@@ -311,6 +362,8 @@ def grant_bundle_ship(state, sid, camo):
         data[3][1][0].append(camo)
         state.setdefault('hold', {}).setdefault(sid, {})[camo] = 1
     for key, module in ship['modules'].items():
+        if key in NATIVE_RESEARCH.get(sid, {}).get('upgrades', {}):
+            continue  # A shop shortcut to a research ship still starts stock.
         mid = int(key)
         # Free alternate configurations are included with a special ship.
         state['storage'][mid] = max(state['storage'].get(mid, 0), int(bool(module['prev'])))
@@ -403,6 +456,7 @@ def _fit(ship, current, mid):
 
 def _module(state, op, args, sid, ship, data):
     mid = _number(args, 'ucID')
+    mid = _SERVER_STOCK.get(sid,{}).get(mid,mid)
     module = ship['modules'].get(str(mid))
     _require(module, 'Module not available on this ship')
     storage = state['storage']

@@ -156,6 +156,9 @@ class ShipTest(unittest.TestCase):
             if ship['index'] == 'PJSD708':
                 self.assertEqual(self.s['hold'][sid], {3761696464: 1})
             for key, module in ship['modules'].items():
+                if key in port_ships.NATIVE_RESEARCH.get(sid, {}).get('upgrades', {}):
+                    self.assertNotIn(int(key), self.s['storage'])
+                    continue
                 self.assertIn(int(key), self.s['storage'])
                 if module['prev']:
                     # A dependent selection may also fit its prerequisite.

@@ -69,6 +69,8 @@ def _fixed_battle_units(entry, record, by_name, template):
         unit = by_name.get(name)
         if not unit or unit['typeinfo']['type'] != 'Unit':
             continue
+        if row['$set'].get('prev'):
+            continue  # Only translate the original client stock IDs.
         species = unit['typeinfo']['species']
         if not species.endswith('Unit') or row['$set'].get('prev') != '':
             return
@@ -91,7 +93,7 @@ def _fixed_hull(entry, record, by_name):
     tree = parts.get('ShipUpgradeInfo', {}).get('$set', {})
     hulls = [row['$set']['components'] for key, row in tree.items()
              if by_name.get(key, {}).get('typeinfo', {}).get('species') == 'HullUnit'
-             and 'components' in row.get('$set', {})]
+             and 'components' in row.get('$set', {}) and not row['$set'].get('prev')]
     if len(hulls) != 1 or not hulls[0].get('artillery') or 'atba' not in hulls[0]:
         return
     return hulls[0]
