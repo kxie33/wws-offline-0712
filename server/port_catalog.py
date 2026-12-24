@@ -191,7 +191,11 @@ def catalog(state,page,nonce):
         sidebar.append('<h4>'+{'shop':'高级商店','profile':'我的舰队','inventory':'仓库'}[page]+'</h4>')
         category('','','全部',True)
     if page in ('shop','profile'):
-        if page=='shop':category('account','Premium',LABEL['Premium'])
+        if page=='shop':
+            from port_tech_tree import PAN_CRUISERS
+            if PAN_CRUISERS:
+                sidebar.append('<a class="results-link" href="/tech-tree?line=pan-america">泛美科技树<span>›</span></a>')
+            category('account','Premium',LABEL['Premium'])
         for k in ('AirCarrier','Battleship','Cruiser','Destroyer'):category('',k,LABEL[k])
         if page=='profile':
             sidebar.append('<a class="results-link" href="/results">近期战绩<span>›</span></a>')
@@ -313,16 +317,17 @@ def settings_page(state,nonce):
         '<h4>已修改舰船</h4><ul>'+overrides+'</ul>' if overrides else '',form('aiAA'),aa_options))
 
 
-def render(state,page,nonce,message='',office=None):
+def render(state,page,nonce,message='',office=None,branch=False):
     from port_web import PAGES
     w=state['wallet']
     files=['<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>'+PAGES[page]+
            '</title><link rel="stylesheet" href="/port.css"></head><body class="'+page+'"><header><nav>']
     # The native Clans tab owns a separate dock panel under the navigation
     # strip. Keep the clan workflow inside it. General CEF uses a full window.
+    active='shop' if branch else page
     for k in (('roster',) if page=='roster' else ('armory','shop','inventory','profile','results','guide','settings')):
         label='舰队' if k=='profile' else PAGES[k]
-        files.append('<a href="/%s" class="%s">%s</a>'%(k,'selected' if page==k and not office else '',label))
+        files.append('<a href="/%s" class="%s">%s</a>'%(k,'selected' if active==k and not office else '',label))
     if page=='roster':
         import division_board
         for tab,label in division_board.CLAN_VIEWS:
@@ -345,8 +350,11 @@ def render(state,page,nonce,message='',office=None):
     elif page=='results':files.append(results_page(state))
     elif page=='settings':files.append(settings_page(state,nonce))
     elif page=='tech-tree':
-        from port_tech_tree import render as render_tech_tree
-        files.append(render_tech_tree(state,nonce))
+        import port_tech_tree
+        if branch and port_tech_tree.PAN_CRUISERS:
+            files.append(port_tech_tree.pan_cruisers(state,nonce))
+        else:
+            files.append(port_tech_tree.render(state,nonce))
     elif page=='guide':
         files.append('''<section class="guideText"><h1>港口指南</h1><h3>战舰与指挥官</h3>
             <p>在科技树中右击战舰即可研发和购买。在配件页下方点选升级槽。已购的永久涂装可在外观页重新安装。点击指挥官头像可分配技能点。</p>

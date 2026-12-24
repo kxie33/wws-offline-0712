@@ -299,8 +299,8 @@ class PortWebTests(unittest.TestCase):
         from port_tech_tree import GOLD_TARGETS, SHIPS_1511, TECH_TARGETS
         self.assertIn('href="/tech-tree"', self.page('guide'))
         html = self.page('tech-tree')
-        from port_tech_tree import ROUTES
-        self.assertEqual(len(TECH_TARGETS), 222 if ROUTES else 129)
+        from port_tech_tree import ROUTES, PAN_CRUISERS
+        self.assertEqual(len(TECH_TARGETS), (230 if PAN_CRUISERS else 222) if ROUTES else 129)
         self.assertEqual(len(GOLD_TARGETS), 542 if ROUTES else 621 if EXTRA_RTS else 370)
         ids = re.findall(r'<tr id="((?:gold-)?[A-Z0-9]+)">', html)
         self.assertEqual(len(ids), len(TECH_TARGETS)+len(GOLD_TARGETS))
@@ -330,6 +330,74 @@ class PortWebTests(unittest.TestCase):
         self.assertTrue(satsuma['models']['PJUH933_SATSUMA'][0]['path'].endswith('JSB052_Satsuma_1945.model'))
         self.assertFalse(satsuma['models']['PJUH933_SATSUMA'][0]['sharedPath'])
         self.assertIn('PCEP121_Permo_11_lvl', satsuma['finishes'])
+
+    def test_pan_cruiser_route_shared_by_shop_and_native_port(self):
+        import port_ships, port_arena
+        from port_tech_tree import PAN_CRUISERS, TECH_TARGETS
+        page='tech-tree?line=pan-america'
+        if not PAN_CRUISERS:
+            self.assertNotIn('/'+page,self.page('shop'))
+            self.skipTest('Pan-American trial is not installed')
+        self.assertIn('/'+page,self.page('shop'))
+        self.assertEqual(len(PAN_CRUISERS),10)
+        html=self.page(page)
+        self.assertEqual(html.count('<article '),10)
+        self.assertIn(u'免费研发',html)
+        self.assertIn(u'先研发 IX 级',html)
+        self.assertIn(u'无法完成',self.page(page,form=self.form(page),ship='PVSC110',
+                                        operation='research',parent='PVSC109'))
+        self.assertEqual(self.state()['wallet'],self.initial['wallet'])
+        state=self.state()
+        state['wallet'].update(credits=100000000,freeXP=1000000)
+        db=sqlite3.connect(self.path)
+        try:
+            with db:
+                port_store.save(db,state)
+        finally:
+            db.close()
+        xp,credits=1000000,100000000
+        for i,code in enumerate(PAN_CRUISERS):
+            row=TECH_TARGETS[code]
+            sid=row['id']
+            opts=dict(parent=PAN_CRUISERS[i-1]) if i else {}
+            token=self.form(page)
+            result=self.page(page,form=token,ship=code,operation='research',**opts)
+            self.assertIn(u'已研发',result)
+            self.assertIn(u'已过期',self.page(page,form=token,ship=code,operation='research',**opts))
+            self.assertIn(u'已入港',self.page(page,form=self.form(page),ship=code,operation='buy'))
+            xp-=row['xp']
+            credits-=row['credits']
+            saved=self.state()
+            self.assertTrue(dict(saved['ships'])[sid][0])
+            self.assertEqual(saved['wallet']['freeXP'],xp)
+            self.assertEqual(saved['wallet']['credits'],credits)
+            self.assertEqual(saved['slots'],state['slots']-i-1)
+            self.assertTrue(port_arena.native_ship(saved,sid)['guns'])
+            self.assertEqual(port_ships.SHIPS[sid]['costGold'],0)
+        self.assertIn(u'无法完成',self.page('shop',form=self.form('shop'),item=sid,operation='buy'))
+        self.assertEqual(self.state()['wallet'],saved['wallet'])
+        self.assertIn('10 / 10',self.page(page))
+
+    def test_pan_gold_bundle_and_native_research_share_one_hull(self):
+        import port_ships as ps
+        from port_tech_tree import PAN_CRUISERS, TECH_TARGETS
+        if not PAN_CRUISERS:
+            self.skipTest('Pan-American trial is not installed')
+        sid=TECH_TARGETS['PVSC102']['id']
+        follow=TECH_TARGETS['PVSC103']['id']
+        self.assertEqual(ps.shop_price(ps.SHIPS[sid]),1500)
+        self.page('shop',form=self.form('shop'),item=sid,operation='buy')
+        state=self.state()
+        self.assertEqual(state['wallet']['gold'],self.initial['wallet']['gold']-1500)
+        self.assertTrue(dict(state['ships'])[sid][0])
+        self.assertIn(u'已入港',self.page('tech-tree?line=pan-america'))
+        ps.apply(state,'ExploreShip',dict(shipID=follow,prevShipID=sid))
+        self.assertIn(follow,dict(state['ships']))
+        self.assertRaises(ValueError,ps.buy_special,state,sid)
+        ps.apply(state,'SellShip',dict(shipID=sid))
+        self.assertFalse(dict(state['ships'])[sid][0])
+        ps.apply(state,'BuyShip',dict(shipID=sid))
+        self.assertTrue(dict(state['ships'])[sid][0])
 
     def test_reference_and_dock_can_share_a_short_code(self):
         from port_tech_tree import display_name
@@ -525,7 +593,7 @@ class PortWebTests(unittest.TestCase):
         self.page('armory',form=self.form('armory'),item=224)
         state = self.state()
         ship = port_arena.native_ship(state,p.MUSASHI)
-        self.assertEqual((ship['hp'],ship['crew']),(131220,p.MUSASHI_CAPTAIN))
+        self.assertEqual((ship['hp'],ship['crew']),(146220,p.MUSASHI_CAPTAIN))
         self.assertEqual(ship['guns']['delay'],25.)
         self.page('armory',form=self.form('armory'),item=222)
         state = self.state()
@@ -542,7 +610,7 @@ class PortWebTests(unittest.TestCase):
         self.page('armory',form=self.form('armory'),item=221)
         state = self.state()
         self.assertEqual(state['wallet']['freeXP'],before['wallet']['freeXP']-750000)
-        self.assertEqual(port_arena.native_ship(state,sid)['hp'],131220)
+        self.assertEqual(port_arena.native_ship(state,sid)['hp'],146220)
         self.assertEqual(SHIPS[4276041424]['costXP'],249000)
         armor = arena_effects.CATALOG['armor']
         plates = armor[str(sid)]['3339464400']['plates']
@@ -572,12 +640,12 @@ class PortWebTests(unittest.TestCase):
             self.assertEqual(state['wallet'][currency],before['wallet'][currency]-price)
             self.assertIn(sid,state['arpDelivered'])
             self.assertIn(sid,state['crews'][2][0].values())
-            self.assertEqual(port_arena.native_ship(state,sid)['hp'],68000)
+            self.assertEqual(port_arena.native_ship(state,sid)['hp'],72000)
             self.page('armory',form=self.form('armory'),item=offer)
             self.assertEqual(self.state()['wallet'],state['wallet'])
 
     def test_hiei_no_finish_purchase_and_locate(self):
-        self.check_finishless(3552523984,u'ARP 比叡',50000,80000)
+        self.check_finishless(3552523984,u'ARP 比叡',50000,85000)
         import port_items, port_arena, arena_balance
         from port_ships import SHIPS
         state = self.state()

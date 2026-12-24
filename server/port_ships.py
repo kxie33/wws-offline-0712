@@ -134,6 +134,9 @@ def _native_research():
                 targets.append(sid)
         if sid in SUPERSHIPS:
             SUPERSHIPS[sid] = dict(SUPERSHIPS[sid],predecessor=parent,prerequisiteModules=[mid])
+        if row.get('keepShop') and ship['group']=='special':
+            # Preserve the original bundle price separately from research and resale.
+            ship['shopGold'] = ship['costGold']
         ship.update(group='upgradeable' if parent else 'start',costXP=row['xp'],
                     costCR=row['credits'],costGold=0)
     return routes
@@ -261,9 +264,14 @@ ARP_FINISHLESS = ((sekiryu.SHIP,) if sekiryu.SHIP in SHIPS else ()) + (ARP_TAKAO
 ARP_SHOP_NAMES = frozenset(SHIPS[sid]['name'] for sid in ARP_FINISHLESS)
 
 
+def shop_price(ship):
+    if ship['group']=='special' or ship['name'] in ARP_SHOP_NAMES:
+        return ship['costGold']
+    return ship.get('shopGold',0)
+
+
 def shop_eligible(ship):
-    return bool(ship and ship['costGold'] > 0 and
-                (ship['group'] == 'special' or ship['name'] in ARP_SHOP_NAMES))
+    return bool(ship and shop_price(ship)>0)
 
 
 def buy_special(state, sid):
@@ -273,7 +281,8 @@ def buy_special(state, sid):
     _require(shop_eligible(ship),
              'Not a purchasable special ship')
     _require(state['slots'] > 0, 'No free ship slot')
-    _require(state['wallet']['gold'] >= ship['costGold'], 'Insufficient gold')
+    price = shop_price(ship)
+    _require(state['wallet']['gold'] >= price, 'Insufficient gold')
     # In this build the native finish is first, except HSF Harekaze where
     # PJES508 is second. Permanent finishes are held separately per ship.
     camo = None if sid in ARP_FINISHLESS else ship['permoflages'][1 if ship['index'] == 'PJSD708' else 0]
@@ -284,7 +293,7 @@ def buy_special(state, sid):
     if sid in AZUR_CREWS:
         import port_crew
         port_crew.deliver_azur(state, sid)
-    state['wallet']['gold'] -= ship['costGold']
+    state['wallet']['gold'] -= price
     state['slots'] -= 1
     return True
 

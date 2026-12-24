@@ -30,6 +30,10 @@ COUNTRIES = {
 CLASSES = {'AirCarrier': '航空母舰', 'Battleship': '战列舰', 'Cruiser': '巡洋舰',
            'Destroyer': '驱逐舰', 'Submarine': '潜艇'}
 TIERS = ('', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI')
+PAN_CRUISERS = ['PVSC%03d'%n for n in range(101,111)]
+if not all(code in TECH_TARGETS and ROUTES.get(TECH_TARGETS[code]['id'],{}).get('code')==code
+           for code in PAN_CRUISERS):
+    PAN_CRUISERS = []
 
 
 def display_name(ship):
@@ -300,6 +304,54 @@ def actions(ship, code, state, dock, nonce):
         controls += '<button name="operation" value="research">研发 · %s 经验</button>' % format(ship['xp'], ',')
     return ('<form method="post" action="/tech-tree#%s"><input type="hidden" name="form" value="%s">'
             '<input type="hidden" name="ship" value="%s">%s</form>') % (code, nonce, code, controls)
+
+
+def pan_cruisers(state, nonce):
+    """A compact shop view of the same ten native routes and dock records."""
+    import port_clan
+    dock = dict(state['ships'])
+    total = sum(TECH_TARGETS[c]['id'] in dock for c in PAN_CRUISERS)
+    rows = ['<section class="panLine"><div class="panNav"><a href="/shop">‹ 返回高级商店</a>'
+            '<a href="/tech-tree#Pan_America">查看全部科技线 ›</a></div>'
+            '<div class="panSummary"><div><small>泛美　/　巡洋舰</small><h1>从%s到%s</h1></div>'
+            '<div>已研发 <b>%d / 10</b>　全局经验 <b>%s</b></div></div>'
+            '<p>从 I 级免费起步。研发优先使用前一艘舰的经验，差额由全局经验补足。银币购舰占用 1 个船位。</p>'
+            '<div class="panPath">' % (cgi.escape(display_name(TECH_TARGETS[PAN_CRUISERS[0]])),
+                cgi.escape(display_name(TECH_TARGETS[PAN_CRUISERS[-1]])),total,format(state['wallet']['freeXP'],','))]
+    for code in PAN_CRUISERS:
+        ship = TECH_TARGETS[code]
+        sid = ship['id']
+        route = ROUTES[sid]
+        parent = route['parent']
+        owned = dock.get(sid,(False,))[0]
+        price = port_clan.purchase_cost(state,ship['tier'],route['credits'])
+        xp = route['xp']
+        action = ''
+        if owned:
+            style, hint = 'owned', '已入港'
+        elif sid in dock:
+            style, hint = 'ready', '已研发'
+            action = '<button name="operation" value="buy">%s</button>' % (
+                '购买 · %s 银币'%format(price,',') if price else '免费入港')
+        elif parent and not list(available_parents(ship,dock,state['storage'])):
+            style, hint = 'locked', '先研发 ' + TIERS[ship['tier']-1] + ' 级'
+        else:
+            used = min(dock[parent][1],xp) if parent else 0
+            style, hint = 'ready', '需 %s 全局经验'%format(xp-used,',') if parent else '起始舰'
+            if parent:
+                action = '<input type="hidden" name="parent" value="%s">' % ROUTES[parent]['code']
+            action += '<button name="operation" value="research">%s</button>' % (
+                '研发 · %s 经验'%format(xp,',') if xp else '免费研发')
+        if action:
+            action = ('<form method="post" action="/tech-tree?line=pan-america#%s">'
+                      '<input type="hidden" name="form" value="%s">'
+                      '<input type="hidden" name="ship" value="%s">%s</form>')%(code,nonce,code,action)
+        rows.append('<article class="%s" id="%s"><div class="panTier">%s<small>%s</small></div>'
+                    '<img src="/art/s%d.png" alt=""><h2>%s</h2><small>%s</small>%s</article>'%(
+                        style,code,TIERS[ship['tier']],code,sid,cgi.escape(display_name(ship)),hint,
+                        action or '<div class="panCost">%s</div>'%(
+                            '舰船经验 %s'%format(dock[sid][1],',') if owned else '%s 经验'%format(xp,','))))
+    return ''.join(rows)+'</div></section>'
 
 
 def super_section(state, dock, nonce):

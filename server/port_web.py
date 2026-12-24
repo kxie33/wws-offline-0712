@@ -41,7 +41,7 @@ def offers(state,page):
         for sid,s in port_ships.SHIPS.items():
             if port_ships.shop_eligible(s):
                 rows.append((sid, NATIONS.get(s['nation'],s['nation'])+'  /  '+str(s['level'])+' 级', title(s),
-                             s['costGold'],'金币','已入港' if owned.get(sid,[False])[0] else '购买'))
+                             port_ships.shop_price(s),'金币','已入港' if owned.get(sid,[False])[0] else '购买'))
     elif page in ('armory','inventory'):
         for k,v in port_items.ITEMS.items():
             kind=v['kind']
@@ -443,7 +443,8 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
         if path=='division':
             import division_board
             return self.reply(division_board.render(state,nonce,msg,parse_qs(target.query)),'text/html; charset=utf-8')
-        self.reply(render(state,path,nonce,msg,office),'text/html; charset=utf-8')
+        branch=path=='tech-tree' and parse_qs(target.query).get('line')==['pan-america']
+        self.reply(render(state,path,nonce,msg,office,branch),'text/html; charset=utf-8')
 
 def start(notify,port=20714,database=None):
     http=LocalHTTP((b'127.0.0.1',port),Handler)

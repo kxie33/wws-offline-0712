@@ -139,10 +139,13 @@ class ShipTest(unittest.TestCase):
         self.s['slots'] = expected[0]
         self.wallet['gold'] = 20000000
         for sid, ship in port_ships.SHIPS.items():
-            if ship['group'] != 'special' or not port_ships.shop_eligible(ship):
+            # Native trial routes retain their original shop bundle as a second option.
+            if ship['group'] != 'special' and 'shopGold' not in ship:
+                continue
+            if not port_ships.shop_eligible(ship):
                 continue
             count += 1
-            total += ship['costGold']
+            total += port_ships.shop_price(ship)
             if ship['index'] in port_ships.NA_PREMIUM:
                 self.tx('BuyShip', shipID=sid)
             else:
