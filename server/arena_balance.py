@@ -299,7 +299,8 @@ def yamato_shell(shell):
     if shell['ammoType']=='HE':
         spec.update(bulletSpeed=920.)
     if shell['ammoType']=='AP':
-        spec.update(bulletRicochetAt=65.,bulletAlwaysRicochetAt=82.)
+        spec.update(alphaDamage=shell['alphaDamage']+1000.,
+                    bulletRicochetAt=65.,bulletAlwaysRicochetAt=82.)
     return spec
 
 def _yamato_base_plates(plates):

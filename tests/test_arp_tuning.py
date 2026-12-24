@@ -169,6 +169,21 @@ class ArpTuning(unittest.TestCase):
             self.assertEqual(slots[slot],key)
             self.assertEqual(state['wallet']['credits'],0)
 
+    def test_arp_yamato_and_musashi_ap_damage_only(self):
+        import arena_balance as b
+        from arena_effects import CATALOG
+        stock=CATALOG['shells']['4277125840']
+        self.assertEqual(stock['alphaDamage'],14800.)
+        for sid in (b.YAMATO,b.MUSASHI):
+            guns=self.cruiser(sid,0,[])['guns']
+            ap=CATALOG['shells'][str(guns['ammo'][guns['ammoTypes'].index('AP')][0])]
+            self.assertEqual(ap['alphaDamage'],15800.)
+            self.assertAlmostEqual(ap['bulletKrupp'],stock['bulletKrupp']*1.3/6.**1.38)
+            self.assertEqual((ap['bulletSpeed'],ap['bulletDetonator'],ap['citadelDelayMetres']),
+                             (4680.,.005,3.))
+            he=CATALOG['shells'][str(guns['ammo'][guns['ammoTypes'].index('HE')][0])]
+            self.assertEqual(he['alphaDamage'],CATALOG['shells']['4276077264']['alphaDamage'])
+
     def test_yamato_specialist_and_batteries(self):
         import port_arena, port_ships, arena_effects
         def ship(sid, learned):
