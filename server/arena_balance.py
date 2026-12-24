@@ -217,8 +217,8 @@ HIEI_ABILITIES = {
 }
 REBUILD, REBUILD_PREMIUM = HIEI_RADAR-1048576, HIEI_RADAR-2097152
 HIEI_REPAIRS = {
-    4291993520: dict(consumableType='regenCrew',workTime=20.,regenerationHPSpeed=.02,reloadTime=80.,numConsumables=3),
-    4283604912: dict(consumableType='regenCrew',workTime=20.,regenerationHPSpeed=.02,reloadTime=70.,numConsumables=4),
+    4291993520: dict(consumableType='regenCrew',workTime=25.,regenerationHPSpeed=.02,reloadTime=80.,numConsumables=3),
+    4283604912: dict(consumableType='regenCrew',workTime=25.,regenerationHPSpeed=.02,reloadTime=70.,numConsumables=4),
 }
 HIEI_ABILITIES.update({
     REBUILD: (4291993520,'PXY326_Hiei_Rebuild',HIEI_REPAIRS[4291993520]),
@@ -383,7 +383,16 @@ CAPTAIN_BONUSES = {
 
 
 
-CRUISER_HP = 68000
+# Base hull values shared by the dock overlay and the battle loadout.
+KONGO_HP, CRUISER_HP, MYOKO_HP, YAMATO_HP = 85000, 72000, 62000, 146220
+MYOKO_BELT = .60
+SEKIRYU_CONTROL = .80
+
+
+def sekiryu_hp(base):
+    return int(round(base * 1.15))
+
+
 CRUISER_AP_SPEED = 4000.
 CRUISER_HE_SPEED = {TAKAO:900.,MAYA:940.}
 CRUISER_TORP_RANGE = {TAKAO:450.,MAYA:399.6}
@@ -606,5 +615,5 @@ def myoko_stats(stats,motion,sid):
             old=mount['ammo']
             mount.update(delay=delay,ammo=dict(old,id=item,speed=speed,range=reach,damage=old['damage']+extra))
     stats['tubes']=tubes
-    stats['armor'].update(plates=myoko_plates(armor['plates'],sid),torpedoReduction=.45)
+    stats['armor'].update(plates=myoko_plates(armor['plates'],sid),torpedoReduction=MYOKO_BELT)
     return [38.,motion[1],motion[2]*.8]

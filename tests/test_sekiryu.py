@@ -264,10 +264,21 @@ class ClientHook(unittest.TestCase):
             self.assertEqual(allowed[slot][key]['id'],key)
         self.assertEqual(template,dict(slot=0,ships=['PJSA111_Sekiryu']))
 
+    def test_carrier_control_and_hp(self):
+        for sid,hp,reloads in [(sekiryu.SHIP,81995,[72.,48.,48.]),(sekiryu.BASE,71300,[90.,60.,60.])]:
+            for item,seconds in zip(port_ships.SHIPS[sid]['abilities'][0],reloads):
+                row=port_ships._unfitted(True)
+                row[3][2][0].append(item)
+                ship=port_arena.native_ship(dict(ships=[(sid,row)],crews=(0,[],({},))),sid)
+                self.assertEqual(ship['hp'],hp)
+                self.assertEqual(ship['consumables'][0]['reloadTime'],seconds)
+                self.assertEqual(ship['consumables'][0]['workTime'],30.)
+
     def test_independent_ship(self):
         class Params(object):
-            data = {'PJSA111_Sekiryu':dict(A_Hull={'model':'base'},ShipUpgradeInfo={},
-                        ShipAbilities={'AbilitySlot2':{'abils':[]}}),
+            data = {'PJSA111_Sekiryu':dict(A_Hull={'model':'base','health':71300.},ShipUpgradeInfo={},
+                        ShipAbilities={'AbilitySlot0':{'abils':[('control','CV')]},'AbilitySlot2':{'abils':[]}}),
+                    'control':dict(id=10,CV=dict(reloadTime=90.)),
                     'PXY006_CrashAll':dict(Default={'workTime':10.}),
                     'PCM003_Airplanes_Mod_I':dict(id=23,ships=['PJSA111_Sekiryu'])}
             dataByID = {}
@@ -303,6 +314,11 @@ class ClientHook(unittest.TestCase):
             else:
                 self.assertEqual(payload['alphaDamage'],5600.)
         self.assertEqual(Params.dataByID[sekiryu.FACTORY]['Default']['reloadTime'],300.)
+        self.assertEqual(Params.dataByID[sekiryu.SHIP]['A_Hull']['health'],81995.)
+        self.assertEqual(source['A_Hull']['health'],71300.)
+        key,mode = Params.dataByID[sekiryu.SHIP]['ShipAbilities']['AbilitySlot0']['abils'][0]
+        self.assertEqual(Params.data[key][mode]['reloadTime'],72.)
+        self.assertEqual(Params.data[key]['CV']['reloadTime'],90.)
         self.assertEqual(Params.dataByID[sekiryu.SHIP]['ShipAbilities']['AbilitySlot2']['abils'],
                          [(sekiryu.ABILITY,'Default')])
         self.assertEqual(Params.data['PJSA111_Sekiryu']['A_Hull']['model'],'base')

@@ -33,7 +33,9 @@ class OceanVision(object):
         return ship,plane
 
     def fired(self,identity):
-        self.firing_until[identity] = self.duel.clock+CATALOG['weatherRules']['mgVisibilityTime']
+        profile = self.profiles[identity]
+        duration = profile.get('gunBloomSeconds', CATALOG['weatherRules']['mgVisibilityTime'])
+        self.firing_until[identity] = self.duel.clock+duration
 
     def limits(self,target):
         d = self.duel

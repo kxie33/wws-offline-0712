@@ -153,7 +153,7 @@ def _balance_load(*args, **kwargs):
             parts = {k:hardened(v) for k,v in fields(body).items() if k=='SG' or k.startswith('Ammo_')}
             for section in ('Cit','Hull','Bow','St','SS','Cas','SSC'):
                 parts[section] = replace_fields(fields(body)[section], regeneratedHPPart=.5 if section=='Cit' else .75)
-            updates[hull] = replace_fields(body, maxSpeed=35., health=80000.,
+            updates[hull] = replace_fields(body, maxSpeed=35., health=float(KONGO_HP),
                                           floodParams=(.333*.55,)+tuple(fields(body)['floodParams'][1:]),
                                           armor=hiei_plates(fields(body)['armor']), **parts)
         guns = fields(ship)['BC_ATBA']
@@ -205,7 +205,7 @@ def _balance_load(*args, **kwargs):
         hull = replace_fields(hull,**{k:replace_fields(fields(hull)[k],regeneratedHPPart=1.)
                                      for k in ('Hull','Bow','Cas','St','SS','Cit')})
         hull = replace_fields(hull,armor=yamato_plates(fields(hull)['armor']),
-            maxSpeed=34.,health=131220.,floodParams=(.333*.15,)+tuple(fields(hull)['floodParams'][1:]))
+            maxSpeed=34.,health=float(YAMATO_HP),floodParams=(.333*.15,)+tuple(fields(hull)['floodParams'][1:]))
         secondary = replace_fields(secondary, **{k:replace_fields(v,
             model='content/gameplay/arp700/'+fields(v)['model'].split('/')[-1])
             for k,v in fields(secondary).items() if k.startswith('HP_JGS_') and fields(v).get('index') in ('PJGS009','PJGS139')})
@@ -464,8 +464,8 @@ def _balance_load(*args, **kwargs):
                 body = fields(part)
                 sections = {k:replace_fields(body[k],regeneratedHPPart=.5 if k=='Cit' else .75)
                             for k in ('Hull','Bow','Cas','St','SS','Cit')}
-                changes[bank] = replace_fields(part,health=60000.,maxSpeed=38.,rudderTime=body['rudderTime']*.8,
-                    floodParams=(.333*.55,)+tuple(body['floodParams'][1:]),armor=myoko_plates(body['armor'],sid),**sections)
+                changes[bank] = replace_fields(part,health=float(MYOKO_HP),maxSpeed=38.,rudderTime=body['rudderTime']*.8,
+                    floodParams=(.333*(1.-MYOKO_BELT),)+tuple(body['floodParams'][1:]),armor=myoko_plates(body['armor'],sid),**sections)
             elif bank.endswith('_Torpedoes'):
                 edits={}
                 for hp,mount in fields(part).items():

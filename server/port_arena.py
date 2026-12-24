@@ -13,6 +13,7 @@ from arena_armor import HullArmor
 from arena_duel import Duel
 from arena_effects import loadout,spawn_positions,spawn_yaws,fleet_spawn_positions,armor_belt_fixture,distance
 import arena_weather
+import arena_balance
 import arena_skills
 from arena_consumables import fitted
 from BattleDefinitions import (choose_map, dock_map_keys, map_catalog, OCEAN_MAP, queue_setting, queue_mode,
@@ -108,6 +109,8 @@ def native_ship(state,sid):
     crew=next((r for r in state['crews'][1] if state['crews'][2][0].get(r[0])==sid),None)
     camo=next((k for k in row[3][1][0] if port_items.ITEMS[k]['kind']!='Flags'),0)
     stats=loadout(sid,modules)
+    if sid==sekiryu.SHIP:
+        hp=arena_balance.sekiryu_hp(hp)
     if sid==port_ships.SIEGFRIED_E:
         hp=42500
         motion=[40.]+list(motion[1:])
@@ -126,12 +129,12 @@ def native_ship(state,sid):
             dispersion=[dict(p,sigma=2.3) for p in guns['dispersion']])
         sections = stats['armor']['sections']
         healed = {k:dict(v,heal=1.) for k,v in sections['parts'].items()}
-        hp = int(round(hp*1.35))
+        hp = arena_balance.YAMATO_HP
         motion = [34.] + list(motion[1:])
         stats['armor'] = dict(stats['armor'],sections=dict(sections,parts=healed),
                               torpedoReduction=.85,fullTorpedoBelt=True)
     if sid == port_ships.HIEI or sid in port_ships.KONGO:
-        hp = 80000
+        hp = arena_balance.KONGO_HP
         sections = stats['armor']['sections']
         healed = {k:dict(v,heal=.50 if k=='Cit' else .75) for k,v in sections['parts'].items()}
         stats['armor'] = dict(stats['armor'],torpedoReduction=.45,sections=dict(sections,parts=healed))
@@ -148,13 +151,12 @@ def native_ship(state,sid):
                                 for g in stats['secondaries']]
     from arena_balance import ARP_CRUISERS, MAYA, cruiser_stats
     if sid in ARP_CRUISERS:
-        from arena_balance import CRUISER_HP
-        hp = CRUISER_HP
+        hp = arena_balance.CRUISER_HP
         motion = cruiser_stats(sid,stats,motion)
         stats['armor'] = dict(stats['armor'],torpedoReduction=.6)
     if sid in port_ships.MYOKO:
         from arena_balance import myoko_stats
-        hp = 60000
+        hp = arena_balance.MYOKO_HP
         motion = myoko_stats(stats,motion,sid)
     motion=apply_fitting(stats,modules,row,motion)
     if sid in (port_ships.ARP_YAMATO,port_ships.MUSASHI):
@@ -166,6 +168,8 @@ def native_ship(state,sid):
     crew_modifiers=arena_skills.compact_crew(sid,crew)
     skills=arena_skills.resolve(crew_modifiers)
     stats['visibility'],_=concealment(sid,row,stats['visibility'],profile=crew_modifiers,skills=skills)
+    if sid in port_ships.MYOKO or sid==arena_balance.TAKAO:
+        stats['visibility']['gunBloomSeconds']=8. if sid==arena_balance.TAKAO else 12.
     ship=dict(sid=sid,hp=hp,crew=crew[1] if crew else 0,crewModifiers=crew_modifiers,
                 cd=compact(sid,row),camo=camo,motion=motion,species=port_ships.SHIPS[sid]['species'],
                 consumables=sensor_consumables(row,fitted(sid,row,modules)),**stats)

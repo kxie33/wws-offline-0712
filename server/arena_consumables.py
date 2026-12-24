@@ -1,5 +1,5 @@
 """One-match consumables. Resolve fitted IDs without changing port inventory."""
-from arena_balance import KLEIN, HIEI_ABILITIES, HIEI_REPAIRS
+from arena_balance import KLEIN, HIEI_ABILITIES, HIEI_REPAIRS, SEKIRYU_CONTROL
 from arena_air import Catapult, READY
 import sekiryu
 from arena_codec import select
@@ -60,6 +60,8 @@ def fitted(sid, row, modules=None):
         if actual==3555669712 and slot==4:
             spec = dict(consumableType='trigger6',workTime=20.,reloadTime=20.,numConsumables=5)
         kind = TYPE.get(spec.get('consumableType'))
+        if actual==sekiryu.SHIP and kind==CONTROL:
+            spec = dict(spec,reloadTime=spec['reloadTime']*SEKIRYU_CONTROL)
         if sid==3560912592 and kind==SHIELD:
             spec = dict(spec,workTime=30.)
         if sid==3560912592 and kind==REPAIR:

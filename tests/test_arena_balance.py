@@ -17,7 +17,12 @@ class BalanceTests(unittest.TestCase):
     def test_every_upgrade_has_non_neutral_effects(self):
         codes = [v['name'][:6] for v in ITEMS.values() if v['kind']=='Modernization']
         modifiers = sum(len(_fitting_modifiers(self.row(k))) for k in codes)
-        self.assertIn((len(codes),modifiers), ((84,221),(97,253)))
+        if set(arena_balance.XI_MODS).intersection(ITEMS):
+            # The XI catalog adds 12 upgrades and 27 modifiers to the ARP catalog.
+            self.assertTrue(set(arena_balance.XI_MODS).issubset(ITEMS))
+            self.assertEqual((len(codes),modifiers), (109,280))
+        else:
+            self.assertIn((len(codes),modifiers), ((84,221),(97,253)))
         for code in codes:
             values = _fitting_modifiers(self.row(code))
             self.assertTrue(values and all(x>0 and x!=1 for x in values.values()),code)

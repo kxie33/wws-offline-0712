@@ -38,8 +38,20 @@ def _sekiryu_load(*args,**kwargs):
     publish(ability,changed(event,id=3945962768,index='PXY332',name=ability,Default=spec))
     source = GameParams.data[base]
     bank = fields(source)['ShipAbilities']
+    control = fields(bank)['AbilitySlot0']
+    choices = []
+    for key,variant in fields(control)['abils']:
+        original = GameParams.data[key]
+        mode = fields(original)[variant]
+        tuned = changed(mode,reloadTime=fields(mode)['reloadTime']*SEKIRYU_CONTROL)
+        tag = 'ArpSekiryu_'+variant
+        updated = changed(original,**{tag:tuned})
+        GameParams.data[key] = GameParams.dataByID[fields(original)['id']] = updated
+        choices.append((key,tag))
+    control = changed(control,abils=choices)
     slot = changed(fields(bank)['AbilitySlot2'],abils=[(ability,'Default')])
     hull = changed(fields(source)['A_Hull'],
+        health=float(sekiryu_hp(fields(fields(source)['A_Hull'])['health'])),
         model='content/gameplay/japan/ship/aircarrier/JSA711_ARP_Sekiryu/JSA711_ARP_Sekiryu.model')
     tree = changed(fields(source)['ShipUpgradeInfo'],costCR=0,costXP=0,costGold=0)
     shield = GameParams.data[KLEIN_NAME]
@@ -98,7 +110,7 @@ def _sekiryu_load(*args,**kwargs):
         GameParams.data[fields(captain)['name']] = GameParams.dataByID[ident] = updated
         _balance_previous[id(updated)] = updated
     publish(name,changed(source,id=3549411024,name=name,index='PJSA711',group='special',
-        A_Hull=hull,ShipUpgradeInfo=tree,ShipAbilities=changed(bank,AbilitySlot1=field,AbilitySlot2=slot),
+        A_Hull=hull,ShipUpgradeInfo=tree,ShipAbilities=changed(bank,AbilitySlot0=control,AbilitySlot1=field,AbilitySlot2=slot),
         permoflages=[],nativePermoflage='',canEquipCamouflage=False,**changes))
     for key,item in GameParams.data.items():
         if not key.startswith('PCM') or fields(item).get('id') in XI_MODS:

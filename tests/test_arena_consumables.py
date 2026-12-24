@@ -104,7 +104,7 @@ class ConsumablesTest(unittest.TestCase):
             self.assertEqual(d.guns['ammoSpread']['AP'],.4)
             self.assertEqual(d.guns['ammo'][1][1],4000.)
             self.assertEqual(d.guns['ammo'][0][1],900. if sid==3552491216 else 940.)
-            self.assertEqual(d.full,68000)
+            self.assertEqual(d.full,72000)
             self.assertAlmostEqual(d.guns['distance']*.03,18.78)
             self.assertEqual(CATALOG['torpedoVisibility'][str(d.tubes['ammo'][0][0])],1. if sid==3552491216 else 1.6)
             self.assertAlmostEqual(CATALOG['projectiles'][str(d.guns['ammo'][0][0])],.21)
@@ -175,7 +175,37 @@ class ConsumablesTest(unittest.TestCase):
                 self.assertTrue(self.use(d,kind))
             self.assertEqual(d.consumables.ship_search_range(RADAR),550.)
             d.score(False,500)
-            self.assertEqual(d.hp,68000)
+            self.assertEqual(d.hp,72000)
+
+    def test_arp_hull_rebuild_and_protection(self):
+        import arena_balance as b
+        for group,hp,belt,slot,duration in (
+                (list(b.KONGO)+[3552523984],85000,.45,1,25.),
+                (b.MYOKO,62000,.60,3,25.),
+                (b.ARP_CRUISERS,72000,.60,3,25.),
+                ((b.YAMATO,b.MUSASHI),146220,.85,1,30.)):
+            for sid in group:
+                row = _unfitted(True)
+                s = native_ship(dict(ships=[(sid,row)],crews=(0,[],({},))),sid)
+                self.assertEqual((s['hp'],s['armor']['torpedoReduction']),(hp,belt))
+                for choice in SHIPS[sid]['abilities'][slot]:
+                    row[3][2][0][:] = [0]*slot+[choice]
+                    self.assertEqual(fitted(sid,row)[REPAIR]['workTime'],duration)
+
+    def test_arp_gun_bloom_resets_after_latest_salvo(self):
+        import arena_balance as b
+        from test_arena_fleet import fleet_scene
+        for sid in list(b.MYOKO)+[b.TAKAO,b.MAYA,3552523984]:
+            duration=12. if sid in b.MYOKO else 8. if sid==b.TAKAO else 20.
+            for d in (self.battle(sid),fleet_scene(sid)):
+                start=d.sight.limits(d.player)
+                d.sight.fired(PLAYER)
+                d.clock+=3.
+                d.sight.fired(PLAYER)
+                d.clock+=duration-.01
+                self.assertAlmostEqual(d.sight.limits(d.player)[0],d.guns['distance']*.03)
+                d.clock+=.02
+                self.assertEqual(d.sight.limits(d.player),start)
 
     def test_arp_radar_and_repairs(self):
         import arena_balance as b
@@ -316,7 +346,7 @@ class ConsumablesTest(unittest.TestCase):
         ship = native_ship(state,sid)
         self.assertAlmostEqual(ship['consumables'][CONTROL]['reloadTime'],52.5)
         self.assertEqual(SHIPS[sid]['level'],8)
-        self.assertEqual(ship['hp'],80000)
+        self.assertEqual(ship['hp'],85000)
         self.assertEqual(ship['guns']['ammoSpread'],{'AP':.1575,'HE':.70})
         for zone,base in zip(ship['aa'],(1.51,2.385,1.584)):
             self.assertAlmostEqual(zone['strength'],base*1.1)
@@ -364,7 +394,10 @@ class ConsumablesTest(unittest.TestCase):
         self.assertTrue(self.use(d,REPAIR))
         d.clock=20.
         d.consumables.tick(0.)
-        self.assertEqual(d.hp,62000)
+        self.assertEqual(d.hp,64000)
+        d.clock=26.
+        d.consumables.tick(20.)
+        self.assertEqual(d.hp,70000)
         d.clock=90.
         self.assertEqual(d.consumables.ship_search_range(RADAR),0.)
 
