@@ -157,6 +157,42 @@ class XiPortTests(unittest.TestCase):
             prices[name,'XP'] = 123
             self.assertEqual(lookup.getPrice(name,'XP'),123)
 
+    def test_spanish_preview_prices_resolve_stock_and_upgrade_names(self):
+        import json
+        import native_balance
+        from ship_extensions import CLIENT_DATA
+        routes = [r for r in port_ships.NATIVE_RESEARCH.values()
+                  if r.get('region') == 'Spain' and r['parent']]
+        if not routes:
+            self.skipTest('Spanish branch not installed')
+        with open(CLIENT_DATA, 'rb') as stream:
+            records = json.load(stream)['records']
+
+        class GameParams(object):
+            data = {}
+
+        class PriceList(object):
+            def getPrice(self, obj, currency):
+                return prices.get((obj, currency))
+
+        prices = {}
+        exec native_balance.RESEARCH_PRICES in dict(PriceList=PriceList, GameParams=GameParams)
+        lookup = PriceList()
+        for route in routes:
+            rows = records[route['name']]['$components']['ShipUpgradeInfo']['$set']
+            for key in rows:
+                unit = records[key]
+                mid = unit['id']
+                GameParams.data[key] = type('Unit', (), dict(
+                    id=mid, offlineResearchID=unit.get('offlineResearchID')))()
+                spec = route.get('upgrades', {}).get(str(mid), {})
+                for currency in ('XP', 'CR'):
+                    expected = spec.get('cost'+currency, 0)
+                    prices[mid, currency] = unit['cost'+currency]
+                    self.assertEqual(lookup.getPrice(str(key),currency), expected, key)
+        self.assertEqual(lookup.getPrice('PSUS102_C2_SUO_TOP','XP'), 200)
+        self.assertEqual(lookup.getPrice('PSUS102_C2_SUO_TOP','CR'), 20000)
+
     @unittest.skipUnless(port_ships.NATIVE_RESEARCH, 'requires the native research overlay')
     def test_native_and_web_research_share_cost_and_ship_id(self):
         import port_tech_tree as tree
