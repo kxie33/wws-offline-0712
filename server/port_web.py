@@ -152,7 +152,9 @@ def installed_upgrades(row):
             'xiAirTorpedoArming':'航空鱼雷引信时间','xiAPDamage':'主炮 AP 伤害',
             'airplanesPrepareTime':'舰载机整备时间','airplanesSpeed':'舰载机速度',
             'airplanesBomberVitalityTime':'攻击机生命值','smokeGeneratorWorkTime':'发烟时间',
-            'smokeGeneratorLifeTime':'烟幕存留时间','scoutWorkTime':'侦察机持续时间'}
+            'smokeGeneratorLifeTime':'烟幕存留时间','scoutWorkTime':'侦察机持续时间',
+            'rlsSearchWorkTime':'雷达持续时间','sonarSearchWorkTime':'水听持续时间',
+            'airDefenseDispWorkTime':'防御型对空火力持续时间'}
     rows=[]
     for index,item in enumerate(row[3][0]):
         if not item or item not in port_items.ITEMS:

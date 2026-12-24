@@ -30,12 +30,12 @@ for number, (label,slot,template,ships,effects) in enumerate((
         ('DiveBomber',3,'PCM017_Airplanes_Mod_III',XI_CARRIERS,dict(xiDiveHealth=1.075)),
         ('AirTorpedo',2,'PCM009_FlightControl_Mod_I',XI_CARRIERS,dict(xiAirTorpedoSpeed=1.05)),
         # Optional adaptations of the tier X predecessors' unique upgrades.
-        ('Satsuma',5,'PCM013_MainGun_Mod_III',('PJSB111',),dict(GMIdealRadius=.93,GMRotationSpeed=.87)),
+        ('Satsuma',5,'PCM013_MainGun_Mod_III',('PJSB111',),dict(GMIdealRadius=.76,GMRotationSpeed=.935)),
         ('Maine',4,'PCM035_SteeringGear_Mod_III',('PASB111',),
-         dict(SGRudderTime=.7,SGRepairTime=.3,burnTime=.9,floodTime=.9)),
-        ('Patrie',5,'PCM013_MainGun_Mod_III',('PFSB111',),dict(GMShotDelay=.82,burnTime=1.15,floodTime=1.15)),
+         dict(SGRudderTime=.4,SGRepairTime=.1,burnTime=.75,floodTime=.75)),
+        ('Patrie',5,'PCM013_MainGun_Mod_III',('PFSB111',),dict(GMShotDelay=.7,burnTime=1.075,floodTime=1.075)),
         ('Clausewitz',4,'PCM035_SteeringGear_Mod_III',('PGSC111',),
-         dict(xiRepairTime=1.2,SGRudderTime=.8,burnTime=.5,floodTime=.5))),98):
+         dict(xiRepairTime=1.3,SGRudderTime=.55,burnTime=.4,floodTime=.4))),98):
     ident = 4192391088-(number-97)*1048576
     price = 5000000 if number>=106 else (125000,250000,500000,1000000,2000000,3000000)[slot]
     XI_MODS[ident] = ('PCM%03d_XI_%s'%(number,label),slot,template,price,effects,ships)
@@ -66,10 +66,34 @@ _HIGHER = set(('AAAura AAMaxDist ADMaxHP GMMaxDist GMMaxHP GMRotationSpeed '
                'visionTorpedoCoeff visionXRayShipCoeff').split())
 
 
-# Only sixth-slot upgrades with a tradeoff. Scale the existing bonus, not
-# the complete multiplier. In particular a -14% spread becomes -15.4%.
-TRADEOFF_SIX = frozenset(('PCM013','PCM014','PCM044','PCM045','PCM046',
-                           'PCM052','PCM054','PCM057','PCM060','PCM061'))
+# Legendary multipliers are final, including the existing tradeoffs. The
+# same table feeds the port descriptions and the server. Keep unrelated
+# template fields (e.g. engine physics on Des Moines) on their old path.
+LEGENDARY = {
+    'PCM043': dict(GMRotationSpeed=1.6,SGRudderTime=.35,SGRepairTime=.1),
+    'PCM044': dict(GMShotDelay=.66,GMMaxDist=.94,GMRotationSpeed=.9675),
+    'PCM045': dict(GMShotDelay=.72,GSShotDelay=.65,GMMaxDist=.98,GMRotationSpeed=.9825),
+    'PCM046': dict(GMIdealRadius=.76,GMShotDelay=.85,GMRotationSpeed=.9525),
+    'PCM047': dict(SGRudderTime=.4,SGRepairTime=.1,burnTime=.65,floodTime=.45),
+    'PCM048': dict(GMIdealRadius=.78,GMMaxDist=1.18,SGRudderTime=.6),
+    'PCM049': dict(GMRepairTime=.15,SGRudderTime=.55,burnTime=.35,floodTime=.1),
+    'PCM050': dict(GMMaxDist=1.2,GMShotDelay=.76,visibilityDistCoeff=1.05),
+    'PCM051': dict(visibilityDistCoeff=.85,shootShift=1.18,smokeGeneratorWorkTime=3.25,
+                   smokeGeneratorLifeTime=.925),
+    'PCM052': dict(engineForwardUpTime=.15,engineBackwardUpTime=.15,SGRudderTime=.55,rlsSearchWorkTime=.975),
+    'PCM053': dict(rlsSearchWorkTime=1.4,airDefenseDispWorkTime=1.5,sonarSearchWorkTime=1.5),
+    'PCM054': dict(GMIdealRadius=.73,GMMaxDist=1.2,GMRotationSpeed=.9675),
+    'PCM055': dict(GMMaxDist=1.2,GMShotDelay=.82,GMRotationSpeed=.935),
+    'PCM056': dict(visibilityDistCoeff=.85,GTShotDelay=.7),
+    'PCM057': dict(GTShotDelay=.55,GTCritProb=1.125,GTRotationSpeed=.8),
+    'PCM058': dict(visibilityDistCoeff=.75,shootShift=1.12,GTShotDelay=1.025,GMShotDelay=1.075),
+    'PCM059': dict(GMShotDelay=.78,GTShotDelay=.75,rlsSearchWorkTime=.925,smokeGeneratorLifeTime=.925),
+    'PCM060': dict(GMShotDelay=.66,GTShotDelay=1.025,GMRotationSpeed=.9825),
+    'PCM061': dict(airplanesBomberVitalityTime=1.55,airplanesSpeed=.9875),
+    'PCM062': dict(airplanesSpeed=1.12,airplanesFighterVitalityTime=1.25),
+}
+
+TRADEOFF_SIX = frozenset(('PCM013','PCM014','PCM052'))
 
 
 def sixth_factor(field,value):
@@ -91,17 +115,12 @@ def _base_upgrade(field, value, code):
 
 
 def upgrade(field,value,code=None):
+    if code in LEGENDARY and field in LEGENDARY[code] and value!=1.:
+        return LEGENDARY[code][field]
     tuned = _base_upgrade(field,value,code)
     if code in TRADEOFF_SIX and field in _LOWER | _HIGHER:
         return sixth_factor(field,tuned)
     return tuned
-
-
-# These two XI adaptations already have final multipliers, unlike PCM001-062.
-for _name,_slot,_template,_cost,_effects,_owners in XI_MODS.values():
-    if _name in ('PCM106_XI_Satsuma','PCM108_XI_Patrie'):
-        for _field in list(_effects):
-            _effects[_field]=sixth_factor(_field,_effects[_field])
 
 
 # Imported variants whose legacy counterparts already have a unique upgrade.
@@ -119,10 +138,8 @@ UNIQUE_VARIANTS = {
 # Charge deltas are additive and are never multiplied like timing factors.
 UNIQUE_MODS = {}
 UNIQUE_CHARGES = {}
-def _unique(number,label,slot,owners,effects,charges=None,tradeoff=False):
+def _unique(number,label,slot,owners,effects,charges=None):
     key=4192391088-(number-97)*1048576
-    if tradeoff:
-        effects={field:sixth_factor(field,value) for field,value in effects.items()}
     template='PCM046_Special_Mod_I_Yamato' if slot==5 else 'PCM047_Special_Mod_I_Montana'
     UNIQUE_MODS[key]=('PCM%03d_Unique_%s'%(number,label),slot,template,5000000,effects,owners.split())
     if charges:
@@ -130,35 +147,35 @@ def _unique(number,label,slot,owners,effects,charges=None,tradeoff=False):
 
 
 _unique(110,'Daring',4,'PBSD110_Daring',
-        dict(visibilityDistCoeff=.9,xiTorpedoSpeed=1.15,GTShotDelay=.8,GMShotDelay=1.12))
+        dict(visibilityDistCoeff=.85,xiTorpedoSpeed=1.2,GTShotDelay=.7,GMShotDelay=1.12))
 _unique(111,'Kleber',5,'PFSD110_Kleber PFSD810_Colorful_Kleber',
-        dict(visibilityDistCoeff=.8,GMShotDelay=1.6),tradeoff=True)
+        dict(visibilityDistCoeff=.73,GMShotDelay=1.3))
 _unique(112,'Harugumo',4,'PJSD210_Harugumo',
-        dict(smokeGeneratorLifeTime=1.3,smokeGeneratorWorkTime=2.,GMShotDelay=.94),{'*':1})
+        dict(smokeGeneratorLifeTime=1.45,smokeGeneratorWorkTime=2.25,GMShotDelay=.9),{'*':1})
 _unique(113,'Kremlin',5,'PRSB110_Sovetskaya_Rossiya',
-        dict(GMShotDelay=.82,GMMaxDist=.88),{'*':1},tradeoff=True)
+        dict(GMShotDelay=.72,GMMaxDist=.94),{'*':1})
 # RTS planes use deck servicing instead of a per-squadron boost gauge.
 _unique(114,'Audacious',5,'PASA210_Audacious',
-        dict(visibilityDistCoeff=.85,engineForwardUpTime=.5,engineBackwardUpTime=.5,
-             SGRudderTime=.7,airplanesPrepareTime=.8))
+        dict(visibilityDistCoeff=.82,engineForwardUpTime=.25,engineBackwardUpTime=.25,
+             SGRudderTime=.6,airplanesPrepareTime=.7))
 _unique(115,'ARPYamato',5,'PJSB700_ARP_Yamato',
-        dict(GMIdealRadius=.93,GMRotationSpeed=.87),tradeoff=True)
-_unique(116,'Halland',5,'PWSD110_Halland',dict(xiBoostBonus=1.08),{'*':1})
+        dict(GMIdealRadius=.75,GMRotationSpeed=.935))
+_unique(116,'Halland',5,'PWSD110_Halland',dict(xiBoostBonus=1.12),{'*':1})
 # The local Venezia has sonar instead of an exhaust smoke generator.
-_unique(117,'Venezia',4,'PISC003_Venezia',dict(xiSonarReload=.45),{'sonar':2})
+_unique(117,'Venezia',4,'PISC003_Venezia',dict(xiSonarReload=.4,sonarSearchWorkTime=1.4),{'sonar':2})
 _unique(118,'Petropavlovsk',5,'PRSC310_Petropavlovsk PRSC920_PostApoc_Petropavlovsk',
-        dict(xiAPDamage=1.075,GMIdealRadius=.9,xiWorkTime=.75),tradeoff=True)
+        dict(xiAPDamage=1.12,GMIdealRadius=.78,xiWorkTime=.875))
 _unique(119,'Richthofen',5,'PGSA110_Manfred_Richthofen PGSA910_Pinata_Richthofen',
-        dict(xiBomberHealth=1.15,xiAirTorpedoArming=.9,xiAirTorpedoDamage=1.1))
+        dict(xiBomberHealth=1.3,xiAirTorpedoArming=.85,xiAirTorpedoDamage=1.15))
 _unique(120,'Elbing',5,'PGSD210_Elbing',
-        dict(xiBoostBonus=1.12,GMRotationSpeed=2.,GMShotDelay=.94,GMMaxDist=.92),tradeoff=True)
+        dict(xiBoostBonus=1.16,GMRotationSpeed=2.2,GMShotDelay=.85,GMMaxDist=.96))
 # Local air support is a spotter. Vermont has no ASW reload and Colombo
 # pays the reduced one-charge penalty on its catapult instead of smoke.
 _unique(121,'GoudenLeeuw',5,'PGSC010_Gouden_Leeuw',
-        dict(scoutWorkTime=1.1,GMMaxDist=1.08),{'scout':1})
-_unique(122,'Vermont',4,'PASB110_Vermont',dict(AAAura=1.15,GMShotDelay=.9))
+        dict(scoutWorkTime=1.5,GMMaxDist=1.24),{'scout':1})
+_unique(122,'Vermont',4,'PASB110_Vermont',dict(AAAura=1.4,GMShotDelay=.8))
 _unique(123,'Colombo',5,'PISB110_Cristoforo_Colombo',
-        dict(GMIdealRadius=.94,GMShotDelay=.94),{'scout':-1,'fighter':-1},tradeoff=True)
+        dict(GMIdealRadius=.78,GMShotDelay=.85),{'scout':-1,'fighter':-1})
 
 
 def skill(field, value):

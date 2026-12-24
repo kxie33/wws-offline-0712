@@ -13,6 +13,19 @@ FIELDS = {
     'GMIdealRadius': ('主炮散布', 'Main battery dispersion'),
     'GMRotationSpeed': ('主炮转速', 'Turret traverse speed'),
     'GMMaxDist': ('主炮射程', 'Main battery range'),
+    'GSShotDelay': ('副炮装填时间', 'Secondary reload'),
+    'SGRepairTime': ('舵机修复时间', 'Steering gear repair time'),
+    'GMRepairTime': ('主炮修复时间', 'Main battery repair time'),
+    'shootShift': ('敌方散布', 'Incoming shell dispersion'),
+    'rlsSearchWorkTime': ('雷达持续时间', 'Radar action time'),
+    'airDefenseDispWorkTime': ('防御型对空火力持续时间', 'Defensive AA action time'),
+    'sonarSearchWorkTime': ('水听持续时间', 'Hydroacoustic Search action time'),
+    'GTCritProb': ('发射管失效概率', 'Launcher incapacitation chance'),
+    'GTRotationSpeed': ('发射管转速', 'Launcher traverse'),
+    'airplanesSpeed': ('舰载机速度', 'Aircraft speed'),
+    'airplanesBomberVitalityTime': ('攻击机耐久', 'Attack aircraft HP'),
+    'airplanesFighterVitalityTime': ('战斗机耐久', 'Fighter HP'),
+    'xiRepairTime': ('维修小组持续时间', 'Repair Party action time'),
     'visibilityDistCoeff': ('被发现距离', 'Detectability'),
     'xiTorpedoSpeed': ('鱼雷速度', 'Torpedo speed'),
     'GTShotDelay': ('鱼雷装填时间', 'Torpedo reload'),
@@ -53,15 +66,18 @@ def update(entries, locale):
         entries['IDS_TITLE_'+name.upper()] = ('传奇升级品 · ', 'Unique upgrade · ')[lang]+owner
         entries['IDS_DESC_'+name.upper()] = describe(ident,effects,lang)
     for ident,(name,slot,_,_,effects,_) in balance.XI_MODS.items():
-        if name.startswith(('PCM106_','PCM108_')):
+        if name.startswith(('PCM106_','PCM107_','PCM108_','PCM109_')):
             entries['IDS_DESC_'+name.upper()] = describe(ident,effects,lang)
     # Keep the native title. The original UI does not distinguish the two
     # versions of Yamato when browsing the armory.
-    effects = {k:balance.upgrade(k,v,'PCM046') for k,v in
-               [('GMIdealRadius',.93),('GMShotDelay',.94),('GMRotationSpeed',.81)]}
     if locale.startswith(('zh','en')):
-        entries['IDS_DESC_PCM046_SPECIAL_MOD_I_YAMATO'] = (
-            entries.get('IDS_PJSB018','Yamato')+' · '+describe(None,effects,lang))
+        for key in list(entries):
+            if not key.startswith('IDS_DESC_PCM') or '_SPECIAL_MOD_I_' not in key:
+                continue
+            code = key.split('_')[2]
+            if code in balance.LEGENDARY:
+                prefix = (entries.get('IDS_PJSB018','Yamato')+' · ') if code=='PCM046' else ''
+                entries[key] = prefix+describe(None,balance.LEGENDARY[code],lang)
 
 
 def stage(mod,output):

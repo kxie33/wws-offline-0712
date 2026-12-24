@@ -82,7 +82,7 @@ class SupershipActions(object):
             (self.burst or {}).get('shotsCount',0),len(self.pending),
             int(math.ceil(gun)),round(self.cycle,2),self.tube_index,
             round(d.tubes['ammo'][self.tube_index][2]*.03,1) if self.alternate else 0,
-            int(math.ceil(tube)),round(d.torp_reload*d.player_reload(),2),self.panel_ship))
+            int(math.ceil(tube)),round(d.torp_reload*d.torpedo_reload(),2),self.panel_ship))
 
     def status(self,text=u''):
         current = self._hud()
@@ -140,7 +140,7 @@ class SupershipActions(object):
             # Stock setTubeAmmo starts the reload on that tube in this client.
             out = [select(PLAYER)]
             for index in xrange(len(d.tube_ready)):
-                d.tube_ready[index] = d.clock+d.torp_reload*d.player_reload()
+                d.tube_ready[index] = d.clock+d.torp_reload*d.torpedo_reload()
                 out.append(d.w.method('Vehicle','setAmmoTorpedoTube',[index,self.tube_index]))
             ammo = d.tubes['ammo'][self.tube_index]
             if d.tubes.get('deepWaterIndex') == 1:
@@ -193,7 +193,7 @@ class SupershipActions(object):
         interval = self.burst['burstReloadTime']
         count = self.burst['shotsCount']
         reload_time = self.burst_reload(d.ammo)
-        end = d.consumables.gun_deadline(reload_time*d.player_reload())+(count-1)*interval
+        end = d.consumables.gun_deadline(reload_time*d.main_reload())+(count-1)*interval
         self.cycle = end-d.clock
         for i in mounts:
             d.gun_ready[i] = end

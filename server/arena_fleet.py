@@ -264,6 +264,10 @@ class FleetVision(OceanVision):
         state = d.fleet.ships[target.identity]
         profile = state.ship['visibility']
         ship,plane = profile['ship'],profile['plane']
+        if state.identity==PLAYER:
+            ship *= d.talents.concealment
+            plane *= d.talents.concealment
+        base_ship = ship
         fired = self.firing_until.get(state.identity,-1.)>=d.clock
         burning = state.fire and any(t>d.clock for t in state.fire.until)
         if fired:
@@ -274,7 +278,7 @@ class FleetVision(OceanVision):
             plane += max(profile.get('gunPlane',0.),profile.get('firePlane',0.) if burning else 0.)
         elif burning:
             plane += profile.get('firePlane',0.)
-        if burning and not (fired and ship>profile['ship']):
+        if burning and not (fired and ship>base_ship):
             ship += profile.get('fireShip',0.)
         return self.weather_limits(ship,plane)
 
@@ -925,6 +929,7 @@ class FleetDuel(Duel):
             out += self.consumables.damage(value,'artillery' if source=='main' else source,budget)
         elif not self.passive_target:
             out += victim.repair.damage(self.w,value,source,victim.hp,budget)
+        out += self.talents.impact(self,owner,target,killed)
         if self.trace_battle:
             sys.stdout.write('ocean fleet impact %s %s %s %s %s %s %s\n'%(
                 round(self.clock,2),owner,target,source,count,value,victim.hp))
@@ -1310,6 +1315,8 @@ class FleetDuel(Duel):
         self.clock = elapsed
         self.sight.invalidate_contacts()
         out = self.consumables.tick(previous) if self.hp>0 else []
+        if self.talents.heal_until>previous:
+            out += self.talents.recover(self,previous)
         out += self.sync_reloaded_tubes(previous)
         self.fleet.ships[PLAYER].hp = self.hp
         if getattr(self,'trial',False):

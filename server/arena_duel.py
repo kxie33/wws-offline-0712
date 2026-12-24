@@ -21,6 +21,7 @@ from arena_effects import (Effects, SCALE, PLAYER, BOT, MAIN, TORPEDO, BOMB, FRA
                            direction, distance, shift, minimap, OCEAN_HALF_SIZE, inside_ocean, SECONDARY)
 from arena_effects import BOMB_ARMOR_RIBBONS, barrel_counts, spawn_yaws
 from arena_skills import reload_bonus
+from arena_talents import Talents, YAMAMOTO
 from arena_modules import Modules, MAIN_GUN, TUBE
 
 
@@ -209,6 +210,7 @@ class Duel(object):
         self.bot.flood_chance = bot['flood'][0]
         self.hp = self.full = ship['hp']
         self.skills = ship.get('skills',{})
+        self.talents = Talents(ship.get('crew'))
         self.player_species = ship['species']
         self.bot_species = bot.get('species')
         self.player_armor = ship.get('armor')
@@ -324,14 +326,19 @@ class Duel(object):
     def player_reload(self):
         return self.trainer.factor()*self.player.reload_factor*reload_bonus(self.skills,self.hp,self.full)
 
+    def main_reload(self):
+        return self.player_reload()*self.talents.main
+
+    def torpedo_reload(self):
+        return self.player_reload()*self.talents.torpedo
+
     def start_batteries(self):
         # The native client starts a full reload when the countdown ends.
         # Gate the server as well, even before the first slot mask arrives.
-        factor = self.player_reload()
-        self.gun_ready = [self.clock+self.reload*factor]*len(self.gun_ready)
+        self.gun_ready = [self.clock+self.reload*self.main_reload()]*len(self.gun_ready)
         # 1219756 starts every torpedo group at the same battle boundary.
         # Its local timer already includes the fitted launcher and crew.
-        self.tube_ready = [self.clock+self.torp_reload*factor]*len(self.tube_ready)
+        self.tube_ready = [self.clock+self.torp_reload*self.torpedo_reload()]*len(self.tube_ready)
         if self.bot_guns:
             guns = self.bot_guns
             self.next_bot = max(self.next_bot,guns['delay']*guns.get('reloadFactor',1.)*self.bot.reload_factor)
@@ -435,7 +442,7 @@ class Duel(object):
                 switch = 1.
                 if 21 in self.skills and all(t<=self.clock for t in self.gun_ready):
                     switch = self.skills[21]['switchAmmoReloadCoef']
-                deadline = self.consumables.gun_deadline(self.reload*self.player_reload()*switch)
+                deadline = self.consumables.gun_deadline(self.reload*self.main_reload()*switch)
                 self.gun_ready = [max(ready,deadline) if self.xi.burst and (not self.xi.auto_he or self.guns.get('apBurst')) else deadline for ready in self.gun_ready]
                 return [select(PLAYER)]+changed+[self.w.method('Vehicle','setAmmoArtilleryGun',[value]),select()]
         elif method == 18 and not data:
@@ -493,7 +500,7 @@ class Duel(object):
         if not salvo:
             mounts = mounts[:1]
         for i in mounts:
-            self.gun_ready[i] = self.consumables.gun_deadline(self.reload*self.player_reload())
+            self.gun_ready[i] = self.consumables.gun_deadline(self.reload*self.main_reload())
         return self.fire_group(mounts,target,self.guns,self.ammo,self.xi.modifiers())
 
     def fire_group(self,mounts,target,guns,ammo,modifiers,once=None):
@@ -529,7 +536,7 @@ class Duel(object):
 
     def reload_group(self, i):
         self.tube_spent[i] = 0
-        self.tube_ready[i] = self.clock + self.torp_reload*self.player_reload()
+        self.tube_ready[i] = self.clock + self.torp_reload*self.torpedo_reload()
         return [select(PLAYER),self.w.method('Vehicle','startTorpedoTubeReload',[i]),select()]
 
     def launch(self, mask, salvo):
@@ -573,7 +580,7 @@ class Duel(object):
                    select()]
             if self.tube_spent[i] == maximum:
                 self.tube_spent[i] = 0
-                self.tube_ready[i] = self.clock + self.torp_reload*self.player_reload()
+                self.tube_ready[i] = self.clock + self.torp_reload*self.torpedo_reload()
             else:
                 self.tube_ready[i] = self.clock + 2.
         else:
@@ -639,6 +646,8 @@ class Duel(object):
                 self.outcome = 'win' if mine else 'loss'
             if mine:
                 out.append(w.method('Avatar','onRibbon',[FRAG]))
+                if value and self.hp>0 and self.talents.captain==YAMAMOTO:
+                    out += self.talents.reserve(self)
             out += ship_loss(w,self.bot if mine else self.player,other)
         return out
 
