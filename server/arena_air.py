@@ -468,6 +468,7 @@ class AirWing(object):
             for speed_key in ('move','loaded','attack','escort'):
                 params[speed_key] *= f['airplanesSpeed']
             params['aura'] *= f['airplanesAntiAirAura']
+            params['passive'] *= f['AAPassiveAura']
             params['ammo'] *= f['airplanesAmmoCount']
             health = f['airplanesFighterVitalityTime' if kind=='Fighter' else 'airplanesBomberVitalityTime']
             if kind=='Bomber':

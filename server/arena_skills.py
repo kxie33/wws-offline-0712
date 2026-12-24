@@ -3,6 +3,7 @@ import json
 import arena_balance
 import os
 
+from ship_extensions import PACKAGE
 from port_ships import SHIPS
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'arena_skills.json'), 'rb') as f:
@@ -20,6 +21,26 @@ for _key, _row in list(DATA['hulls'].items()):
 _VISIBILITY = dict(AirCarrier='aircraftCarrierCoefficient', Battleship='battleshipCoefficient',
                    Cruiser='cruiserCoefficient', Destroyer='destroyerCoefficient',
                    Submarine='submarineCoefficient')
+
+
+_ROOT_MODULES = frozenset(mid for ship in SHIPS.itervalues()
+                          for mid,part in ship['modules'].iteritems() if not part['prev'])
+
+
+def _fitted_system(sid, modules, slot, rows):
+    """Fixed imports can renumber the unit while retaining the original hull profile."""
+    mid = str(modules.get(slot))
+    if mid in rows:
+        return rows[mid]
+    if not rows or slot not in modules or str(sid) not in PACKAGE.get('port',{}):
+        return {}
+    # Never substitute another upgrade in a researchable branch, or a
+    # module from another hull. Require a single unambiguous stock profile.
+    units = [k for k,m in SHIPS[sid]['modules'].iteritems() if m['type']==slot]
+    if units != [mid]:
+        return {}
+    roots = _ROOT_MODULES.intersection(rows)
+    return rows[next(iter(roots))] if len(roots)==1 else {}
 
 
 def compact_crew(sid, crew):
@@ -88,18 +109,30 @@ def reload_bonus(skills, hp, maximum):
     return 1.
 
 
-def fire_probability(skills, item, catalog):
+def flood_probability(skills, item, catalog, factors):
+    base = catalog['floodProjectiles'].get(str(item),0.)
+    if not base:
+        return 0.
+    # V2 signals add the departure from 1 to the attacker's chance. Apply
+    # flooding resistance on the victim separately, as for unflagged hits.
+    return max(0.,base*arena_balance.flood_factor(skills)+(factors.get('floodChanceFactor',1.)-1.))
+
+
+def fire_probability(skills, item, catalog, factors=None):
     key = str(item)
     base = catalog['projectiles'].get(key,0.)
-    if not skills or not base:
+    if not base or (not skills and not factors):
         return base
     ammo = catalog['shells'].get(key)
     if not ammo and key not in catalog['bombs']:
         return base
     chance = base+skills.get(8,{}).get('probabilityBonus',0.)
-    if ammo and ammo['ammoType']=='HE' and 33 in skills:
+    if ammo and ammo['ammoType']=='HE':
         size = 'Small' if ammo['bulletDiametr']<=.139 else 'Big'
-        chance += skills[33]['chanceToSetOnFireBonus'+size]
+        if 33 in skills:
+            chance += skills[33]['chanceToSetOnFireBonus'+size]
+        if factors:
+            chance += factors.get('burnChanceFactor'+size,1.)-1.
     return max(0.,chance)
 
 
@@ -117,10 +150,14 @@ def configure(ship, modules, skills):
     sid = ship['sid']
     tier = SHIPS[sid]['level']
     hull = DATA['hulls']['%s/%s' % (sid,modules['_Hull'])]
-    primary = hull['guns'].get(str(modules.get('_Artillery')), {})
+    primary = _fitted_system(sid,modules,'_Artillery',hull['guns'])
     tubes = hull['tubes'].get(str(modules.get('_Torpedoes')), {})
+    if not tubes and ship['tubes'] and ship['tubes'].get('imported'):
+        profile = _fitted_system(sid,modules,'_Torpedoes',hull['tubes'])
+        if len(profile.get('locations',())) == ship['tubes']['count']:
+            tubes = profile
     ship['skills'] = skills
-    ship['systems'] = dict(engine=hull['engine'].get(str(modules.get('_Engine')), {}),
+    ship['systems'] = dict(engine=_fitted_system(sid,modules,'_Engine',hull['engine']),
                            rudder=hull['rudder'], guns=primary.get('locations',()),
                            tubes=tubes.get('locations',()))
     if sid == 3552523984 or sid in arena_balance.KONGO:
@@ -140,7 +177,7 @@ def configure(ship, modules, skills):
         return ship
     ship['hp'] += int(skills.get(25,{}).get('healthPerLevel',0)*tier)
     guns = ship['guns']
-    if guns:
+    if guns and 'small' in primary:
         small = primary['small']
         _battery(guns,skills,small)
         if 3 in skills:

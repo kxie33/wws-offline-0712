@@ -177,12 +177,59 @@ def fleet_spawn_positions():
     return ((-180.,0.,420.),(-180.,0.,-260.),(120.,0.,420.),(160.,0.,-340.))
 
 
+def _imported_torpedoes(catalog, package, path):
+    """An optional offline export. Exact stock and future packaged banks win."""
+    banks, filters = {}, {}
+    if not package or not os.path.isfile(path):
+        return banks, filters
+    try:
+        with open(path, 'rb') as stream:
+            data = json.load(stream)
+    except (IOError, ValueError):
+        return banks, filters
+    if (not isinstance(data,dict) or data.get('version') != 1 or
+            data.get('clientSha256') != package['clientSha256'] or
+            not isinstance(data.get('banks'),dict) or not isinstance(data.get('projectiles'),dict)):
+        return banks, filters
+    tables = ('torpedoDepth', 'torpedoVisibility', 'floodProjectiles')
+    for key, bank in data['banks'].iteritems():
+        if key.count('/') != 2:
+            continue
+        sid, hull, unit = key.split('/')
+        options = catalog['ships'].get(sid, {}).get(hull)
+        if sid not in package['port'] or options is None or unit in options:
+            continue
+        try:
+            item = bank['ammo'][0][0]
+            meta = data['projectiles'][str(item)]
+            if (len(bank['ammo']) != 1 or not 0 < bank['count'] == len(bank['launchers']) <= 32
+                    or any(l['ammo']['id'] != item for l in bank['launchers'])
+                    or any(catalog[k].get(str(item), meta[k]) != meta[k] for k in tables)):
+                continue
+            ignored = tuple(bank['ignoreClasses'])
+        except (IndexError, KeyError, TypeError):
+            continue
+        for table in tables:
+            catalog[table].setdefault(str(item), meta[table])
+        if ignored:
+            filters[item] = ignored
+        banks[(sid, hull, unit)] = dict(bank, imported=True)
+    return banks, filters
+
+
+from ship_extensions import PACKAGE
+IMPORTED_TUBES, TORPEDO_FILTERS = _imported_torpedoes(
+    CATALOG, PACKAGE, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'imported_torpedoes.json'))
+
+
 def loadout(sid, modules):
     hull = str(modules['_Hull'])
     options = CATALOG['ships'].get(str(sid), {}).get(hull, {})
     guns = options.get(str(modules.get('_Artillery')))
     auras = (guns or {}).get('auras',[])+CATALOG['defenses'][str(sid)][hull]
-    return dict(guns=guns,tubes=options.get(str(modules.get('_Torpedoes'))),auras=auras,
+    unit = str(modules.get('_Torpedoes'))
+    tubes = options.get(unit) or IMPORTED_TUBES.get((str(sid),hull,unit))
+    return dict(guns=guns,tubes=tubes,auras=auras,
                 aa=(guns or {}).get('aa',[])+CATALOG['antiAir'][str(sid)][hull],
                 fire=CATALOG['fires'][str(sid)][hull],
                 flood=CATALOG['floods'][str(sid)][hull],
@@ -734,6 +781,9 @@ class Effects(object):
     def _contact(self,event,now,other,segment=None):
         point,result,power = event['point'],None,event['power']
         kind = event['kind']
+        if kind == TORPEDO and event.get('item') in TORPEDO_FILTERS:
+            if getattr(getattr(other,'collider',None),'species',None) in TORPEDO_FILTERS[event['item']]:
+                return None
         if kind in (MAIN,SECONDARY):
             contact = self._shell_contact(event,now,other,segment)
             if contact is None:

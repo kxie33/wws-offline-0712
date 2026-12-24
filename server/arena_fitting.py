@@ -10,6 +10,22 @@ from port_ships import SHIPS, _installed
 from ship_extensions import BATTLE_UNITS
 
 
+# Fill omissions in the compact 1219756 catalog. Keep the magazine factors
+# as fitting data only. Equipping a flag never enables a detonation rule.
+_SIGNALS = {
+    4288507824: dict(collisionDamageApply=1.5, collisionDamageNerf=.8),  # Hotel Yankee
+    4287459248: dict(regenerationHPSpeed=1.2),                         # India Delta
+    4280119216: dict(abilReloadTimeFactor=.95),                        # November Foxtrot
+    4278022064: dict(AAAura=1.1, AAPassiveAura=1.1),                  # November Echo Setteseven
+    4276973488: dict(burnChanceFactorBig=1.01, burnChanceFactorSmall=1.005,
+                     floodChanceFactor=1.04),                         # Victor Lima
+    4275924912: dict(burnChanceFactorBig=1.01, burnChanceFactorSmall=1.005,
+                     PMDetonationProb=1.05),                          # India X-Ray
+    4274876336: dict(floodChanceFactor=1.15, PMDetonationProb=1.05),   # Juliet Whiskey Unaone
+    4284313520: dict(PMDetonationProb=0.),                             # Juliet Charlie
+}
+
+
 # ShipConfig 56/36-37 uses the order of UNIT_TYPE_NAMES (m95445475, filter
 # ITEM_TYPE_NAMES by the suffix 'Unit'), mapped to Defaults.ucType.
 _TYPES = ('_Hull', '_Artillery', '_Torpedoes', '_Suo', '_Engine',
@@ -52,6 +68,9 @@ def _fitting_modifiers(ship_data):
                     factors[name] *= value
                 continue
             values = CATALOG['fittingModifiers'].get(str(key), {})
+            if slots is exterior[0] and key in _SIGNALS:
+                # AAAura is already present in the original catalog.
+                values = dict(_SIGNALS[key],**values)
             if slots is modernizations and key and ITEMS.get(key,{}).get('kind')=='Modernization':
                 code = ITEMS[key]['name'][:6]
                 combined = dict(arena_balance.EXTRA.get(code, {}))
@@ -129,11 +148,16 @@ def sensor_consumables(ship_data, fitted):
         factor = factors['xiWorkTime'] * factors.get(_WORK_TIME.get(consumable),1.)
         if consumable=='regenCrew':
             factor *= factors['xiRepairTime']
+        updated = dict(spec)
         if consumable in _WORK_TIME or (factor!=1. and spec.get('workTime',0)>0):
-            updated = dict(spec,workTime=spec['workTime']*factor)
+            updated['workTime'] = spec['workTime']*factor
             if consumable == 'smokeGenerator':
                 updated['lifeTime'] *= factors['smokeGeneratorLifeTime']
-            results[kind] = updated
+        if spec.get('reloadTime',0)>0:
+            updated['reloadTime'] *= factors['abilReloadTimeFactor']
+        if spec.get('regenerationHPSpeed',0)>0:
+            updated['regenerationHPSpeed'] *= factors['regenerationHPSpeed']
+        results[kind] = updated
     return results
 
 

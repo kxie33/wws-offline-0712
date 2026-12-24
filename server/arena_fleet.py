@@ -20,8 +20,7 @@ from native_bootstrap import DEFAULT_PLAYER_NAME
 from arena_torpedoes import NpcTorpedoes
 from arena_secondary import (client_targets,secondary_animation,secondary_targets,secondary_clear,
                              secondary_can_fire,secondary_unlock)
-from arena_skills import fire_probability
-from arena_balance import flood_factor
+from arena_skills import fire_probability, flood_probability
 from arena_modules import Modules, MAIN_GUN
 from arena_navigation import Navigation
 from arena_main_slots import MainSlots
@@ -473,10 +472,10 @@ class FleetFires(object):
             return []
         if not s.hp or d.clock<self.immune_until:
             return []
-        flooding = CATALOG['floodProjectiles'].get(str(item),0.)
+        factors = getattr(d.modules.get(owner),'factors',{})
+        skills = d.skills if owner==PLAYER else {}
+        flooding = flood_probability(skills,item,CATALOG,factors)
         if flooding:
-            if owner==PLAYER:
-                flooding *= flood_factor(d.skills)
             self.flood_heat += min(1.,flooding*s.ship['flood'][0])
             if self.flood_heat<1.:
                 return []
@@ -490,7 +489,7 @@ class FleetFires(object):
             # native array width and keep the bow and stern available.
             merged = 14 in s.ship.get('skills',{}) and len(self.until)==4
             free = next((i for i,t in enumerate(self.until) if t<=d.clock and not (merged and i==2)),None)
-            chance = fire_probability(d.skills,item,CATALOG) if owner==PLAYER else CATALOG['projectiles'].get(str(item),0.)
+            chance = fire_probability(skills,item,CATALOG,factors)
             if free is None or not chance:
                 return []
             node = s.ship['fire'][free]

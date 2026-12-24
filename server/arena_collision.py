@@ -159,7 +159,11 @@ def coast_move(driver, start, goal, old_yaw=None):
 class HullCollider(object):
     def __init__(self,driver,ship,team):
         self.driver,self.team,self.full = driver,team,ship['hp']
+        factors = ship.get('componentFactors',{})
+        self.ram_dealt = factors.get('collisionDamageApply',1.)
+        self.ram_taken = factors.get('collisionDamageNerf',1.)
         self.armor = ship.get('armor')
+        self.species = ship.get('species')
         self.ship_id = ship.get('sid')
         self.radius = _radius(self.armor)
 
@@ -290,8 +294,8 @@ class ShipContacts(object):
             # Slow glancing contact and same-team obstruction do no damage.
             if a.team!=b.team and key not in self.touching and knots>=1.:
                 scale = min(1.,knots/20.)
-                damage.extend(((key[0],key[1],max(1,int(a.full*scale))),
-                               (key[1],key[0],max(1,int(b.full*scale)))))
+                damage.extend(((key[0],key[1],max(1,int(a.full*scale*a.ram_dealt*b.ram_taken))),
+                               (key[1],key[0],max(1,int(b.full*scale*b.ram_dealt*a.ram_taken)))))
         for c in entries:
             d = c.driver
             if d.identity in factors:

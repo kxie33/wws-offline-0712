@@ -34,11 +34,14 @@ class NpcTorpedoes(object):
         self.rng = rng or random.Random()
         self.lead = {}
         self.launchers = (tubes or {}).get('launchers',())
+        self.ignored = (tubes or {}).get('ignoreClasses',())
         self.ready = [launcher['delay'] for launcher in self.launchers]
         self.yaws = [0. if _in_sector(0.,row['sector']) else _angle_delta(row['sector'][0])
                      for row in self.launchers]
 
     def aim(self,duel,driver,target,delta):
+        if self.ignored and getattr(getattr(target,'collider',None),'species',None) in self.ignored:
+            return 0,[]
         # Identical mounts on one ship share the same terrain segment
         # only during this call. The next simulation step gets a fresh test.
         clear = {}

@@ -1,8 +1,7 @@
 """Enemy hull fires and damage control for the local Ocean simulation."""
 from arena_codec import select
-from arena_effects import CATALOG, BOT, MAIN
-from arena_skills import fire_probability
-from arena_balance import flood_factor
+from arena_effects import CATALOG, PLAYER, BOT, MAIN
+from arena_skills import fire_probability, flood_probability
 
 
 class EnemyFires(object):
@@ -31,10 +30,11 @@ class EnemyFires(object):
 
     def impact(self, item):
         d, now = self.duel, self.duel.clock
-        flooding = CATALOG['floodProjectiles'].get(str(item),0.)
+        factors = d.modules[PLAYER].factors
+        flooding = flood_probability(d.skills,item,CATALOG,factors)
         if flooding:
-            return self._flood(flooding*flood_factor(d.skills))
-        chance = fire_probability(d.skills,item,CATALOG)
+            return self._flood(flooding)
+        chance = fire_probability(d.skills,item,CATALOG,factors)
         free = next((i for i,t in enumerate(self.until) if t <= now),None)
         if d.outcome or free is None or not chance or now < self.immune_until:
             return []
