@@ -13,16 +13,16 @@ def recollection(member, afloat):
     if not last:
         return None
     if last.get('jointKills'):
-        return (u'上回和舰长一起拿下了目标，这把再配合一次。' if afloat else
-                u'上回跟舰长合力打沉了敌舰，这次得靠你们了。')
+        return (u'上把咱俩集火那艘还记得吧？这把接着来。' if afloat else
+                u'上把咱俩还一起收了个人头，这把我先没了。')
     if last.get('kills',0)>=2:
-        return (u'上回我击沉了%d艘，这局再努努力。'%last['kills'] if afloat else
-                u'上回还能击沉%d艘，这回先坐观众席了。'%last['kills'])
+        return (u'上把我收了%d个，这把争取再多一个。'%last['kills'] if afloat else
+                u'上把还拿了%d个人头呢，这把只能看你们打了。'%last['kills'])
     if last.get('outcome')=='win':
-        return (u'上回跟舰长一起赢了，再争取一场。' if afloat else
-                u'咱们上次赢了，这次也加油啊。')
+        return (u'上把咱俩赢了，这把争取连胜啊。' if afloat else
+                u'上把咱们赢了，这把就靠你们啦。')
     if last.get('outcome')=='loss':
-        return (u'上回没赢，这次想把场子找回来。' if afloat else
+        return (u'上把输了，这把得赢回来。' if afloat else
                 u'上回输得不甘心，这把替我争口气。')
     return None
 
@@ -124,7 +124,7 @@ class FleetChat(object):
             if kind=='sitrep':
                 damage=sum(sum(hits.values()) for (owner,_),hits in fleet.damage.items()
                            if owner==s.identity)
-                text=u'我这边耐久 %d/%d，本局伤害 %d，击沉 %d 艘。'%(
+                text=u'我还剩 %d/%d 血，打了 %d 伤害，收了 %d 个。'%(
                     s.hp,s.full,damage,fleet.kills[s.identity])
             else:
                 text=self.rng.choice([t for t in dialogue.ANSWERS[kind] if t!=self.last_answer])

@@ -191,14 +191,14 @@ class RadioTests(unittest.TestCase):
         packets=self.tick(2)
         self.assertEqual(len(packets),2)
         self.assertIn('offline_fleet_team',raw(packets[-1]))
-        self.assertIn(u'6.0 公里的驱逐舰'.encode('utf-8'),raw(packets[-1]))
+        self.assertIn(u'6.0 公里那艘驱逐舰'.encode('utf-8'),raw(packets[-1]))
         self.assertEqual(ally.radio_focus,(far.identity,20.))
         self.assertIs(self.duel._gun_target(ally,near,[near,far]),far)
         self.assertIsNone(ally.route_goal)
         self.chat.command(self.duel,2,0,near.avatar)
         self.assertIsNone(self.chat.request)
         self.say(u'集火谁？')
-        self.assertIn(u'正在集火驱逐舰'.encode('utf-8'),raw(self.tick(4)[-1]))
+        self.assertIn(u'在打那艘驱逐舰'.encode('utf-8'),raw(self.tick(4)[-1]))
         self.assertEqual(ally.radio_focus,(far.identity,20.))
 
     def test_focus_priority_health_fraction_and_reachable_fallback(self):
@@ -219,7 +219,7 @@ class RadioTests(unittest.TestCase):
         self.assertEqual(ally.radio_focus[0],near.identity)
         self.tick(15)
         self.say(u'集火驱逐')
-        self.assertIn(u'暂时没人'.encode('utf-8'),raw(self.tick(17)[-1]))
+        self.assertIn(u'暂时都打不到'.encode('utf-8'),raw(self.tick(17)[-1]))
         self.assertEqual(ally.radio_focus,(near.identity,30.))
 
     def test_status_rechecks_native_lock_and_does_not_reveal_unspotted_ships(self):
@@ -306,8 +306,8 @@ class RadioTests(unittest.TestCase):
         ally.hp=ally.full//2
         line=raw(self.tick(2)[-1])
         self.assertIn(':Ally:',line)
-        self.assertIn((u'伤害 %d，击沉 1 艘'%(near.full+53)).encode('utf-8'),line)
-        self.assertIn((u'耐久 %d/%d'%(ally.hp,ally.full)).encode('utf-8'),line)
+        self.assertIn((u'打了 %d 伤害，收了 1 个'%(near.full+53)).encode('utf-8'),line)
+        self.assertIn((u'还剩 %d/%d 血'%(ally.hp,ally.full)).encode('utf-8'),line)
 
     def test_native_chat_parsing_echo_and_keyword_cooldown(self):
         def pack(s):
@@ -338,7 +338,7 @@ class RadioTests(unittest.TestCase):
         self.assertFalse(self.tick(4))
         self.chat.members={1002:dict(lastSortie=dict(kills=3))}
         self.chat.chat(15,u'上次战绩怎么样？')
-        self.assertIn(u'击沉了3艘'.encode('utf-8'),raw(self.tick(18)[1]))
+        self.assertIn(u'收了3个'.encode('utf-8'),raw(self.tick(18)[1]))
 
     def test_focus_uses_avatar_and_expires_without_changing_routes(self):
         d=self.duel
