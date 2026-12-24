@@ -107,6 +107,10 @@ def native_ship(state,sid):
     upgrades=port_ships.NATIVE_RESEARCH.get(sid,{}).get('upgrades',{})
     improved=upgrades.get(str(modules['_Hull']))
     control=upgrades.get(str(modules.get('_Suo')))
+    battery=upgrades.get(str(modules.get('_Artillery')))
+    torpedoes=upgrades.get(str(modules.get('_Torpedoes')))
+    if battery:
+        modules['_Artillery']=battery['prev']
     if improved:
         # The new hull retains the original mesh, weapon mounts and consumables.
         # compact() independently transmits the actual fitted module to the client.
@@ -117,6 +121,13 @@ def native_ship(state,sid):
     crew=next((r for r in state['crews'][1] if state['crews'][2][0].get(r[0])==sid),None)
     camo=next((k for k in row[3][1][0] if port_items.ITEMS[k]['kind']!='Flags'),0)
     stats=loadout(sid,modules)
+    if battery:
+        stats['guns']=dict(stats['guns'],**battery['guns'])
+    if torpedoes:
+        if not stats['tubes']:
+            raise ValueError('Missing imported torpedo bank')
+        # The new tube bank uses the stock launchers' damage and skill slots.
+        modules['_Torpedoes']=torpedoes['prev']
     if improved:
         hp=improved['health']
         motion=[motion[0],motion[1],improved['rudder']]

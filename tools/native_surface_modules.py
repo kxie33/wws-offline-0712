@@ -28,9 +28,9 @@ def encode(data):
     return json.dumps(data, ensure_ascii=True, separators=(',', ':'), sort_keys=True).encode('ascii')
 
 
-def add_unit(records, ship, gp, name, spec, port, used, panel):
+def add_unit(records, ship, gp, name, spec, port, used, panel, weapon=None):
     kind = spec['kind']
-    field = FIELDS[kind]
+    field = FIELDS[kind] if kind in FIELDS else kind[1:].lower()
     official = gp[name]
     upgrade = getattr(ship.ShipUpgradeInfo, name)
     require((official.id, official.costXP, official.costCR, upgrade.prev, upgrade.ucType) ==
@@ -64,10 +64,19 @@ def add_unit(records, ship, gp, name, spec, port, used, panel):
         # Retain the working 0.7.12 mesh, weapon slots, AA and armour geometry.
         module.update(health=int(modern.health), rudder=float(modern.rudderTime))
         part['$set'].update(health=modern.health, rudderTime=modern.rudderTime)
-    else:
+    elif kind == '_Suo':
         require(modern.maxDistCoef > 1, 'Expected upgraded fire control: ' + name)
         module.update(reach=modern.maxDistCoef, sigma=modern.sigmaCountCoef)
         part['$set'].update(maxDistCoef=modern.maxDistCoef, sigmaCountCoef=modern.sigmaCountCoef)
+    else:
+        require(weapon is not None and kind in ('_Artillery','_Torpedoes'), name)
+        weapon(module, part['$set'], modern)
+        # Both hulls must allow the stock and upgraded weapon components.
+        for key, item in rows.items():
+            if key in records and records[key]['typeinfo']['species']=='HullUnit':
+                options = item['$set']['components'][field]
+                require(options == [source], 'Unexpected weapon options on '+key)
+                options.append(target)
     start = pos(panel.find("modules/module[@name='%s']" % base))
     end = (start[0], start[1]+1)
     ET.SubElement(panel.find('modules'), 'module', name=name, x=str(end[0]), y=str(end[1]))
@@ -88,7 +97,8 @@ def module_labels(entries, names, labels, stock):
     for name, (code, kind) in labels.items():
         key = 'IDS_'+name.upper()
         title = entries.get('IDS_'+code, code)
-        entries[key] = title + ' (B)' if kind=='_Hull' else names.get(key) or title + ' FCS II'
+        suffix = {'_Suo':' FCS II','_Torpedoes':' Torpedoes II','_Artillery':' Artillery II'}
+        entries[key] = title + ' (B)' if kind=='_Hull' else names.get(key) or title + suffix[kind]
 
 
 def extend_panel(panel, routes, sid, additions, modern):

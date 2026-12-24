@@ -192,9 +192,11 @@ def catalog(state,page,nonce):
         category('','','全部',True)
     if page in ('shop','profile'):
         if page=='shop':
-            from port_tech_tree import PAN_CRUISERS
-            if PAN_CRUISERS:
-                sidebar.append('<a class="results-link" href="/tech-tree?line=pan-america">泛美科技树<span>›</span></a>')
+            from port_tech_tree import SHOP_LINES, COUNTRIES
+            for key in ('pan-america','europe','netherlands','spain'):
+                if key in SHOP_LINES:
+                    sidebar.append('<a class="results-link" href="/tech-tree?line=%s">%s科技树<span>›</span></a>'
+                                   %(key,COUNTRIES[SHOP_LINES[key][0]]))
             category('account','Premium',LABEL['Premium'])
         for k in ('AirCarrier','Battleship','Cruiser','Destroyer'):category('',k,LABEL[k])
         if page=='profile':
@@ -347,8 +349,8 @@ def render(state,page,nonce,message='',office=None,branch=False,clan_tokens=None
     elif page=='settings':files.append(settings_page(state,nonce))
     elif page=='tech-tree':
         import port_tech_tree
-        if branch and port_tech_tree.PAN_CRUISERS:
-            files.append(port_tech_tree.pan_cruisers(state,nonce))
+        if branch in port_tech_tree.SHOP_LINES:
+            files.append(port_tech_tree.shop_tree(state,nonce,branch))
         else:
             files.append(port_tech_tree.render(state,nonce))
     elif page=='guide':

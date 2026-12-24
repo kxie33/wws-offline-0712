@@ -161,12 +161,13 @@ class XiPortTests(unittest.TestCase):
     def test_native_and_web_research_share_cost_and_ship_id(self):
         import port_tech_tree as tree
         routes = port_ships.NATIVE_RESEARCH
-        self.assertEqual(len(routes), 150)
-        self.assertEqual(len(set(routes).intersection(SUPERSHIPS)), 21)
+        regional = 'europe' in tree.SHOP_LINES
+        self.assertEqual(len(routes), 207 if regional else 160 if tree.PAN_CRUISERS else 150)
+        self.assertEqual(len(set(routes).intersection(SUPERSHIPS)), 22 if regional else 21)
         self.assertFalse(set(routes).intersection(row['id'] for row in tree.GOLD_TARGETS.values()))
         for sid, route in routes.items():
             ship = SHIPS[sid]
-            self.assertFalse(port_ships.shop_eligible(ship))
+            self.assertEqual(port_ships.shop_eligible(ship), bool(route.get('keepShop')))
             self.assertEqual((ship['costXP'],ship['costCR']), (route['xp'],route['credits']))
             self.assertEqual(ship['costGold'], 0)
             parent = route['parent']

@@ -36,6 +36,27 @@ if not all(code in TECH_TARGETS and ROUTES.get(TECH_TARGETS[code]['id'],{}).get(
     PAN_CRUISERS = []
 
 
+def shop_lines():
+    """Only expose lines backed by complete native routes on this installation."""
+    lines = {}
+    if PAN_CRUISERS:
+        lines['pan-america'] = ('Pan_America','泛美',[('巡洋舰',PAN_CRUISERS)])
+    for region,page,groups in (
+            ('Europe','波兰',[('驱逐舰',['PWSC101']+['PWSD1%02d'%i for i in range(2,12)]),
+                              ('驱逐舰分支',['PWSD2%02d'%i for i in range(5,11)]),
+                              ('战列舰',['PWSB01%d'%(i%10) for i in range(4,11)])]),
+            ('Netherlands','德国',[('巡洋舰',['PHSC1%02d'%i for i in range(1,11)]),
+                                   ('巡洋舰分支',['PHSC018','PHSC019','PHSC010'])]),
+            ('Spain','意大利',[('巡洋舰',['PSSC1%02d'%i for i in range(1,11)])])):
+        codes = {code for _,group in groups for code in group}
+        if codes == {r['code'] for r in ROUTES.values() if r.get('region')==region}:
+            lines[region.lower()] = (region,page,groups)
+    return lines
+
+
+SHOP_LINES = shop_lines()
+
+
 def display_name(ship):
     # The reference list and port do not always assign a code to the same hull.
     from port_catalog import text
@@ -324,8 +345,14 @@ def module_actions(ship, code, state, dock, nonce, path='/tech-tree'):
     rows = []
     for key,unit in sorted(units.items(),key=lambda pair:pair[1]['type']):
         mid = int(key)
-        label = ('B 舰体 · %s HP'%format(unit['health'],',') if unit['type']=='_Hull'
-                 else '火控 · 射程 +%.0f%%'%((unit['reach']-1)*100))
+        if unit['type']=='_Hull':
+            label = 'B 舰体 · %s HP'%format(unit['health'],',')
+        elif unit['type']=='_Torpedoes':
+            label = '鱼雷 · %g 节 / %g 公里'%(unit['speed'],round(unit['range']*.03,1))
+        elif unit['type']=='_Artillery':
+            label = '主炮 · %d 毫米'%unit['caliber']
+        else:
+            label = '火控 · 射程 +%.0f%%'%((unit['reach']-1)*100)
         if mid in fitted.values():
             rows.append('<div class="unitAction">%s · 已安装</div>'%label)
             continue
@@ -346,19 +373,32 @@ def module_actions(ship, code, state, dock, nonce, path='/tech-tree'):
     return ''.join(rows)
 
 
-def pan_cruisers(state, nonce):
-    """A compact shop view of the same ten native routes and dock records."""
-    import port_clan
+def shop_tree(state, nonce, line):
+    region,page,groups = SHOP_LINES[line]
+    path = '/tech-tree?line='+line
     dock = dict(state['ships'])
-    total = sum(TECH_TARGETS[c]['id'] in dock for c in PAN_CRUISERS)
+    codes = [c for _,group in groups for c in group]
+    total = sum(TECH_TARGETS[c]['id'] in dock for c in codes)
     rows = ['<section class="panLine"><div class="panNav"><a href="/shop">‹ 返回高级商店</a>'
-            '<a href="/tech-tree#Pan_America">查看全部科技线 ›</a></div>'
-            '<div class="panSummary"><div><small>泛美　/　巡洋舰</small><h1>从%s到%s</h1></div>'
-            '<div>已研发 <b>%d / 10</b>　全局经验 <b>%s</b></div></div>'
+            '<a href="/tech-tree#%s">查看全部科技线 ›</a></div>'
+            '<div class="panSummary"><div><small>原生科技树 · %s页</small><h1>%s科技树</h1></div>'
+            '<div>已研发 <b>%d / %d</b>　全局经验 <b>%s</b></div></div>'
             '<p>从 I 级免费起步。研发优先使用前一艘舰的经验，差额由全局经验补足。银币购舰占用 1 个船位。</p>'
-            '<div class="panPath">' % (cgi.escape(display_name(TECH_TARGETS[PAN_CRUISERS[0]])),
-                cgi.escape(display_name(TECH_TARGETS[PAN_CRUISERS[-1]])),total,format(state['wallet']['freeXP'],','))]
-    for code in PAN_CRUISERS:
+            %(region,page,COUNTRIES[region],total,len(codes),format(state['wallet']['freeXP'],','))]
+    for title,group in groups:
+        parent = ROUTES[TECH_TARGETS[group[0]]['id']]['parent']
+        if parent:
+            title += '　从 %s 分出'%parent_link(ROUTES[parent]['code'])
+        rows.append('<h3>%s</h3><div class="panPath">'%title)
+        rows.extend(shop_cards(group,path,state,dock,nonce))
+        rows.append('</div>')
+    return ''.join(rows)+'</section>'
+
+
+def shop_cards(group,path,state,dock,nonce):
+    import port_clan
+    from port_web import NATIONS
+    for code in group:
         ship = TECH_TARGETS[code]
         sid = ship['id']
         route = ROUTES[sid]
@@ -374,9 +414,12 @@ def pan_cruisers(state, nonce):
             action = '<button name="operation" value="buy">%s</button>' % (
                 '购买 · %s 银币'%format(price,',') if price else '免费入港')
         elif parent and not list(available_parents(ship,dock,state['storage'])):
-            style, hint = 'locked', '先研发 ' + TIERS[ship['tier']-1] + ' 级'
+            style, hint = 'locked', '先研发 ' + TIERS[SHIPS[parent]['level']] + ' 级'
+            if route.get('region'):
+                hint += ' ' + cgi.escape(display_name(TECH_TARGETS[ROUTES[parent]['code']]))
             if parent in dock:
-                hint += ' B 舰体'
+                kind = SHIPS[parent]['modules'][str(route['module'])]['type']
+                hint += ' '+{'_Hull':'B 舰体','_Suo':'升级火控'}[kind]
         else:
             used = min(dock[parent][1],xp) if parent else 0
             style, hint = 'ready', '需 %s 全局经验'%format(xp-used,',') if parent else '起始舰'
@@ -385,16 +428,16 @@ def pan_cruisers(state, nonce):
             action += '<button name="operation" value="research">%s</button>' % (
                 '研发 · %s 经验'%format(xp,',') if xp else '免费研发')
         if action:
-            action = ('<form method="post" action="/tech-tree?line=pan-america#%s">'
+            action = ('<form method="post" action="%s#%s">'
                       '<input type="hidden" name="form" value="%s">'
-                      '<input type="hidden" name="ship" value="%s">%s</form>')%(code,nonce,code,action)
-        rows.append('<article class="%s" id="%s"><div class="panTier">%s<small>%s</small></div>'
+                      '<input type="hidden" name="ship" value="%s">%s</form>')%(path,code,nonce,code,action)
+        crew = ' · %s舰长'%NATIONS[SHIPS[sid]['nation']] if route.get('region') else ''
+        yield ('<article class="%s" id="%s"><div class="panTier">%s<small>%s</small></div>'
                     '<img src="/art/s%d.png" alt=""><h2>%s</h2><small>%s</small>%s%s</article>'%(
-                        style,code,TIERS[ship['tier']],code,sid,cgi.escape(display_name(ship)),hint,
+                        style,code,TIERS[ship['tier']],code,sid,cgi.escape(display_name(ship)),hint+crew,
                         action or '<div class="panCost">%s</div>'%(
                             '舰船经验 %s'%format(dock[sid][1],',') if owned else '%s 经验'%format(xp,',')),
-                        module_actions(ship,code,state,dock,nonce,'/tech-tree?line=pan-america')))
-    return ''.join(rows)+'</div></section>'
+                        module_actions(ship,code,state,dock,nonce,path)))
 
 
 def super_section(state, dock, nonce):

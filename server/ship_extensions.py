@@ -96,6 +96,10 @@ def _fixed_hull(entry, record, by_name):
              and 'components' in row.get('$set', {}) and not row['$set'].get('prev')]
     if len(hulls) != 1 or not hulls[0].get('artillery') or 'atba' not in hulls[0]:
         return
+    # Alternative main batteries occupy the same slots, never both at once.
+    if any(by_name.get(k,{}).get('typeinfo',{}).get('species')=='ArtilleryUnit'
+           and v['$set'].get('prev') for k,v in tree.items()):
+        return dict(hulls[0],artillery=hulls[0]['artillery'][:1])
     return hulls[0]
 
 

@@ -97,7 +97,11 @@ main{padding:75px 3% 26px}
 .panLine p{color:#b5ced7;line-height:1.6;margin:10px 0 20px}
 .panPath{display:flex;flex-wrap:wrap;justify-content:space-between}
 .panPath article{position:relative;width:18.4%;margin:0 0 22px;padding:12px 10px;text-align:center;background:linear-gradient(150deg,rgba(24,62,82,.93),rgba(7,31,46,.96));border:1px solid #426476;scroll-margin-top:80px}
-.panPath article:not(:nth-child(5n)):after{content:"›";position:absolute;left:100%;width:11%;top:39%;font:26px Arial;color:#97caca}
+.panPath article:not(:nth-child(5n)):not(:last-child):after{content:"›";position:absolute;left:100%;width:11%;top:39%;font:26px Arial;color:#97caca}
+.panLine h3{color:#f5d7a1;font-weight:500;margin:6px 0 14px}
+.panLine h3 a{color:#9ce6da}
+.panPath{justify-content:flex-start}
+.panPath article:not(:nth-child(5n)){margin-right:2%}
 .panPath .ready,.panPath article:target{border-color:#5ee4cf;box-shadow:inset 0 0 32px rgba(20,132,122,.33)}
 .panPath .owned{border-top:3px solid #74bdad;padding-top:10px}
 .panTier{font:20px Georgia,serif;color:#f5d7a1}

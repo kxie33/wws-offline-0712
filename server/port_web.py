@@ -450,7 +450,12 @@ class Handler(BaseHTTPServer.BaseHTTPRequestHandler):
         if path=='division':
             import division_board
             return self.reply(division_board.render(state,nonce,msg,parse_qs(target.query)),'text/html; charset=utf-8')
-        branch=path=='tech-tree' and parse_qs(target.query).get('line')==['pan-america']
+        branch=False
+        if path=='tech-tree':
+            from port_tech_tree import SHOP_LINES
+            lines=parse_qs(target.query).get('line',[])
+            if len(lines)==1 and lines[0] in SHOP_LINES:
+                branch=lines[0]
         self.reply(render(state,path,nonce,msg,office,branch),'text/html; charset=utf-8')
 
 def start(notify,port=20714,database=None):

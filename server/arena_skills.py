@@ -4,7 +4,7 @@ import arena_balance
 import os
 
 from ship_extensions import PACKAGE
-from port_ships import SHIPS
+from port_ships import SHIPS, NATIVE_RESEARCH
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'arena_skills.json'), 'rb') as f:
     DATA = json.load(f)
@@ -36,7 +36,9 @@ def _fitted_system(sid, modules, slot, rows):
         return {}
     # Never substitute another upgrade in a researchable branch, or a
     # module from another hull. Require a single unambiguous stock profile.
-    units = [k for k,m in SHIPS[sid]['modules'].iteritems() if m['type']==slot]
+    # Imported research options share their predecessor's physical mounts.
+    overlay = NATIVE_RESEARCH.get(sid,{}).get('upgrades',{})
+    units = [k for k,m in SHIPS[sid]['modules'].iteritems() if m['type']==slot and k not in overlay]
     if units != [mid]:
         return {}
     roots = _ROOT_MODULES.intersection(rows)

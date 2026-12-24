@@ -14,6 +14,56 @@ import port_ships as ps
 
 
 class SurfaceModules(unittest.TestCase):
+    def test_all_regional_forks_with_legacy_commanders(self):
+        import native_bootstrap, port_arena, port_crew
+        from port_tech_tree import SHOP_LINES, TECH_TARGETS, apply
+        if 'europe' not in SHOP_LINES:
+            self.skipTest('Regional branches not installed')
+        state = native_bootstrap.starter(qa=True)
+        state['slots'] = 47
+        state['wallet'].update(freeXP=10000000,credits=1000000000)
+        costs = dict(state['wallet'])
+        seen = set()
+        for key in ('europe','netherlands','spain'):
+            for title,group in SHOP_LINES[key][2]:
+                for code in group:
+                    sid = TECH_TARGETS[code]['id']
+                    row = ps.NATIVE_RESEARCH[sid]
+                    self.assertNotIn(sid,seen)
+                    args = dict(ship=[code],operation=['research'])
+                    if row['parent']:
+                        self.assertIn(row['parent'],seen)
+                        args['parent'] = [ps.NATIVE_RESEARCH[row['parent']]['code']]
+                    apply(state,args)
+                    apply(state,dict(ship=[code],operation=['buy']))
+                    costs['freeXP'] -= row['xp']
+                    costs['credits'] -= row['credits']
+                    seen.add(sid)
+                    if sid not in ps.SUPERSHIPS:
+                        port_crew.apply(state,'HireDefaultCrew',dict(shipID=sid))
+                    before = port_arena.native_ship(state,sid)
+                    self.assertEqual(before['crew'],port_crew.DEFAULT_CREW[ps.SHIPS[sid]['nation']])
+                    for mid,unit in row.get('upgrades',{}).items():
+                        for op in ('module-research','module-fit'):
+                            apply(state,dict(ship=[code],operation=[op],module=[mid]))
+                        costs['freeXP'] -= unit['costXP']
+                        costs['credits'] -= unit['costCR']
+                    after = port_arena.native_ship(state,sid)
+                    self.assertTrue(after['guns'])
+                    if code.startswith('PWSB'):
+                        self.assertTrue(after['tubes'],code)
+                        self.assertEqual(len(after['tubes']['launchers']),after['tubes']['count'])
+                        if code=='PWSB016':
+                            self.assertEqual([m['barrels'] for m in after['tubes']['launchers']],[1,2,2,1])
+                    self.assertGreaterEqual(after['hp'],before['hp'])
+                    self.assertEqual(after['crew'],before['crew'])
+        self.assertEqual((len(seen),state['slots']),(47,0))
+        self.assertEqual(state['wallet'],costs)
+        for code,kind in [('PWSD205','_Suo'),('PWSB014','_Artillery'),('PHSC018','_Suo'),
+                          ('PHSC108','_Hull'),('PWSD111','_Hull')]:
+            row = ps.NATIVE_RESEARCH[TECH_TARGETS[code]['id']]
+            self.assertEqual(ps.SHIPS[row['parent']]['modules'][str(row['module'])]['type'],kind)
+
     def test_dock_relogin_matches_live_upgrade_delta(self):
         import native_bootstrap as boot
         import port_changes
@@ -75,10 +125,19 @@ class SurfaceModules(unittest.TestCase):
                 battle = port_arena.native_ship(state,sid)
                 offset = 4*(1+arena_fitting._TYPES.index(unit['type']))
                 self.assertEqual(struct.unpack_from('<I',battle['cd'],offset)[0],mid)
-                self.assertEqual(battle['tubes'],stock['tubes'])
+                if unit['type']!='_Torpedoes':
+                    self.assertEqual(battle['tubes'],stock['tubes'])
                 if unit['type']=='_Hull':
                     self.assertEqual(battle['hp'],unit['health'],ship['index'])
                     self.assertAlmostEqual(battle['motion'][2],unit['rudder'])
+                elif unit['type']=='_Torpedoes':
+                    self.assertEqual(battle['tubes']['ammo'][0][1:3],[unit['speed'],unit['range']])
+                    self.assertNotEqual(battle['tubes']['ammo'],stock['tubes']['ammo'])
+                    self.assertEqual(battle['tubes']['count'],stock['tubes']['count'])
+                elif unit['type']=='_Artillery':
+                    self.assertEqual(battle['guns']['ammo'],unit['guns']['ammo'])
+                    self.assertNotEqual(battle['guns']['ammo'],stock['guns']['ammo'])
+                    self.assertEqual(battle['guns']['clientBarrels'],(1,1,1))
                 else:
                     self.assertAlmostEqual(battle['guns']['distance'],
                                            stock['guns']['distance']*unit['reach'],msg=ship['index'])

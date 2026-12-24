@@ -299,9 +299,12 @@ class PortWebTests(unittest.TestCase):
         from port_tech_tree import GOLD_TARGETS, SHIPS_1511, TECH_TARGETS
         self.assertIn('href="/tech-tree"', self.page('guide'))
         html = self.page('tech-tree')
-        from port_tech_tree import ROUTES, PAN_CRUISERS
-        self.assertEqual(len(TECH_TARGETS), (230 if PAN_CRUISERS else 222) if ROUTES else 129)
-        self.assertEqual(len(GOLD_TARGETS), 542 if ROUTES else 621 if EXTRA_RTS else 370)
+        from port_tech_tree import ROUTES, PAN_CRUISERS, SHOP_LINES
+        if 'europe' in SHOP_LINES:
+            self.assertEqual((len(TECH_TARGETS),len(GOLD_TARGETS)),(268,522))
+        else:
+            self.assertEqual(len(TECH_TARGETS), (230 if PAN_CRUISERS else 222) if ROUTES else 129)
+            self.assertEqual(len(GOLD_TARGETS), 542 if ROUTES else 621 if EXTRA_RTS else 370)
         ids = re.findall(r'<tr id="((?:gold-)?[A-Z0-9]+)">', html)
         self.assertEqual(len(ids), len(TECH_TARGETS)+len(GOLD_TARGETS))
         self.assertEqual(len(ids),len(set(ids)))
@@ -330,6 +333,26 @@ class PortWebTests(unittest.TestCase):
         self.assertTrue(satsuma['models']['PJUH933_SATSUMA'][0]['path'].endswith('JSB052_Satsuma_1945.model'))
         self.assertFalse(satsuma['models']['PJUH933_SATSUMA'][0]['sharedPath'])
         self.assertIn('PCEP121_Permo_11_lvl', satsuma['finishes'])
+
+    def test_regional_shop_lines_and_free_roots(self):
+        from port_tech_tree import SHOP_LINES, TECH_TARGETS
+        if 'europe' not in SHOP_LINES:
+            self.skipTest('Regional branches are not installed')
+        shop=self.page('shop')
+        for key,root,count,terminal in [('europe','PWSC101',24,'PWSD111'),
+                                        ('netherlands','PHSC101',13,'PHSC010'),
+                                        ('spain','PSSC101',10,'PSSC110')]:
+            page='tech-tree?line='+key
+            self.assertIn('/'+page,shop)
+            html=self.page(page)
+            self.assertEqual(html.count('<article '),count)
+            self.assertIn('id="%s"'%terminal,html)
+            self.assertIn(u'无法完成',self.page(page,form=self.form(page),ship=terminal,
+                                                operation='research',parent=root))
+            self.assertIn(u'已研发',self.page(page,form=self.form(page),ship=root,operation='research'))
+            self.assertIn(u'已入港',self.page(page,form=self.form(page),ship=root,operation='buy'))
+            self.assertTrue(dict(self.state()['ships'])[TECH_TARGETS[root]['id']][0])
+        self.assertEqual(self.state()['wallet'],self.initial['wallet'])
 
     def test_pan_cruiser_route_shared_by_shop_and_native_port(self):
         import port_ships, port_arena

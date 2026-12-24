@@ -130,7 +130,7 @@ def _native_research():
         for key,unit in additions.items():
             stock = modules.get(str(unit['prev']))
             if (key in known or key!=str(int(key)) or not stock or stock['prev']
-                    or stock['type']!=unit['type'] or unit['type'] not in ('_Hull','_Suo')
+                    or stock['type']!=unit['type'] or unit['type'] not in ('_Hull','_Suo','_Torpedoes','_Artillery')
                     or unit['costCR']<=0 or unit['costXP']<=0):
                 raise ValueError('Invalid imported module %s on %s' % (key,sid))
             modules[key] = unit
@@ -144,7 +144,12 @@ def _native_research():
             raise ValueError('Inconsistent native research route for %s' % sid)
         if parent:
             origin = SHIPS[parent]
-            if (not row['xp'] or origin['nation']!=ship['nation']
+            # The European tree uses two legacy commander pools. Only its two
+            # documented branch crossings may link different 1219756 nations.
+            european = (row.get('region')=='Europe' and routes.get(parent,{}).get('region')=='Europe'
+                        and (routes[parent]['code'],row['code']) in
+                        (('PWSC101','PWSD102'),('PWSD104','PWSB014')))
+            if (not row['xp'] or (origin['nation']!=ship['nation'] and not european)
                     or (parent not in routes and origin['group'] not in ('start','upgradeable'))):
                 raise ValueError('Invalid research parent for %s' % sid)
             targets = origin['modules'][str(mid)]['nextShips']
