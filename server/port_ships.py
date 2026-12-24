@@ -120,14 +120,27 @@ def _native_research():
         routes = {int(k):v for k,v in json.load(stream).items()}
     # Project the whole line before checking parent nations. The original
     # package still describes the stock 1219756 crew and equipment pools.
-    spanish = {sid for sid,row in routes.items() if row.get('nation')=='Spain'}
-    if spanish:
-        if ({routes[sid]['code'] for sid in spanish} != {'PSSC%d'%n for n in range(101,111)}
-                or len(spanish)!=10 or any(SHIPS[sid]['nation']!='Italy' or
-                    routes[sid].get('region')!='Spain' for sid in spanish)):
-            raise ValueError('Incomplete Spanish nation')
-        for sid in spanish:
-            SHIPS[sid] = dict(SHIPS[sid],nation='Spain',legacyNation='Italy')
+    expected = {
+        'Spain': {'PSSC%d'%i for i in range(101,111)},
+        'Netherlands': {'PHSC%d'%i for i in range(101,111)} | {'PHSC018','PHSC019','PHSC010'},
+        'Europe': ({'PWSC101'} | {'PWSD%d'%i for i in range(102,112)}
+                   | {'PWSD%d'%i for i in range(205,211)}
+                   | {'PWSB0%d'%i for i in (14,15,16,17,18,19,10)}),
+    }
+    for nation,codes in expected.items():
+        group = {sid:r for sid,r in routes.items() if r.get('nation')==nation}
+        if not group:
+            continue
+        if (len(group)!=len(codes) or {r['code'] for r in group.values()}!=codes
+                or any(r.get('region')!=nation for r in group.values())):
+            raise ValueError('Incomplete research nation: '+nation)
+        for sid,row in group.items():
+            legacy = 'Italy' if nation=='Spain' else 'Germany'
+            if nation=='Europe' and row['code'].startswith('PWSD'):
+                legacy = 'Poland'
+            if SHIPS[sid]['nation']!=legacy:
+                raise ValueError('Unexpected crew nation for '+row['code'])
+            SHIPS[sid] = dict(SHIPS[sid],nation=nation,legacyNation=legacy)
     # Register upgrade nodes before attaching any outgoing research edges.
     # The supplemental package remains a catalog of the original battle rigs.
     known = {key for ship in SHIPS.values() for key in ship['modules']}

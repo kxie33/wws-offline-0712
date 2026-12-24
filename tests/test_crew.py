@@ -170,13 +170,13 @@ class TestCrew(unittest.TestCase):
 
     def test_all_nations_have_matching_default_crews(self):
         nations = {s['nation']: sid for sid, s in port_ships.SHIPS.items()}
-        self.assertEqual(set(nations)-{'Spain'}, set(crew.DEFAULT_CREW))
+        self.assertEqual(set(nations)-{'Spain','Europe','Netherlands'}, set(crew.DEFAULT_CREW))
         for nation, sid in nations.items():
             if sid not in dict(self.state['ships']):
                 self.state['ships'].append((sid, (True, 0, '', [])))
             added = self.run_op('HireDefaultCrew', shipID=sid)['addedCrews']
             row = next(iter(added.values()))
-            pool = 'Italy' if nation=='Spain' else nation
+            pool = port_ships.PACKAGE.get('port',{}).get(str(sid),{}).get('nation',nation)
             self.assertEqual((row[1], row[4], row[6]), (crew.DEFAULT_CREW[pool], 1, sid))
 
 

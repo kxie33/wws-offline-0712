@@ -50,7 +50,7 @@ def shop_lines():
             ('Spain','意大利',[('巡洋舰',['PSSC1%02d'%i for i in range(1,11)])])):
         codes = {code for _,group in groups for code in group}
         if codes == {r['code'] for r in ROUTES.values() if r.get('region')==region}:
-            if region=='Spain' and SHIPS[TECH_TARGETS['PSSC101']['id']]['nation']=='Spain':
+            if all(SHIPS[TECH_TARGETS[code]['id']]['nation']==region for code in codes):
                 page = COUNTRIES[region]
             lines[region.lower()] = (region,page,groups)
     return lines

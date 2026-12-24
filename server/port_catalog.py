@@ -27,7 +27,7 @@ def ship_info(sid):
     from port_web import NATIONS
     s=port_ships.SHIPS[sid]
     level=s['level']
-    if sid in port_ships.SUPERSHIPS and s['nation']=='Poland':
+    if sid in port_ships.SUPERSHIPS and s['nation'] in ('Poland','Europe'):
         return 'XI　欧洲　'+LABEL[s['species']]
     return '%s　%s　%s'%(RANK[level] if 1<=level<len(RANK) else str(level),
                         NATIONS.get(s['nation'],s['nation']),LABEL.get(s['species'],s['species']))

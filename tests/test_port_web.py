@@ -354,6 +354,24 @@ class PortWebTests(unittest.TestCase):
             self.assertTrue(dict(self.state()['ships'])[TECH_TARGETS[root]['id']][0])
         self.assertEqual(self.state()['wallet'],self.initial['wallet'])
 
+    def test_regional_pages_preserve_original_crew_pools(self):
+        import port_ships,port_crew
+        from port_tech_tree import SHOP_LINES
+        routes=port_ships.NATIVE_RESEARCH
+        if not any(r.get('nation')=='Europe' for r in routes.values()):
+            self.skipTest('Independent European page not installed')
+        html=self.page('shop')
+        for region,title,count in [('Europe',u'欧洲',24),('Netherlands',u'荷兰',13)]:
+            self.assertIn(u'<option value="%s">%s</option>'%(region,title),html)
+            self.assertIn('/art/n%s.png'%region,html)
+            self.assertEqual(SHOP_LINES[region.lower()][1],title)
+            group=[sid for sid,r in routes.items() if r.get('region')==region]
+            self.assertEqual(len(group),count)
+            for sid in group:
+                self.assertEqual(port_ships.SHIPS[sid]['nation'],region)
+                pool='Poland' if routes[sid]['code'].startswith('PWSD') else 'Germany'
+                self.assertEqual(port_crew.crew_nation(sid),pool)
+
     def test_spanish_nation_filter_and_compatibility(self):
         import port_crew,port_items,port_ships
         from port_tech_tree import TECH_TARGETS, SHOP_LINES
