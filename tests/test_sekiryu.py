@@ -266,7 +266,8 @@ class ClientHook(unittest.TestCase):
         self.assertEqual(template,dict(slot=0,ships=['PJSA111_Sekiryu']))
 
     def test_carrier_control_and_hp(self):
-        for sid,hp,reloads in [(sekiryu.SHIP,81995,[72.,48.,48.]),(sekiryu.BASE,71300,[90.,60.,60.])]:
+        base=[70.]*3 if sekiryu.BASE in port_arena.IMPORTED_STATS else [90.,60.,60.]
+        for sid,hp,reloads in [(sekiryu.SHIP,81995,[72.,48.,48.]),(sekiryu.BASE,71300,base)]:
             for item,seconds in zip(port_ships.SHIPS[sid]['abilities'][0],reloads):
                 row=port_ships._unfitted(True)
                 row[3][2][0].append(item)

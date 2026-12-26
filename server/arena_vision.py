@@ -121,7 +121,12 @@ class OceanVision(object):
         if owner==PLAYER or (fleet and fleet.ships[owner].team==0):
             return True
         # 1219756 VisibilityDistance.TORPEDO_BY_SHIP (scene units per km).
-        reach = CATALOG['torpedoVisibility'].get(str(item),1.)*33.3333
+        if fleet:
+            bank = getattr(fleet.ships[owner], 'torpedoes', None)
+        else:
+            bank = getattr(d, 'bot_torpedoes', None)
+        meta = getattr(bank, 'projectile_stats', {}).get(str(item), {})
+        reach = meta.get('torpedoVisibility',CATALOG['torpedoVisibility'].get(str(item),1.))*33.3333
         observers = fleet.living(0) if fleet else ([d.player] if d.hp>0 else [])
         hydro = d.consumables.ship_search_range(SONAR,field='distTorpedo')
         if d.consumables.active(RADAR):

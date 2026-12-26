@@ -33,6 +33,7 @@ class NpcTorpedoes(object):
     def __init__(self,tubes,rng=None):
         self.rng = rng or random.Random()
         self.lead = {}
+        self.projectile_stats = (tubes or {}).get('projectileStats',{})
         self.launchers = (tubes or {}).get('launchers',())
         self.ignored = (tubes or {}).get('ignoreClasses',())
         self.deep = None

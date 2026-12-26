@@ -335,12 +335,15 @@ class SecondaryTests(unittest.TestCase):
         fitted = self.fitted
 
         d = self.battle()
+        from port_arena import IMPORTED_STATS
+        updated = bool(IMPORTED_STATS)
+        count = 8 if updated else 10
         for code in ('PASB108','PASB109'):
             guns = fitted(code)['secondaries']
-            self.assertEqual(len(guns),10)
-            self.assertEqual(client_targets(guns,[0]*10),[0]*8)
+            self.assertEqual(len(guns),count)
+            self.assertEqual(client_targets(guns,[0]*count),[0]*8)
             for i,gun in enumerate(guns):
-                active = [0]*10
+                active = [0]*count
                 active[i] = BOT
                 targets = client_targets(guns,active)
                 self.assertEqual(len(targets),8)
@@ -349,7 +352,8 @@ class SecondaryTests(unittest.TestCase):
                 self.assertEqual(self.encoded_barrels(packets),
                                  [128 | slot | ((b%2)<<5) for b in range(gun['barrels'])])
 
-        for code,count,barrels in (('PISD109',8,2),('PBSC208',12,3),('PGSC020',9,2)):
+        salvos = (6,9,6) if updated else (8,12,9)
+        for code,count,barrels in zip(('PISD109','PBSC208','PGSC020'),salvos,(2,3,2)):
             ship = fitted(code)
             gun = ship['guns']
             mounts = range(gun['count'])
@@ -360,7 +364,7 @@ class SecondaryTests(unittest.TestCase):
             self.assertEqual(len(encoded),count)
             self.assertTrue(all((k&31)<3 and (k>>5)<barrels for k in encoded))
         guns = fitted('PGSC020')['secondaries']
-        self.assertEqual(client_targets(guns,[BOT]*len(guns)),[BOT]*11+[0])
+        self.assertEqual(client_targets(guns,[BOT]*len(guns)),[BOT]*12 if updated else [BOT]*11+[0])
         self.assertEqual(fitted('PRSC610')['secondaries'],[])
 
     def test_p_toggle_and_range_clear_targets_and_resume(self):

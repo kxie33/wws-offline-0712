@@ -2,6 +2,7 @@
 from arena_codec import select
 from arena_effects import CATALOG, PLAYER, BOT, MAIN
 from arena_skills import fire_probability, flood_probability
+from import_stats import flood_catalog
 
 
 class EnemyFires(object):
@@ -31,7 +32,8 @@ class EnemyFires(object):
     def impact(self, item):
         d, now = self.duel, self.duel.clock
         factors = d.modules[PLAYER].factors
-        flooding = flood_probability(d.skills,item,CATALOG,factors)
+        projectiles = flood_catalog(CATALOG,getattr(d,'tubes',None),item)
+        flooding = flood_probability(d.skills,item,projectiles,factors)
         if flooding:
             return self._flood(flooding)
         chance = fire_probability(d.skills,item,CATALOG,factors)

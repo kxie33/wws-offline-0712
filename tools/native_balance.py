@@ -560,6 +560,30 @@ def _balance_load(*args, **kwargs):
     # Apply prices after cloning variants, then copy changed ancestors so
     # a shared hull never gives an ARP edition its parent's research route.
     import ResMgr, json
+    # Patch numeric fields on independent copies, after ARP derivatives
+    # have been cloned. Do not modify IDs, component membership or models.
+    section = ResMgr.openSection('content/import-display.json')
+    if section is not None:
+        def apply_numeric(obj, edits):
+            attrs = fields(obj)
+            changes = {}
+            for label, val in edits.iteritems():
+                label = label.encode('ascii')
+                if label not in attrs:
+                    continue
+                old = attrs[label]
+                if isinstance(val, dict):
+                    changes[label] = apply_numeric(old, val)
+                elif isinstance(val, (int, long, float)) and isinstance(old, (int, long, float)):
+                    changes[label] = val
+                elif isinstance(val, list) and isinstance(old, (list, tuple)) and len(val)==len(old):
+                    changes[label] = type(old)(val)
+            return replace_fields(obj, **changes) if changes else obj
+        for ident, patch in json.loads(section.asBinary).iteritems():
+            target = GameParams.dataByID.get(int(ident))
+            label = fields(target).get('name')
+            if label and label == patch['name'] and int(ident) not in ARP_VISUAL_SHIPS:
+                publish(label, apply_numeric(target, patch['edits']))
     section = ResMgr.openSection('content/native-research.json')
     plan = json.loads(section.asBinary) if section is not None else {}
     links = []

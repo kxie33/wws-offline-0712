@@ -226,7 +226,14 @@ class SurfaceModules(unittest.TestCase):
                 battle = port_arena.native_ship(state,sid)
                 offset = 4*(1+arena_fitting._TYPES.index(unit['type']))
                 self.assertEqual(struct.unpack_from('<I',battle['cd'],offset)[0],mid)
-                if unit['type']!='_Torpedoes':
+                hull=port_arena.IMPORTED_STATS.get(sid,{}).get('hulls',{}).get(key,{})
+                if unit['type']=='_Hull' and hull.get('tubes'):
+                    tube=str(ps._stock(ship)['_Torpedoes'])
+                    upgraded=hull['tubes'][tube]
+                    self.assertEqual(battle['tubes']['ammo'],upgraded['ammo'])
+                    self.assertEqual(battle['tubes']['delay'],upgraded['speeds'][0][0])
+                    self.assertEqual(battle['tubes']['count'],stock['tubes']['count'])
+                elif unit['type']!='_Torpedoes':
                     self.assertEqual(battle['tubes'],stock['tubes'])
                 if unit['type']=='_Hull':
                     self.assertEqual(battle['hp'],unit['health'],ship['index'])

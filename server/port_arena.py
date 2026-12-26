@@ -16,12 +16,15 @@ import arena_weather
 import arena_balance
 import arena_skills
 from arena_consumables import fitted
+from arena_effects import CATALOG as BATTLE_CATALOG
+import import_stats
 from BattleDefinitions import (choose_map, dock_map_keys, map_catalog, OCEAN_MAP, queue_setting, queue_mode,
     native_battle_type, practice_mode, room_display_mode, TEAM_SIZES, RANDOM_QUEUE, COOP_QUEUE)
 from ship_extensions import air_target_count, extend, fit_batteries
 
 with open(os.path.join(ROOT,'data','arena.json'),'rb') as f:CATALOG=json.load(f)
 extend(CATALOG, 'arena')
+IMPORTED_STATS = import_stats.load(BATTLE_CATALOG, port_ships.SHIPS, port_ships.ARP_CREWS)
 import sekiryu
 sekiryu.register(CATALOG.values())
 from copy import deepcopy
@@ -104,6 +107,8 @@ def native_ship(state,sid):
     row=dict(state['ships']).get(sid)
     if not row or not row[0] or sid in state.get('locked',{}):raise ValueError('No available ship')
     modules=port_ships._installed(port_ships.SHIPS[sid],row[2])
+    selected=modules.copy()
+    profile=IMPORTED_STATS.get(sid)
     upgrades=port_ships.NATIVE_RESEARCH.get(sid,{}).get('upgrades',{})
     improved=upgrades.get(str(modules['_Hull']))
     control=upgrades.get(str(modules.get('_Suo')))
@@ -188,6 +193,7 @@ def native_ship(state,sid):
         from arena_balance import myoko_stats
         hp = arena_balance.MYOKO_HP
         motion = myoko_stats(stats,motion,sid)
+    hp,motion=import_stats.fit(profile,selected,stats,hp,motion)
     motion=apply_fitting(stats,modules,row,motion)
     if sid in (port_ships.ARP_YAMATO,port_ships.MUSASHI):
         for gun in stats['secondaries']:
@@ -200,9 +206,10 @@ def native_ship(state,sid):
     stats['visibility'],_=concealment(sid,row,stats['visibility'],profile=crew_modifiers,skills=skills)
     if sid in port_ships.MYOKO or sid==arena_balance.TAKAO:
         stats['visibility']['gunBloomSeconds']=8. if sid==arena_balance.TAKAO else 12.
+    abilities=import_stats.abilities(profile,fitted(sid,row,modules))
     ship=dict(sid=sid,hp=hp,crew=crew[1] if crew else 0,crewModifiers=crew_modifiers,
                 cd=compact(sid,row),camo=camo,motion=motion,species=port_ships.SHIPS[sid]['species'],
-                consumables=sensor_consumables(row,fitted(sid,row,modules)),**stats)
+                consumables=sensor_consumables(row,abilities),**stats)
     tier = port_ships.SHIPS[sid]['level']
     if ship['guns']:
         ship['guns'] = dict(ship['guns'],shipTier=tier)

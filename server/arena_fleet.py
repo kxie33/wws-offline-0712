@@ -21,6 +21,7 @@ from arena_torpedoes import NpcTorpedoes
 from arena_secondary import (client_targets,secondary_animation,secondary_targets,secondary_clear,
                              secondary_can_fire,secondary_unlock)
 from arena_skills import fire_probability, flood_probability
+from import_stats import flood_catalog
 from arena_modules import Modules, MAIN_GUN
 from arena_navigation import Navigation
 from arena_main_slots import MainSlots
@@ -479,7 +480,8 @@ class FleetFires(object):
             return []
         factors = getattr(d.modules.get(owner),'factors',{})
         skills = d.skills if owner==PLAYER else {}
-        flooding = flood_probability(skills,item,CATALOG,factors)
+        projectiles = flood_catalog(CATALOG,d.fleet.ships[owner].ship.get('tubes'),item)
+        flooding = flood_probability(skills,item,projectiles,factors)
         if flooding:
             self.flood_heat += min(1.,flooding*s.ship['flood'][0])
             if self.flood_heat<1.:

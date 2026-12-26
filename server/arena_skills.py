@@ -175,12 +175,17 @@ def configure(ship, modules, skills):
         ship['systems']['guns'] = [dict(g,armorMM=285.) for g in ship['systems']['guns']]
     if sid in arena_balance.ARP_CRUISERS:
         ship['systems']['guns'] = [dict(g,armorMM=320.) for g in ship['systems']['guns']]
+    main = ship.get('guns') or {}
+    if main.get('moduleStats'):
+        # Hit boxes belong to the local mesh. Never invent missing geometry.
+        ship['systems']['guns'] = [dict(loc, **params) if loc else loc for loc,params in
+                                   zip(ship['systems']['guns'], main['moduleStats'])]
     if not skills:
         return ship
     ship['hp'] += int(skills.get(25,{}).get('healthPerLevel',0)*tier)
     guns = ship['guns']
     if guns and 'small' in primary:
-        small = primary['small']
+        small = guns.get('small', primary['small'])
         _battery(guns,skills,small)
         if 3 in skills:
             bonus = skills[3]['smallGunBonus' if small else 'bigGunBonus']
@@ -201,7 +206,7 @@ def configure(ship, modules, skills):
                           range=bank['ammo'][0][2],damage=int(round(g['ammo']['damage']*expert['torpDamage']))))
                 for g in bank['launchers']]
     for i,gun in enumerate(ship['secondaries']):
-        _battery(gun,skills,hull['secondary'][i])
+        _battery(gun,skills,gun['small'] if 'small' in gun else hull['secondary'][i])
         if 'secondarySpread' in skills.get(9,{}):
             gun['radiusFactor'] *= skills[9]['secondarySpread']
             gun['sigmaFactor'] = gun.get('sigmaFactor',1.)*skills[9]['secondarySigma']
@@ -215,7 +220,8 @@ def configure(ship, modules, skills):
         zone['strength'] *= strength
         zone['range'] *= reach
         if 27 in skills:
-            zone['manual'] = 1.+eligible[i]*(skills[27]['airDefenceSelectedTargetCoefficient']-1.)
+            large = zone['large'] if 'large' in zone else eligible[i]
+            zone['manual'] = 1.+large*(skills[27]['airDefenceSelectedTargetCoefficient']-1.)
     detect = skills.get(7,{}).get('rangeCoefficient',1.)
     ship['vision'] = (ship['vision'][0]*detect,ship['vision'][1])
     repair = skills.get(2,{}).get('critTimeCoefficient',1.)
