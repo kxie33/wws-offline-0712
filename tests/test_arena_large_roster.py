@@ -92,11 +92,18 @@ class LargeRoster(unittest.TestCase):
         self.assertNotIn(BOT,d.sight.wrecks)
 
     def test_engine_effect_tracks_forward_reverse_and_stop(self):
+        import arena_duel
+        suppressed = getattr(arena_duel,'_stutter_fix',None)=='no-enginePower'
         driver=self.duel.player
         for rate,power in ((.5,5),(1.,10),(-.25,3),(0.,0)):
             driver.speed=rate*driver.maximum
             change=self.w.property('Vehicle','enginePower',power)
-            self.assertIn(change,driver.motion_updates(self.w))
+            updates=driver.motion_updates(self.w)
+            self.assertIn(self.w.property('Vehicle','speedSignDir',-1 if rate<0 else 1),updates)
+            if suppressed:
+                self.assertFalse(any(p['id']==change['id'] for p in updates))
+            else:
+                self.assertIn(change,updates)
             self.assertNotIn(change,driver.motion_updates(self.w))
 
     def test_initial_world_uses_one_fragmented_roster_for_both_full_teams(self):
@@ -307,7 +314,11 @@ class LargeRoster(unittest.TestCase):
         self.assertEqual(call[0],'\xff')
         size = struct.unpack('<I',call[1:4]+'\0')[0]
         maps,settings = pickle.loads(zlib.decompress(call[4:4+size]))
-        self.assertEqual(len(maps),35)
+        from BattleDefinitions import OPERATION_MAPS, map_catalog
+        expected = {row['resource'] for row in map_catalog().values() if row['rotation']}
+        expected.update('spaces/'+key for key in OPERATION_MAPS)
+        self.assertEqual(set(maps),expected)
+        self.assertEqual(len(maps),len(expected))
         self.assertIn('spaces/s02_Naval_Defense',maps)
         self.assertEqual(maps[0],'spaces/00_CO_ocean')
         map_id = maps.index('spaces/34_OC_islands')
@@ -375,9 +386,15 @@ class LargeRoster(unittest.TestCase):
                 if mode=='arms_race':
                     center = row['armsRaceCenter']
                     zone, = native.objectives.zones
-                    self.assertEqual((zone.position,zone.radius),(tuple(center['position'][::2]),center['radius']))
                     pickups = native.objectives._pickups
                     self.assertEqual(len({p['position'] for p in pickups}),16)
+                    if key==OCEAN_MAP:
+                        self.assertIsNone(native.terrain)
+                        self.assertEqual((zone.position,zone.radius),((0.,0.),160.))
+                        positions = {p['position'] for p in pickups}
+                        self.assertEqual(positions,{(-x,-z) for x,z in positions})
+                        continue
+                    self.assertEqual((zone.position,zone.radius),(tuple(center['position'][::2]),center['radius']))
                     self.assertTrue(all(native.terrain.water((p['position'][0],0.,p['position'][1]),10.)
                                         for p in pickups),(key,mode))
                 else:

@@ -90,8 +90,7 @@ def on_mission(duel,s):
         return False
     if mission.stopped(s):
         return True
-    known=[e for e in duel.fleet.hostiles(s.identity)
-           if duel.sight.is_spotted(s.team,e) and duel.sight.in_view(s,e)]
+    known=duel.sight.visible_hostiles(s)
     return mission.priority(s,known) is not None
 
 

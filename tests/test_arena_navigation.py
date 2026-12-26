@@ -11,6 +11,34 @@ from arena_navigation import Navigation
 
 
 class NavigationTests(unittest.TestCase):
+    def test_blocked_escape_rescans_without_extending_its_deadline(self):
+        from arena_duel import Driver
+
+        class Barrier(object):
+            def clip_water(self, start, end, clearance):
+                return start
+
+        origin = (0.,0.,0.)
+        d = Driver((36.,610.,4.),(1.,0.,0.),0.,1002)
+        d.terrain = Barrier()
+        nav = Navigation(1002)
+        nav.exit_course = origin,0.,70.
+        nav.exit_drive = 1
+        nav.last_moving = 0.
+        calls = []
+        def scan(driver):
+            calls.append(driver.position)
+            return 20.,.02,1
+        nav._open_course = scan
+        for now in (6.,7.,10.):
+            self.assertTrue(nav.leave_shore(now,d))
+        self.assertEqual(calls,[(1.,0.,0.)])
+        self.assertEqual(nav.exit_course,(origin,.02,70.))
+        self.assertTrue(nav.leave_shore(11.,d))
+        self.assertEqual(len(calls),2)
+        self.assertFalse(nav.leave_shore(70.,d))
+        self.assertIsNone(nav.exit_course)
+
     def test_straight_run_yields_to_head_on_traffic(self):
         duel = fleet_scene()
         own,other = [duel.fleet.ships[i] for i in (1002,BOT)]

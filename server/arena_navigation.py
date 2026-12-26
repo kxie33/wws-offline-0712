@@ -18,6 +18,7 @@ class Navigation(object):
         self.escape_turn = 0.
         self.progress = []
         self.exit_course = None
+        self.next_exit_scan = 0.
 
     def patrol(self,now,driver,station,zone):
         """Keep a guard or capturer moving while it holds its assigned area."""
@@ -122,7 +123,20 @@ class Navigation(object):
             p = shift(driver.position,driver.yaw,sign*length)
             return (driver.clamp_to_map(p)==p and
                     driver.terrain.clip_water(driver.position,p,driver.shore_clearance)==p)
-        blocked = not room(self.exit_drive,.25) or not room(self.exit_drive,.7)
+        def blocked_ahead():
+            return not room(self.exit_drive,.25) or not room(self.exit_drive,.7)
+        blocked = blocked_ahead()
+        # A turn moves the hull sideways. Once aligned, the original ray
+        # may now run into the shore. Rescan from here without resetting
+        # the distance threshold or extending the recovery deadline.
+        if blocked and now>=self.next_exit_scan and abs(_angle(heading-driver.yaw))<.04:
+            self.next_exit_scan = now+5.
+            course = self._open_course(driver)
+            if course:
+                _,heading,drive = course
+                self.exit_course = origin,heading,deadline
+                self.exit_drive = drive
+                blocked = blocked_ahead()
         if (blocked or now-self.last_moving>max(8.,driver.response*.6)) and room(-self.exit_drive,.25):
             self.exit_drive = -self.exit_drive
             self.last_moving = now
@@ -143,6 +157,7 @@ class Navigation(object):
             _,heading,drive = course
             self.exit_course = driver.position,heading,now+max(70.,10.*driver.response)
             self.exit_drive = drive
+            self.next_exit_scan = now+5.
             self.last_moving = now
             self.back_until = self.turn_until = 0.
             self.check_at = self.exit_course[-1]

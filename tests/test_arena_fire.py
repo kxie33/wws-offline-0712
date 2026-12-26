@@ -23,8 +23,13 @@ class EnemyFireTests(unittest.TestCase):
         d.next_bot = 10000.
         if not control:
             d.enemy_fires.charges = 0
-        d.enemy_fires.nodes = [[1.,.003,60.]]*4
-        self.item = next(int(k) for k,p in CATALOG['projectiles'].items() if p>=1.)
+        # The projectile table also contains bombs, which have no shell
+        # collision data. Use the fitted HE round with a one-hit fire node.
+        self.item = d.guns['ammo'][d.guns['ammoTypes'].index('HE')][0]
+        self.assertEqual(CATALOG['shells'][str(self.item)]['ammoType'],'HE')
+        chance = CATALOG['projectiles'][str(self.item)]
+        self.assertGreater(chance,0.)
+        d.enemy_fires.nodes = [[1./chance+1.e-6,.003,60.]]*4
         return d
 
     def test_fire_ticks_do_not_add_shell_hits_or_bomb_ribbons(self):
@@ -45,6 +50,8 @@ class EnemyFireTests(unittest.TestCase):
     def test_misses_and_ap_cannot_ignite_and_he_uses_actual_projectile(self):
         d = self.battle()
         e = d.effects
+        ap = d.guns['ammo'][d.guns['ammoTypes'].index('AP')][0]
+        self.assertFalse(d.enemy_fires.impact(ap))
         self.assertFalse(d.enemy_fires.impact(0))
         self.assertEqual(d.enemy_fires.heat,0.)
         # A miss carries an HE item but never enters the impact list.

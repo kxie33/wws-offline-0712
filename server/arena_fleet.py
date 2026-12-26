@@ -139,6 +139,11 @@ class Standoff(object):
 
 
 class ShipState(object):
+    # Mission flags live on the ship, not on the movement driver. A default
+    # here avoids a failed driver lookup on every ordinary visibility check.
+    reserve = False
+    detained = False
+
     def __init__(self,driver,ship,team,avatar,account,name):
         self.driver,self.ship,self.team = driver,ship,team
         if not hasattr(driver,'collider'):
@@ -171,8 +176,17 @@ class ShipState(object):
         self.torpedoes = NpcTorpedoes(ship['tubes']) if driver.identity!=PLAYER else None
         self.main_slots = MainSlots(ship['guns']) if driver.identity!=PLAYER else None
 
+    @property
+    def identity(self):
+        return self.driver.identity
+
+    @property
+    def position(self):
+        return self.driver.position
+
     def __getattr__(self,name):
-        return getattr(self.driver,name)
+        # A copied ship may not have its driver attached yet.
+        return getattr(object.__getattribute__(self,'driver'),name)
 
 
 class ShipRegistry(object):
@@ -186,12 +200,18 @@ class ShipRegistry(object):
         self.contacts,self.finisher,self.discovered = {},{},set()
         self.scouting,self.first_kill,self.devastating = 0,None,False
 
+    def iter_living(self,team=None):
+        """For read-only scans. Movement, sinking and wave changes stay live."""
+        for s in self.ships.itervalues():
+            if (team is None or s.team==team) and s.hp>0 and not s.reserve:
+                yield s
+
     def living(self,team=None):
-        return [s for s in self.ships.values() if s.hp>0 and not getattr(s,'reserve',False) and (team is None or s.team==team)]
+        return list(self.iter_living(team))
 
     def hostiles(self,owner):
-        return [s for s in self.living() if s.team!=self.ships[owner].team and
-                not getattr(s,'detained',False)]
+        team = self.ships[owner].team
+        return [s for s in self.iter_living() if s.team!=team and not s.detained]
 
     def apply(self,owner,target,points,kind,source,count=1):
         attacker,victim = self.ships.get(owner),self.ships.get(target)
@@ -216,8 +236,8 @@ class ShipRegistry(object):
     def outcome(self,team=0):
         if getattr(self,"mission_objectives",False):
             return None
-        own = bool(self.living(team))
-        enemy = any(s.team!=team and s.hp>0 for s in self.ships.values())
+        own = any(self.iter_living(team))
+        enemy = any(s.team!=team and s.hp>0 for s in self.ships.itervalues())
         return 'draw' if not own and not enemy else 'loss' if not own else 'win' if not enemy else None
 
 
@@ -286,6 +306,11 @@ class FleetVision(OceanVision):
     def observers(self,team):
         return self.own_planes() if team==0 else self.enemy_planes()
 
+    def visible_hostiles(self,observer):
+        """Only team contacts also within this ship's current view."""
+        return [s for s in self.duel.fleet.hostiles(observer.identity)
+                if self.is_spotted(observer.team,s) and self.in_view(observer,s)]
+
     def own_planes(self):
         if self.duel.fleet_air:
             return self.duel.fleet_air.flying(0)
@@ -321,18 +346,15 @@ class FleetVision(OceanVision):
     def _can_spot(self,team,target):
         # Target selection needs any contact. The HUD still collects every
         # spotting flag, and Ocean AI checks the ships' current positions.
-        planes = self.observers(team)
-        observers = self.duel.fleet.living(team)
         if self.duel.smoke.puffs:
-            return any(self.flags(target,observer,planes if i==0 else ()) for i,observer in enumerate(observers))
-        if not observers:
-            return False
+            return any(self._observer_flags(team,target))
+        observers = self.duel.fleet.iter_living(team)
+        planes = self.observers(team)
         ship,plane = self.limits(target)
         reach = ship/.03
         position = target.position
-        hull = (position[0],2.,position[2])
-        if any(self._plane_spots(group,target,dict(plane=plane)) for group in planes):
-            return True
+        if planes and any(self._plane_spots(group,target,dict(plane=plane)) for group in planes):
+            return any(observers)
         for observer in observers:
             eye = observer.position
             gap = distance(position,eye)
@@ -343,18 +365,24 @@ class FleetVision(OceanVision):
                     return True
             if gap<=reach:
                 terrain = observer.terrain
-                if terrain is None or gap<=ASSURED_SHIP_RANGE*observer.observation[1] or not terrain.blocks((eye[0],2.,eye[2]),hull):
+                if terrain is None or gap<=ASSURED_SHIP_RANGE*observer.observation[1]:
+                    return True
+                if not terrain.blocks((eye[0],2.,eye[2]),(position[0],2.,position[2])):
                     return True
         return False
 
-    def _spotters(self,team,target):
+    def _observer_flags(self,team,target):
         planes = self.observers(team)
-        result = 0
-        for observer in self.duel.fleet.living(team):
-            result |= self.flags(target,observer,planes)
+        for observer in self.duel.fleet.iter_living(team):
+            yield self.flags(target,observer,planes)
             # Air contact belongs to the team, not one test per surface
             # observer. Terrain and smoke for the aircraft are unchanged.
             planes = ()
+
+    def _spotters(self,team,target):
+        result = 0
+        for flags in self._observer_flags(team,target):
+            result |= flags
         return result
 
     def can_see_player(self):
@@ -646,11 +674,12 @@ class FleetDuel(Duel):
         if key in self.fleet.ships or any(s.avatar==entry['avatar'] for s in self.fleet.ships.values()):
             raise ValueError('Duplicate reinforcement ID')
         # Avoid materializing on a ship that sailed to the previous wave's spawn.
-        if any(distance(s.position,position)<48. for s in self.fleet.living()):
+        occupied = [s.position for s in self.fleet.iter_living()]
+        if any(distance(pos,position)<48. for pos in occupied):
             if self.player.terrain:
                 raise ValueError('Occupied reinforcement station')
             points=[(x,0.,z) for x in range(-510,511,85) for z in range(85,511,85)]
-            position=min((p for p in points if all(distance(p,s.position)>=48. for s in self.fleet.living())),
+            position=min((p for p in points if all(distance(p,pos)>=48. for pos in occupied)),
                          key=lambda p:distance(position,p))
         driver=Driver(ship['motion'],position,yaw,key)
         driver.bounds,driver.terrain=self.player.bounds,self.player.terrain
@@ -966,10 +995,14 @@ class FleetDuel(Duel):
             state.route_waypoint = state.shore_reverse = None
         if nav.leave_shore(self.clock,state.driver):
             return
+
+        def steer(point,throttle,brake=True):
+            self._npc_steer(state,point,throttle,brake)
+            nav.steer(self.clock,state,self.fleet.living(state.team),known)
+
         if self.fleet_air and state.identity in self.fleet_air.wings:
             point = self.fleet_air.wings[state.identity].station(target)
-            self._npc_steer(state,point,.78 if target and distance(state.position,target.position)<320. else .45)
-            nav.steer(self.clock,state,self.fleet.living(state.team),known)
+            steer(point,.78 if target and distance(state.position,target.position)<320. else .45)
             return
         objectives = getattr(self,'objectives',None)
         station = objectives.npc_goal(state) if objectives else None
@@ -981,8 +1014,7 @@ class FleetDuel(Duel):
             if getattr(state,'harbor_arrived',False):
                 state.driver.throttle = state.driver.steer = 0.
             else:
-                self._npc_steer(state,station,.5,False)
-                nav.steer(self.clock,state,self.fleet.living(state.team),known)
+                steer(station,.5,False)
             return
         if hasattr(objectives,'supply'):
             station=objectives.supply.guide(state,self.clock) or station
@@ -990,23 +1022,19 @@ class FleetDuel(Duel):
             if distance(state.position,station)<12.:
                 state.driver.throttle = state.driver.steer = 0.
                 return
-            self._npc_steer(state,station,objectives.throttle(state))
-            nav.steer(self.clock,state,self.fleet.living(state.team),known)
+            steer(station,objectives.throttle(state))
             return
         if state.ocean and state.ocean.role!='balanced':
             order=state.ocean.helm(self.clock,state,target,known,self.fleet,station)
             if order:
-                self._npc_steer(state,*order)
-                nav.steer(self.clock,state,self.fleet.living(state.team),known)
+                steer(*order)
                 return
         if getattr(objectives,'newport',False) and distance(state.position,station)>65.:
-            self._npc_steer(state,station,.92)
-            nav.steer(self.clock,state,self.fleet.living(state.team),known)
+            steer(station,.92)
             return
         if getattr(objectives,'whale',False):
             # Stay near the assigned station instead of switching back to random patrol.
-            self._npc_steer(state,station,.42,True)
-            nav.steer(self.clock,state,self.fleet.living(state.team),known)
+            steer(station,.42,True)
             return
         station = nav.patrol(self.clock,state.driver,station,
                              objectives.patrols.get(state.identity) if objectives else None)
@@ -1018,20 +1046,19 @@ class FleetDuel(Duel):
                 contact = min(recent,key=lambda p:distance(state.position,p))
         course = state.standoff.course(self.clock,state,contact,station,known) if contact is not None else None
         if course is not None:
-            self._npc_steer(state,*course)
+            steer(*course)
         elif station is not None:
-            self._npc_steer(state,station,state.standoff.speed)
+            steer(station,state.standoff.speed)
         elif target is None:
             point,at = max(state.last_seen.values(),key=lambda row:row[1]) if state.last_seen else ((0.,0.,0.),-100.)
             if self.clock-at>60. or distance(state.position,point)<45.:
                 point = shift((0.,0.,0.),state.identity*2.4+self.clock//90.*1.7,135.)
-            self._npc_steer(state,point,state.standoff.speed,brake=bool(state.terrain))
+            steer(point,state.standoff.speed,brake=bool(state.terrain))
         else:
             point = target.position
             if state.bounds is None and max(abs(state.position[0]),abs(state.position[2]))>OCEAN_HALF_SIZE-90.:
                 point = (0.,0.,0.)
-            self._npc_steer(state,point,state.standoff.speed,brake=bool(state.terrain))
-        nav.steer(self.clock,state,self.fleet.living(state.team),known)
+            steer(point,state.standoff.speed,brake=bool(state.terrain))
 
     def _gun_target(self,state,target,known):
         if state.radio_focus:
@@ -1066,8 +1093,7 @@ class FleetDuel(Duel):
         if self.passive_target or (getattr(operation,'newport',False) and operation.waiting(state)):
             state.driver.throttle = state.driver.steer = 0.
             return []
-        known = [s for s in self.fleet.hostiles(state.identity)
-                 if self.sight.is_spotted(state.team,s) and self.sight.in_view(state,s)]
+        known = self.sight.visible_hostiles(state)
         for contact in known:
             state.last_seen[contact.identity] = contact.position,self.clock
         if getattr(operation,'scripted',False) and operation.stopped(state):
@@ -1228,10 +1254,17 @@ class FleetDuel(Duel):
             if state.identity==PLAYER and 26 in self.skills:
                 targets = [priority] if priority is not None and priority in targets else []
             reach = max(g['distance'] for g in guns)*mods.get('GSMaxDist',1.)
-            ranked = sorted((((s.identity==PLAYER)!=state.prefer_player, s is not priority),distance(state.position,s.position),s.identity,s) for s in targets)
+            origin = state.position
+            ranked = []
+            for candidate in targets:
+                length = distance(origin,candidate.position)
+                if length<=reach:
+                    rank = ((candidate.identity==PLAYER)!=state.prefer_player, candidate is not priority)
+                    ranked.append((rank,length,candidate.identity,candidate))
+            ranked.sort()
             target,gap = None,float('inf')
             for _,length,identity,candidate in ranked:
-                if length<=reach and (candidate is priority or secondary_clear(state,candidate.position,self.smoke)):
+                if candidate is priority or secondary_clear(state,candidate.position,self.smoke):
                     target,gap = candidate,length
                     break
             active = secondary_targets(state,target,guns,gap,mods)

@@ -103,6 +103,48 @@ def fleet_scene(sid=MUSASHI):
 
 
 class FleetController(unittest.TestCase):
+    def test_visibility_uses_current_driver_wave_and_detention_state(self):
+        from copy import copy
+        d = fleet_scene()
+        player = d.fleet.ships[PLAYER]
+        target = d.fleet.ships[BOT]
+        other = d.fleet.ships[2002]
+        other.reserve = True
+        d.fleet.ships[1002].hp = 0
+        player.driver.position = (0.,0.,0.)
+        target.driver.position = (0.,0.,10.)
+        self.assertEqual(d.sight.visible_hostiles(player),[target])
+        target.driver.position = (0.,0.,2000.)
+        self.assertFalse(d.sight.visible_hostiles(player))
+        target.detained = True
+        other.reserve = False
+        self.assertEqual(d.fleet.hostiles(PLAYER),[other])
+        clone = copy(other)
+        clone.driver = copy(other.driver)
+        clone.driver.identity = 2003
+        clone.driver.position = (1.,0.,1.)
+        d.fleet.ships[clone.identity] = clone
+        self.assertEqual(other.identity,2002)
+        self.assertEqual(clone.position,(1.,0.,1.))
+        self.assertIn(clone,d.fleet.living(1))
+
+    def test_fleet_spotting_requires_a_living_observer_and_stops_at_first_contact(self):
+        d = fleet_scene()
+        target = d.fleet.ships[BOT]
+        original = d.fleet.iter_living
+        def observers(team):
+            yield d.fleet.ships[PLAYER]
+            self.fail('scanned the rest of the team after spotting the ship')
+        d.player.position,d.bot.position = (0.,0.,0.),(0.,0.,10.)
+        d.fleet.iter_living = observers
+        self.assertTrue(d.sight.is_spotted(0,target))
+        d.fleet.iter_living = original
+        for s in d.fleet.living(0):
+            s.hp = 0
+        d.sight.observers = lambda team: [object()]
+        d.sight._plane_spots = lambda *args: True
+        self.assertFalse(d.sight.is_spotted(0,target))
+
     def test_ai_ammo_follows_angle_and_available_shells(self):
         from arena_duel import npc_ammo
         guns = dict(ammoTypes=['HE','AP'])

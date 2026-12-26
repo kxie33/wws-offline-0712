@@ -475,10 +475,12 @@ class WorkerTest(unittest.TestCase):
         second = self.finish()
         self.assertEqual(second['airDamage'],0)
         self.assertGreater(second['mainHits'],0)
+        manual = []
         def stationary(*args,**kwargs):
             duel = repeatable(*args,**kwargs)
             duel._steer_bot = lambda:None
             duel.air.patrol_at = duel.next_bot = 999.
+            manual.append(duel)
             return duel
         self.replace(port_arena,'Duel',stationary)
         self.begin(MIDWAY)
@@ -490,16 +492,35 @@ class WorkerTest(unittest.TestCase):
                              [struct.pack('<BBB',i,ATTACK_GROUND,1)])
         for step in xrange(160):
             self.tick()
+        # Two squadrons can score several individual bomb contacts each.
+        midway, = manual
+        contacts = midway.hit_counts['bomb']
+        self.assertGreaterEqual(contacts,2)
+        self.assertLessEqual(contacts,midway.shots['bomb'])
         self.finish(early=True)
         state = self.state()
         self.assertEqual(state['arenaHistory'][1:3],[second,first])
+        # The dock also receives monthly challenge payouts. They have
+        # their own receipt and are excluded from the battle income.
+        rewards = [row for report in (first,second) for row in report.get('taskLoot',[])]
+        bonus = sum(amount for _,currency,amount,_ in rewards if currency=='credits')
+        if not COPY_UI:
+            milestones = min(3,(first['xp']+second['xp'])//1000)
+            self.assertEqual(sum(amount for key,currency,amount,_ in rewards
+                                 if key=='offline_experience' and currency=='credits'),20000*milestones)
         self.assertEqual(state['wallet']['credits']-self.initial['wallet']['credits'],
-                         first['credits']+second['credits'])
+                         first['credits']+second['credits']+bonus)
         self.assertEqual(state['campaigns']['taskProgress'][tid],2)
         self.assertEqual(state['arenaHistory'][0]['sid'],MIDWAY)
         self.assertEqual(state['arenaHistory'][0]['sorties'],2)
-        self.assertEqual(state['arenaHistory'][0]['bombHits'],2)
-        self.assertEqual([v['resourceId'] for v in self.streams],[0x1201,0x102]*2)
+        self.assertEqual(state['arenaHistory'][0]['bombHits'],contacts)
+        expected = []
+        for report in (first,second):
+            expected.extend([0x1201,0x105])  # campaign and task progress
+            if report.get('taskLoot') or report.get('boxRenewed'):
+                expected.append(0x104)  # reward notification
+            expected.append(0x102)
+        self.assertEqual([v['resourceId'] for v in self.streams],expected)
         conn = httplib.HTTPConnection('127.0.0.1',self.http.server_port,timeout=5.)
         try:
             conn.request('GET','/results')
@@ -522,8 +543,8 @@ class WorkerTest(unittest.TestCase):
             body = struct.pack('<HBIIII',stream['resourceId'],1,n,n,crc,crc)
             acks.append(dict(entityType=3,methodId=150,payload=body.encode('hex')))
         replies = [dict(sequence=self.streams)]
-        self.assertEqual(check_streams(initial,replies,acks),4)
-        for i in (5,-1,-2):
+        self.assertEqual(check_streams(initial,replies,acks),len(expected))
+        for i in (5,-1,-2,-3,-4):
             self.assertRaises(AssertionError,check_streams,initial,replies,
                               [a for a in acks if a is not acks[i]])
 

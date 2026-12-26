@@ -146,8 +146,7 @@ class CarrierWing(AirWing):
 
     def _plan(self,w,out):
         d = self.fleet_air.duel
-        ships = [s for s in d.fleet.hostiles(self.owner)
-                 if d.sight.is_spotted(self.team,s) and d.sight.in_view(self.state,s)]
+        ships = d.sight.visible_hostiles(self.state)
         planes = self._opposing_groups()
         strikes = [g for g in self.groups if g['state']==FLY and g['loaded'] and not g['fuel_warning']]
         assigned = Counter(g['route'][0]['primaryGoal']['id'] for g in self.groups
