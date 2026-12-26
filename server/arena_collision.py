@@ -16,7 +16,7 @@ def _radius(spec):
         return 0.
     key = spec['mesh']
     if 'source' in spec:
-        x0, _, z0, x1, _, z1 = spec['source']['bounds']
+        x0, _, z0, x1, _, z1 = spec.get('fittedBounds',spec['source']['bounds'])
         return math.hypot(max(abs(x0),abs(x1)),max(abs(z0),abs(z1)))
     if key not in _radii:
         path = os.path.join(ROOT,'data','armor',key+'.armor')
@@ -48,6 +48,15 @@ def _convex(points):
 def _waterline(spec,armor):
     key = spec['mesh']
     if key not in _waterlines:
+        if spec.get('rtsFit'):
+            # Ramming and grounding can use the visible stock hull directly.
+            # Keep shell and torpedo traces on the fitted modern plates.
+            native = dict(mesh=spec['rtsFit']['template'], species='AirCarrier', plates={})
+            try:
+                _waterlines[key] = _waterline(native, None)
+                return _waterlines[key]
+            except (IOError, OSError, ValueError):
+                pass  # Missing template file: intersect the fitted mesh below.
         points = []
         for material,bounds,faces in (armor or HullArmor(spec)).mesh.parts:
             if bounds[1]>0. or bounds[4]<0.:

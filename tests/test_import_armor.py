@@ -47,6 +47,29 @@ class ArmorSource(unittest.TestCase):
         self.assertEqual(hull.plates[61], 25)
         self.assertEqual(self.old['plates'], {'65597': 10})
 
+    def test_rts_template_scales_hitboxes_but_keeps_plate_values(self):
+        native = dict(self.old, species='AirCarrier')
+        axes = [[[-1., -2.], [1., 2.]], [[-1., -.5], [0., 0.], [1., 1.5]],
+                [[-1., -3.], [1., 2.]]]
+        profile = dict(self.armor, rtsFit=dict(template=native['mesh'], axes=axes),
+                       sections=dict(parts=dict(Cas=dict(boxes=[self.source['bounds']]))))
+        spec = import_armor.fit(profile, native)
+        self.addCleanup(arena_armor._meshes.pop, spec['mesh'], None)
+        self.assertNotEqual(spec['mesh'], self.key)
+        self.assertEqual(spec['mesh'], spec['sections']['mesh'])
+        hull = arena_armor.HullArmor(spec)
+        self.assertEqual(hull.mesh.bounds, (-2., -.5, -3., 2., 1.5, 2.))
+        self.assertEqual(hull.mesh.bounds, spec['sections']['parts']['Cas']['boxes'][0])
+        self.assertEqual(arena_collision._radius(spec), hull.radius)
+        self.assertEqual(hull.plates, {61:25, 62:32})
+        hits = hull.mesh.trace((3., 0., -2.), (-1., 0., 0.))
+        self.assertEqual([at for at, _, _ in hits], [1., 5.])
+        unchanged = import_armor.fit(profile, dict(native, mesh='3' * 64))
+        self.assertNotIn('rtsFit', unchanged)
+        self.assertEqual(arena_armor.HullArmor(unchanged).mesh.bounds, tuple(self.source['bounds']))
+        axes[1][1][1] = .1
+        self.assertIs(import_armor.fit(profile, native), native)
+
     def test_missing_package_falls_back_as_one_unit(self):
         os.remove(self.source['package'])
         self.assertIs(import_armor.fit(self.armor, self.old), self.old)

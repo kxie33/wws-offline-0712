@@ -75,11 +75,55 @@ def read_source(source):
     return raw
 
 
+def coordinate(value, anchors):
+    a, b = anchors[0]
+    if value < a:
+        return b + (value-a)
+    for x, y in anchors[1:]:
+        if value == x:
+            return y
+        if value < x:
+            return b + (value-a)*(y-b)/(x-a)
+        a, b = x, y
+    # Boxes and gun positions can extend beyond the mesh.
+    return b + (value-a)
+
+
+def transform(point, axes):
+    return tuple(coordinate(x, axis) for x, axis in zip(point, axes))
+
+
+def transform_box(box, axes):
+    return transform(box[:3], axes) + transform(box[3:], axes)
+
+
+def fit_template(spec, fallback):
+    match = spec.get('rtsFit')
+    if not match:
+        return spec
+    if fallback['species'] != 'AirCarrier' or fallback['mesh'] != match['template']:
+        # The player installed a different visual template.
+        return {k:v for k,v in spec.items() if k != 'rtsFit'}
+    axes = match['axes']
+    if len(axes) != 3 or any(not 2 <= len(axis) <= 4 or any(
+            a >= x or b >= y for (a,b),(x,y) in zip(axis, axis[1:])) for axis in axes):
+        raise ValueError('Invalid RTS hull anchors')
+    if coordinate(0., axes[1]) != 0.:
+        raise ValueError('Shifted waterline')
+    # The same official mesh may also be in service on an unmodified hull.
+    key = hashlib.sha256(json.dumps([spec['mesh'], match], sort_keys=True).encode('ascii')).hexdigest()
+    parts = {k:dict(p, boxes=[transform_box(box, axes) for box in p['boxes']])
+             for k,p in spec['sections']['parts'].items()}
+    return dict(spec, mesh=key, sections=dict(spec['sections'], mesh=key, parts=parts),
+                fittedBounds=transform_box(spec['source']['bounds'], axes))
+
+
 def fit(spec, fallback):
     if not spec:
         return fallback
     try:
         read_source(spec['source'])
+        spec = fit_template(spec, fallback)
     except (IOError, OSError, ValueError, zlib.error) as error:
         if spec['mesh'] not in _warned:
             print('Using previous armor for %s: %s' % (spec['mesh'], error))

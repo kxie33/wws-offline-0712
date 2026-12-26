@@ -4,6 +4,30 @@ import os
 import import_armor
 
 
+# Stock 1219756 artillery effects, keyed by rounded SAP caliber in mm.
+# The 90 and 135 mm guns borrow the nearest 88 and 139 mm tracers.
+SAP_TRACERS = {90:4218405680, 120:4244620240, 127:4290757616,
+               135:4290757456, 152:4278174704}
+
+
+def secondary_shell(bank, catalog):
+    item = str(bank['ammo'][0][0])
+    shell = bank['shellOverrides'][item]
+    if shell['ammoType'] != 'CS':
+        return shell
+    # Keep the fitted alpha, ballistics and fixed penetration. The native
+    # projectile supplies visuals only. Never edit its shared catalog row.
+    tracer = SAP_TRACERS[int(round(shell['bulletDiametr'] * 1000))]
+    if catalog['shells'][str(tracer)]['ammoType'] != 'AP' or shell['alphaPiercingCS'] <= 0:
+        raise ValueError('Invalid SAP secondary profile')
+    shell = dict(shell, ammoType='HE', inclusiveHE=True,
+                 alphaPiercingHE=shell['alphaPiercingCS'], burnProb=0.)
+    bank['ammo'][0][0] = tracer
+    bank['ammoTypes'] = ['HE']
+    bank['shellOverrides'] = {str(tracer):shell}
+    return shell
+
+
 def load(catalog, ships, excluded):
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'import-stats.json')
     if not os.path.isfile(path):
@@ -26,7 +50,7 @@ def load(catalog, ships, excluded):
                                for field in ('mainSlots', 'mountBarrels', 'dispersion'))):
                     raise ValueError('Invalid imported battery ' + hull)
             for i, bank in enumerate(body.get('secondary', [])):
-                shell = bank['shellOverrides'][str(bank['ammo'][0][0])]
+                shell = secondary_shell(bank, catalog)
                 status = 'secondary:%s/%s/%d' % (key, hull, i)
                 shell['fireKey'] = status
                 catalog['shells'][status] = shell
@@ -92,6 +116,17 @@ def fit(profile, modules, stats, hp, motion):
         stats['armor'] = dict(armor, plates=hull.get('plates', armor['plates']),
                               sections=dict(sections, apLimit=hull['apLimit'], parts=parts))
         stats['armor'] = import_armor.fit(hull.get('armorProfile'), stats['armor'])
+        match = stats['armor'].get('rtsFit')
+        if match and hull.get('secondary'):
+            # Match muzzle positions without accumulating scale on repeated fits.
+            axes = match['axes']
+            banks = []
+            for bank in hull['secondary']:
+                slot = list(bank['visualSlot'])
+                slot[0] = import_armor.coordinate(slot[0], axes[0])
+                slot[1] = import_armor.coordinate(slot[1], axes[2])
+                banks.append(dict(bank, visualSlot=slot))
+            stats['secondaries'] = banks
     return hull['health'], hull['motion']
 
 

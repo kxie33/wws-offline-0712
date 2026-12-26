@@ -347,10 +347,13 @@ def _face_tree(faces):
 
 
 class ArmorMesh(object):
-    def __init__(self,data,materials=None):
+    def __init__(self,data,materials=None,axes=None):
         if len(data)<32 or struct.unpack_from('<I',data)[0]!=0x80000001:
             raise ValueError('Unsupported 1219756 armor header')
         self.bounds = struct.unpack_from('<6f',data,4)
+        if axes:
+            from import_armor import transform, transform_box
+            self.bounds = transform_box(self.bounds, axes)
         count = struct.unpack_from('<I',data,28)[0]
         if not 0<=count<10000:
             raise ValueError('Invalid armor section count')
@@ -366,6 +369,8 @@ class ArmorMesh(object):
             if materials is not None:
                 material = materials[index]
             bounds = struct.unpack_from('<6f',data,offset+4)
+            if axes:
+                bounds = transform_box(bounds, axes)
             vertices = struct.unpack_from('<I',data,offset+28)[0]
             offset += 32
             if vertices%3 or vertices>1000000 or offset+vertices*16>len(data):
@@ -373,6 +378,8 @@ class ArmorMesh(object):
             faces = []
             for vertex in xrange(0,vertices,3):
                 a,b,c = [struct.unpack_from('<3f',data,offset+(vertex+n)*16) for n in xrange(3)]
+                if axes:
+                    a,b,c = (transform(p, axes) for p in (a,b,c))
                 ab,ac = sub(b,a),sub(c,a)
                 normal = cross(ab,ac)
                 length = math.sqrt(dot(normal,normal))
@@ -450,7 +457,8 @@ class HullArmor(object):
             if 'source' in spec:
                 from import_armor import read_source
                 source = spec['source']
-                mesh = ArmorMesh(read_source(source),source.get('materials'))
+                mesh = ArmorMesh(read_source(source),source.get('materials'),
+                                 spec.get('rtsFit',{}).get('axes'))
             else:
                 with open(os.path.join(ROOT,'data','armor',key+'.armor'),'rb') as stream:
                     mesh = ArmorMesh(stream.read())
