@@ -89,7 +89,29 @@ def locate(pack, root, model, classes):
         source = dict(package=file.resolve().as_posix(), offset=offset, size=size,
                       expanded=expanded, start=start, length=len(raw))
     source.update(bounds=read('6f', raw, 4), sha256=hashlib.sha256(raw).hexdigest())
-    return ids, mapping, source, reason
+    return ids, mapping, source, reason, digest
+
+
+def reuse_verified_models(found, classes):
+    """A variant may share every collision byte with another installed hull."""
+    available = defaultdict(list)
+    for ids, mapping, source, _, digest in found.values():
+        if 'local' in source:
+            available[digest].append((source, [mapping[i] for i in ids]))
+    for model, (ids, _, source, reason, digest) in found.items():
+        if 'package' not in source:
+            continue
+        for alternative, local in available[digest]:
+            # Matching geometry alone does not establish a material role.
+            if len(ids) != len(local) or not all(
+                    (new & 65535) == (old & 65535) if old & 65535 <= 110
+                    else classes[old & 65535] == {new & 65535}
+                    for old, new in zip(ids, local)):
+                continue
+            mapping = dict(zip(ids, local))
+            if len(set(zip(ids, local))) == len(mapping) == len(set(local)):
+                found[model] = ids, mapping, alternative.copy(), 'alias', digest
+                break
 
 
 def translate(keys, mapping, classes):
@@ -148,9 +170,10 @@ def build(root, official, version):
 
     classes = defaultdict(set)
     found = {m: locate(pack, root, m, classes) for m in groups}
+    reuse_verified_models(found, classes)
     ships, sources, display, report = {}, {}, {}, []
     for model, group in groups.items():
-        ids, mapping, source, reason = found[model]
+        ids, mapping, source, reason, _ = found[model]
         translate(set(ids).union(*(set(h.armor) for _, _, h, _ in group)), mapping, classes)
         if 'package' in source:
             source['materials'] = [mapping[i] for i in ids]
@@ -170,7 +193,7 @@ def build(root, official, version):
             check(all(v >= 0 for v in plates.values()), name)
             entry['hulls'][hid] = dict(mesh=mesh, sections=sections, plates=plates)
             fields = records[name].get('$components', {}).get(native, {}).get('$set', {})
-            visible = 'local' in source and fields.get('model') == model
+            visible = reason in ('exact', 'renumbered') and fields.get('model') == model
             if visible:
                 views = display.setdefault(sid, dict(name=name, hulls={}))['hulls']
                 patch = dict(model=model, plates=plates)
