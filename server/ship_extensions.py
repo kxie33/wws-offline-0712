@@ -179,6 +179,11 @@ def fit_batteries(ship):
     if guns and main:
         guns['clientBarrels'] = main
         ship['systems']['guns'] = ship['systems']['guns'][:len(main)]
+    fitted = ship['secondaries']
+    if fitted and 'clientSlot' in fitted[0]:
+        # These banks were resolved against this exact client hull, including
+        # removed and inherited mounts. Do not apply the template a second time.
+        return ship
     if not secondary:
         # An explicitly empty hull ATBA list has no valid firing point.
         ship['secondaries'] = []

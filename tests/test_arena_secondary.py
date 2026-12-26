@@ -316,7 +316,15 @@ class SecondaryTests(unittest.TestCase):
         d = self.battle()
         for code,count,slots in (('PASA008',18,14),('PASA920',18,8),('PGSA108',14,6),
                                  ('PJSA710',12,8),('PJSA920',12,8)):
-            guns = self.fitted(code)['secondaries']
+            ship = self.fitted(code)
+            guns = ship['secondaries']
+            from port_arena import IMPORTED_STATS
+            profile = IMPORTED_STATS.get(ship['sid'], {})
+            if any('clientSlot' in bank for h in profile.get('hulls', {}).values()
+                   for bank in h.get('secondary', [])):
+                # These five modern batteries match the surviving animation
+                # slots one-to-one, without inheriting the donor's extra guns.
+                count = slots
             self.assertEqual(len(guns),count)
             self.assertEqual(client_targets(guns,[BOT]*count),[BOT]*slots)
             original = sorted(str(i+1) for i in range(count))
@@ -327,7 +335,8 @@ class SecondaryTests(unittest.TestCase):
                 self.assertTrue(0<=slot<slots)
                 packets = d.effects.shells(0.,d.player,d.bot.position,gun,0,[0],100,secondary=i)
                 self.assertEqual(self.encoded_barrels(packets),
-                                 [128 | slot | (b<<5) for b in range(gun['barrels'])])
+                                 [128 | slot | ((b%gun['clientBarrels'][slot])<<5)
+                                  for b in range(gun['barrels'])])
 
     def test_fixed_hulls_keep_salvos_within_client_mounts_and_barrels(self):
         from arena_main_slots import firing_mask

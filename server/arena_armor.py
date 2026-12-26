@@ -200,6 +200,21 @@ def shell_result(shell,crossings,speed,roll=.5,bomb=False,sections=None,factor=1
     def explode(hit,section,point=None):
         return outcome('citadel' if section=='Cit' else 'penetration',hit,section,point)
 
+    if shell['ammoType']=='CS':
+        # Semi-armor-piercing secondaries: fixed penetration at the first
+        # plate, with the projectile's own ricochet angles and no AP fuse.
+        angle = first['angle']
+        low,high = shell['bulletRicochetAt'],shell['bulletAlwaysRicochetAt']
+        if shell['bulletDiametr']*1000. <= 14.3*first['plate'] and (
+                angle>=high or (angle>low and roll<(angle-low)/max(1.e-6,high-low))):
+            return outcome('ricochet',first)
+        zone = _zone(first,parts)
+        if zone is None or first['plate']>shell['alphaPiercingCS']:
+            return outcome('shatter',first)
+        if zone=='Cit' and not first.get('entering',True):
+            zone = 'Cas' if not parts or 'Cas' in parts else 'Hull'
+        return explode(first,zone,first.get('local'))
+
     if shell['ammoType']=='HE':
         zone = _zone(first,parts)
         # The modern HE value is inclusive. Legacy shells keep the 0.7.12 rule.

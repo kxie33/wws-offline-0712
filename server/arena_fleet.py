@@ -1237,7 +1237,9 @@ class FleetDuel(Duel):
             active = secondary_targets(state,target,guns,gap,mods)
             if active!=state.secondary_targets:
                 state.secondary_targets = active
-                out += [select(state.identity),self.w.property('Vehicle','atbaTargets',client_targets(guns,active)),select()]
+                visual_targets = client_targets(guns,active)
+                if visual_targets:
+                    out += [select(state.identity),self.w.property('Vehicle','atbaTargets',visual_targets),select()]
             mask, trails = 0, []
             for i,gun in enumerate(guns):
                 if not active[i] or self.clock<state.secondary_ready[i]:
@@ -1248,7 +1250,8 @@ class FleetDuel(Duel):
                 factor = self.player_reload() if state.identity==PLAYER else state.driver.reload_factor
                 state.secondary_ready[i] = self.clock+gun['delay']*factor*mods.get('GSShotDelay',1.)
                 self.shots_by_owner[state.identity]['secondary'+gun['ammoTypes'][0]] += min(4,gun['barrels'])
-                mask |= 1 << client_mount(gun,i)
+                if gun.get('clientBarrels') != []:
+                    mask |= 1 << client_mount(gun,i)
                 trails += self.effects.shells(self.clock,state.driver,aim,gun,0,[0],gun['power'],secondary=i,modifiers=mods,
                                                target_shift=self.target_shift[target.identity])
             out += secondary_animation(self.w,state.identity,mask)

@@ -591,6 +591,10 @@ class Effects(object):
                 # The stock camera excludes negative salvo IDs from both
                 # Z cycling and automatic tracking. shotID still owns the
                 # individual tracer and its normal impact effect.
+                if secondary is not None and guns.get('clientBarrels') == []:
+                    # The stock RTS hull has no valid ATBA animation index.
+                    # The projectile above still participates in combat.
+                    continue
                 visual = item
                 if item in ARP_TRACER_ALIASES and getattr(getattr(owner,'collider',None),'ship_id',None) in ARP_VISUAL_SHIPS:
                     visual = ARP_TRACER_ALIASES[item][0]

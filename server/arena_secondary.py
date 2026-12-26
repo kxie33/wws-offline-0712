@@ -65,6 +65,8 @@ def client_targets(guns, active):
     """Keep simulation timers independent and send exactly one target per model slot."""
     if not guns or 'clientBarrels' not in guns[0]:
         return active
+    if not guns[0]['clientBarrels']:
+        return []
     targets = [0]*len(guns[0]['clientBarrels'])
     for i, target in enumerate(active):
         if target:
@@ -110,7 +112,9 @@ class SecondaryBatteries(object):
             active = secondary_targets(owner,target if enabled else None,guns,gap,mods)
             if active != self.targets[key]:
                 self.targets[key] = active
-                out += [select(key),d.w.property('Vehicle','atbaTargets',client_targets(guns,active)),select()]
+                visual_targets = client_targets(guns,active)
+                if visual_targets:
+                    out += [select(key),d.w.property('Vehicle','atbaTargets',visual_targets),select()]
             mask, trails = 0, []
             for i,g in enumerate(guns):
                 if not active[i] or self.ready[key][i] > d.clock:
@@ -120,7 +124,8 @@ class SecondaryBatteries(object):
                     continue
                 factor = d.player_reload() if key==PLAYER else owner.reload_factor
                 self.ready[key][i] = d.clock+g['delay']*factor*mods.get('GSShotDelay',1.)
-                mask |= 1 << client_mount(g,i)
+                if g.get('clientBarrels') != []:
+                    mask |= 1 << client_mount(g,i)
                 # Match the short arcade encounter's main battery budget.
                 # Limit points per confirmed hull contact without changing
                 # the fitted collision mesh or native effect timing.

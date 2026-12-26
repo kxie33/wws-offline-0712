@@ -82,6 +82,9 @@ class Modules(object):
                 if shell['ammoType']=='HE':
                     if shell.get('alphaPiercingHE',0.)<=part['armorMM']:
                         continue
+                elif shell['ammoType']=='CS':
+                    if shell['alphaPiercingCS'] < part['armorMM']:
+                        continue
                 elif shell['ammoType']=='AP':
                     pen = 1e-7*shell['bulletKrupp']*(shell['bulletMass']*hit['speed']**2)**.69*shell['bulletDiametr']**-1.07
                     if pen<part['armorMM']:
