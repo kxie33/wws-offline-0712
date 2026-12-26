@@ -1,6 +1,7 @@
 """Ship-specific numeric profiles for the optional imported fleet (Python 2.7)."""
 import json
 import os
+import import_armor
 
 
 def load(catalog, ships, excluded):
@@ -31,6 +32,7 @@ def load(catalog, ships, excluded):
                 catalog['shells'][status] = shell
                 catalog['projectiles'][status] = shell.get('burnProb', 0.)
         profiles[sid] = profile
+    import_armor.bind(profiles, data.get('build'))
     return profiles
 
 
@@ -80,6 +82,7 @@ def fit(profile, modules, stats, hp, motion):
         parts = {k: dict(v, **hull['parts'].get(k, {})) for k, v in sections['parts'].items()}
         stats['armor'] = dict(armor, plates=hull.get('plates', armor['plates']),
                               sections=dict(sections, apLimit=hull['apLimit'], parts=parts))
+        stats['armor'] = import_armor.fit(hull.get('armorProfile'), stats['armor'])
     return hull['health'], hull['motion']
 
 

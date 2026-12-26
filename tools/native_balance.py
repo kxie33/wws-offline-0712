@@ -584,6 +584,22 @@ def _balance_load(*args, **kwargs):
             label = fields(target).get('name')
             if label and label == patch['name'] and int(ident) not in ARP_VISUAL_SHIPS:
                 publish(label, apply_numeric(target, patch['edits']))
+    section = ResMgr.openSection('content/import-armor.json')
+    if section is not None:
+        for ident, patch in json.loads(section.asBinary).iteritems():
+            target = GameParams.dataByID.get(int(ident))
+            attrs = fields(target)
+            if int(ident) in ARP_VISUAL_SHIPS or attrs.get('name') != patch['name']:
+                continue
+            changes = {}
+            for ref, view in patch['hulls'].iteritems():
+                ref = ref.encode('ascii')
+                original = attrs.get(ref)
+                if fields(original).get('model') == view['model']:
+                    plates = {int(k): float(v) for k, v in view['plates'].iteritems()}
+                    changes[ref] = replace_fields(original, armor=plates)
+            if changes:
+                publish(attrs['name'], replace_fields(target, **changes))
     section = ResMgr.openSection('content/native-research.json')
     plan = json.loads(section.asBinary) if section is not None else {}
     links = []

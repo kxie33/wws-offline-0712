@@ -332,13 +332,15 @@ def _face_tree(faces):
 
 
 class ArmorMesh(object):
-    def __init__(self,data):
+    def __init__(self,data,materials=None):
         if len(data)<32 or struct.unpack_from('<I',data)[0]!=0x80000001:
             raise ValueError('Unsupported 1219756 armor header')
         self.bounds = struct.unpack_from('<6f',data,4)
         count = struct.unpack_from('<I',data,28)[0]
         if not 0<=count<10000:
             raise ValueError('Invalid armor section count')
+        if materials is not None and len(materials)!=count:
+            raise ValueError('Invalid armor translation')
         self.parts,self.triangles = [],0
         self._face_trees = []
         offset = 32
@@ -346,6 +348,8 @@ class ArmorMesh(object):
             if offset+32>len(data):
                 raise ValueError('Truncated armor section')
             material = struct.unpack_from('<I',data,offset)[0]
+            if materials is not None:
+                material = materials[index]
             bounds = struct.unpack_from('<6f',data,offset+4)
             vertices = struct.unpack_from('<I',data,offset+28)[0]
             offset += 32
@@ -428,8 +432,13 @@ class HullArmor(object):
         if len(key)!=64 or any(c not in '0123456789abcdef' for c in key):
             raise ValueError('Invalid armor resource key')
         if key not in _meshes:
-            with open(os.path.join(ROOT,'data','armor',key+'.armor'),'rb') as stream:
-                mesh = ArmorMesh(stream.read())
+            if 'source' in spec:
+                from import_armor import read_source
+                source = spec['source']
+                mesh = ArmorMesh(read_source(source),source.get('materials'))
+            else:
+                with open(os.path.join(ROOT,'data','armor',key+'.armor'),'rb') as stream:
+                    mesh = ArmorMesh(stream.read())
             if len(_meshes)>=8:
                 _meshes.pop(next(iter(_meshes)))
             _meshes[key] = mesh

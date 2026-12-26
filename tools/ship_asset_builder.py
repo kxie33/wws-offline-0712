@@ -18,7 +18,10 @@ import struct
 import subprocess
 import zlib
 
-import numpy as np
+try:
+    import numpy as np
+except ModuleNotFoundError:
+    np = None  # The package reader works without the visual model toolchain.
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'inputs'
