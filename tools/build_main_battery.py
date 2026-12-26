@@ -46,10 +46,17 @@ def identify(name, item, choices, official):
         return next(iter(choices))
 
 
-def resolve_slots(slots, choices, official, shells, native, original, row, rounds):
+def resolve_slots(slots, choices, official, shells, native, original, row, rounds, tracers=()):
     """Resolve in client order. Never let a SAP alias claim an AP or HE slot."""
+    # Italy uses AP/HE aliases for SAP in 1219756, sometimes two identical
+    # labels. Require the mounted CS projectile ID before taking a slot.
+    sap = {official[k].id: k for k in choices if official[k].ammoType == 'CS'
+           and row['ship'].startswith('PI') and tracers}
     mapped = []
     for local, item, kind in slots:
+        if item in sap and local:
+            mapped.append([item, sap[item]])
+            continue
         match = identify(local, item, choices, official)
         if not match and sum(slot[2] == kind for slot in slots) == 1:
             compatible = [k for k in choices if official[k].ammoType == kind]
@@ -81,6 +88,9 @@ def resolve_slots(slots, choices, official, shells, native, original, row, round
         stats = {field: getattr(obj, field) for field in FIELDS}
         if obj.ammoType == 'HE':
             stats['burnProb'] = obj.burnProb
+        elif obj.ammoType == 'CS':
+            tracer = min(tracers, key=lambda pair: (abs(pair[0]-obj.bulletDiametr), pair[1]))
+            stats.update(alphaPiercingCS=obj.alphaPiercingCS, burnProb=0., tracerID=tracer[1])
         rounds[match] = stats
         slots_out.append([item, match])
     row.update(status='matched' if all(mapped) else 'partial', matched=slots_out)
@@ -97,6 +107,11 @@ def build(root, official, classic):
     battle = data('arena_battle.json')
     skip = set(data('arp-roster.json')) | {'3560912592', '3559864016'}
     shells = {**battle['shells'], **package['battle']['shells']}
+    # Send a known stock AP tracer, independent of the client selection ID.
+    tracers = [(v.bulletDiametr, v.id) for v in classic.values()
+               if getattr(v, 'ammoType', '') == 'AP' and v.typeinfo.species == 'Artillery'
+               and v.alphaDamage > 500 and str(v.id) in battle['shells']
+               and battle['shells'][str(v.id)]['ammoType'] == 'AP']
     research = data('native-research.json')
     lookup = ship_names(official)
     banks, rounds, report = {}, {}, {}
@@ -131,7 +146,7 @@ def build(root, official, classic):
                 if not slots:
                     slots = [('', item[0], kind) for kind, item in original.items()]
                 row.update(status='unsupported', slots=slots, choices=sorted(choices))
-                resolved = resolve_slots(slots, choices, official, shells, native, original, row, rounds)
+                resolved = resolve_slots(slots, choices, official, shells, native, original, row, rounds, tracers)
                 if resolved:
                     banks[key] = dict(slots=resolved, previous=[a[0] for a in guns['ammo']])
     return dict(schema=1, banks=banks, rounds=rounds), report

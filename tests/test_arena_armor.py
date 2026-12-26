@@ -78,6 +78,30 @@ class TerminalArmor(unittest.TestCase):
         self.assertEqual(shell_result(self.ap,[self.hit(32.,75.)],780.)['kind'],'overpenetration')
         self.assertEqual(shell_result(self.ap,[self.hit(100.)],100.)['kind'],'shatter')
 
+    def test_special_ap_angles_and_disabled_ricochet(self):
+        special = dict(self.ap, bulletRicochetAt=60., bulletAlwaysRicochetAt=67.5)
+        for angle, roll, bounce in ((60., 0., False), (63.75, .49, True),
+                                    (63.75, .51, False), (67.5, .99, True)):
+            hit = shell_result(special, [self.hit(80., angle)], 850., roll)
+            self.assertEqual(hit['kind']=='ricochet', bounce)
+        disabled = dict(self.ap, bulletRicochetAt=91., bulletAlwaysRicochetAt=60.)
+        for angle in (60., 70., 89.):
+            hit = shell_result(disabled, [self.hit(80., angle)], 850., 0.)
+            self.assertNotEqual(hit['kind'], 'ricochet')
+
+    def test_arming_threshold_and_exit_on_either_side_of_fuse(self):
+        from arena_ballistics import METRES_PER_UNIT
+        for delay in (.004, .01, .022, .033):
+            shell = dict(self.ap, bulletDetonator=delay)
+            run = 800.*delay/METRES_PER_UNIT
+            def resolve(plate, exit_at):
+                entry = self.hit(plate, name='Cas_Belt')
+                exit = dict(self.hit(1., at=exit_at, name='Cas_Belt'), entering=False)
+                return shell_result(shell, [entry, exit], 800.)['kind']
+            self.assertEqual(resolve(76.99, run+.001), 'overpenetration')
+            self.assertEqual(resolve(77., run+.001), 'penetration')
+            self.assertEqual(resolve(77., run-.001), 'overpenetration')
+
     def test_ap_bomb_requires_actual_deck_entry_for_internal_stop(self):
         from arena_effects import CATALOG
         bomb = CATALOG['bombs']['4292822000']

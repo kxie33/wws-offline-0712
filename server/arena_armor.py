@@ -174,7 +174,7 @@ def shell_result(shell,crossings,speed,roll=.5,bomb=False,sections=None,factor=1
     alpha = shell.get('alphaDamage',0.)*factor
     first = plates[0]
     ap_limit = 0.
-    if sections and not bomb and shell['ammoType']=='AP' and shell['bulletDiametr']>=.28:
+    if sections and not bomb and shell['ammoType'] in ('AP','CS') and shell['bulletDiametr']>=.28:
         ap_limit = sections['apLimit']
 
     def outcome(kind,hit,section=None,point=None):
@@ -201,7 +201,7 @@ def shell_result(shell,crossings,speed,roll=.5,bomb=False,sections=None,factor=1
         return outcome('citadel' if section=='Cit' else 'penetration',hit,section,point)
 
     if shell['ammoType']=='CS':
-        # Semi-armor-piercing secondaries: fixed penetration at the first
+        # Semi-armor-piercing shells: fixed penetration at the first
         # plate, with the projectile's own ricochet angles and no AP fuse.
         angle = first['angle']
         low,high = shell['bulletRicochetAt'],shell['bulletAlwaysRicochetAt']
@@ -262,7 +262,9 @@ def shell_result(shell,crossings,speed,roll=.5,bomb=False,sections=None,factor=1
         overmatch = caliber>14.3*plate
         if not overmatch:
             low,high = shell['bulletRicochetAt'],shell['bulletAlwaysRicochetAt']
-            ricochet = angle>=high or angle>low and roll<(angle-low)/max(1e-6,high-low)
+            # Tachibana's 91-degree start disables ricochet even though
+            # the legacy guaranteed-angle field is still 60 degrees.
+            ricochet = angle>=low and (angle>=high or roll<(angle-low)/max(1e-6,high-low))
             if ricochet:
                 return stopped(index,'ricochet')
         effective = plate/max(.001,math.cos(math.radians(max(0.,angle-shell.get('bulletCapNormalizeMaxAngle',0.)))))

@@ -595,7 +595,8 @@ class Effects(object):
                     # The stock RTS hull has no valid ATBA animation index.
                     # The projectile above still participates in combat.
                     continue
-                visual = item
+                visual = ammunition['tracerID'] if (secondary is None and ammunition
+                          and ammunition['ammoType']=='CS') else item
                 if item in ARP_TRACER_ALIASES and getattr(getattr(owner,'collider',None),'ship_id',None) in ARP_VISUAL_SHIPS:
                     visual = ARP_TRACER_ALIASES[item][0]
                 shots.append(dict(paramsID=visual, pos=pos, dir=vector, tarPos=point, ownerID=owner.identity,
@@ -797,8 +798,14 @@ class Effects(object):
         plate = next((hit for hit in crossings if hit['plate']>0.),None)
         if plate is None:
             return None
+        sections = other.armor.sections
+        # The legacy Khabarovsk and Harugumo have no AP cap. Apply the
+        # modern destroyer limit to SAP without changing their AP profiles.
+        if (ammunition.get('ammoType')=='CS' and ammunition['bulletDiametr']>=.28
+                and other.armor.species=='Destroyer' and sections and not sections['apLimit']):
+            sections = dict(sections,apLimit=.1)
         result = shell_result(ammunition,crossings,speed,(event['shot']*.61803398875)%1.,
-                              bomb=event['kind']==BOMB,sections=other.armor.sections,
+                              bomb=event['kind']==BOMB,sections=sections,
                               factor=self.damage_factors.get(event['owner'],1.))
         if event['kind'] in (MAIN,SECONDARY):
             result['moduleShell'] = ammunition

@@ -86,6 +86,15 @@ def npc_ammo(guns, species, bearing, yaw, roll, attacker=None, gap=0., armor=Non
     if 'AP' not in types or 'HE' not in types:
         return 0
     broadside = abs(math.sin(bearing-yaw))
+    if 'sapIndex' in guns:
+        sap = guns['sapIndex']
+        # Preserve SAP against lightly armored targets. Use the actual AP
+        # partner on exposed belts, or HE against angled/heavy armor.
+        if types[sap]=='HE':
+            prefer = species=='Destroyer' or broadside<.65
+        else:
+            prefer = species=='Destroyer' or (species!='Battleship' and broadside>=.5)
+        return sap if prefer else 1-sap
     heavy = False
     if attacker in ('Battleship','Destroyer'):
         from arena_effects import CATALOG
