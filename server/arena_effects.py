@@ -231,6 +231,10 @@ IMPORTED_TUBES, TORPEDO_FILTERS = _imported_torpedoes(
     CATALOG, PACKAGE, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'imported_torpedoes.json'))
 
 
+from main_battery import load as load_main_battery
+MAIN_BATTERY = load_main_battery(CATALOG)
+
+
 def loadout(sid, modules):
     hull = str(modules['_Hull'])
     options = CATALOG['ships'].get(str(sid), {}).get(hull, {})
@@ -464,7 +468,8 @@ class Effects(object):
         """Test ready AI guns on the undisplaced arc, without rolling a salvo."""
         if self.terrain is None:
             return mounts
-        ammunition = CATALOG['shells'].get(str(guns['ammo'][ammo][0]))
+        key = str(guns['ammo'][ammo][0])
+        ammunition = guns.get('shellOverrides',{}).get(key) or CATALOG['shells'].get(key)
         open_box = getattr(self.terrain,'_open_box',None)
         clear = []
         for mount in mounts:
@@ -491,8 +496,8 @@ class Effects(object):
         barrels = barrel_counts(guns,mounts)
         count = sum(barrels)
         self.shots[source if owner.identity==PLAYER or secondary is not None else 'received'+guns['ammoTypes'][ammo]] += count
-        ammunition = CATALOG['shells'].get(str(item))
-        boosted = None
+        boosted = (guns.get('shellOverrides') or {}).get(str(item))
+        ammunition = boosted or CATALOG['shells'].get(str(item))
         if secondary is None and ammunition and ammunition['ammoType']=='AP' and 'apDamageFactor' in guns:
             factor = guns['apDamageFactor']
             boosted = ammunition = dict(ammunition,alphaDamage=ammunition['alphaDamage']*factor)
@@ -970,7 +975,7 @@ class Effects(object):
             if (self.track_potential and event['owner']!=PLAYER and event['kind'] in (MAIN,SECONDARY)
                     and (inside or not land) and any(other.identity==PLAYER and
                     distance(point,other.position)<=700./BALLISTIC_METRES_PER_UNIT for other in candidates)):
-                item = CATALOG['shells'].get(str(event.get('item')),{})
+                item = event.get('boosted') or CATALOG['shells'].get(str(event.get('item')),{})
                 self.potential += item.get('alphaDamage',event['power'])
             if inside:
                 when = event['at']
@@ -1049,7 +1054,7 @@ class Effects(object):
                     points,budget = self.recovery.get(batch,(0,0.))
                     self.recovery[batch] = points+power,budget+power*result['heal']
                 self.armor_contacts.append(result)
-            record = owner,event.get('item',0)
+            record = owner,(event.get('boosted') or {}).get('fireKey',event.get('item',0))
             self.impacts.append(record+(identity,) if many else record)
             if power:
                 key = batch if many else (owner,kind,source)

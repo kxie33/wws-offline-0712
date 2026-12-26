@@ -107,7 +107,8 @@ def native_ship(state,sid):
     upgrades=port_ships.NATIVE_RESEARCH.get(sid,{}).get('upgrades',{})
     improved=upgrades.get(str(modules['_Hull']))
     control=upgrades.get(str(modules.get('_Suo')))
-    battery=upgrades.get(str(modules.get('_Artillery')))
+    artillery=modules.get('_Artillery')
+    battery=upgrades.get(str(artillery))
     torpedoes=upgrades.get(str(modules.get('_Torpedoes')))
     if battery:
         modules['_Artillery']=battery['prev']
@@ -123,6 +124,10 @@ def native_ship(state,sid):
     stats=loadout(sid,modules)
     if battery:
         stats['guns']=dict(stats['guns'],**battery['guns'])
+    if stats['guns'] and sid not in port_ships.ARP_CREWS:
+        from arena_effects import MAIN_BATTERY
+        from main_battery import fit
+        stats['guns']=fit(MAIN_BATTERY,stats['guns'],sid,hull,artillery)
     if torpedoes:
         if not stats['tubes']:
             raise ValueError('Missing imported torpedo bank')

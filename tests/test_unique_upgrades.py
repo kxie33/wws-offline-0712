@@ -156,7 +156,8 @@ class UniqueUpgrades(unittest.TestCase):
         guns=ship['guns']
         driver=Driver(ship['motion'],(-400.,0.,0.),0.,PLAYER)
         for i,kind in enumerate(guns['ammoTypes']):
-            ammo=CATALOG['shells'][str(guns['ammo'][i][0])]
+            key=str(guns['ammo'][i][0])
+            ammo=guns.get('shellOverrides',{}).get(key) or CATALOG['shells'][key]
             damage=ammo['alphaDamage']
             e=Effects(ArenaCodec())
             e.shells(0.,driver,(0.,0.,0.),guns,i,[0],300,modifiers={'GMDamageCoeff':1.})

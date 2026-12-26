@@ -202,7 +202,10 @@ def shell_result(shell,crossings,speed,roll=.5,bomb=False,sections=None,factor=1
 
     if shell['ammoType']=='HE':
         zone = _zone(first,parts)
-        if shell.get('alphaPiercingHE',0.)<=first['plate'] or zone is None:
+        # The modern HE value is inclusive. Legacy shells keep the 0.7.12 rule.
+        penetration = shell.get('alphaPiercingHE',0.)
+        if zone is None or penetration < first['plate'] or (
+                penetration == first['plate'] and not shell.get('inclusiveHE')):
             return outcome('shatter',first)
         # The entire damage location must be exposed at the first contact.
         # Never follow HE through a screen into a second compartment.

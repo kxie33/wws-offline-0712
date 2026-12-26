@@ -71,7 +71,8 @@ def _npc_can_penetrate(item, shell, gap, broadside, armor):
     # Cache downrange velocity by shell and 300 m range band.
     from arena_ballistics import solve_shell
     band = int(math.ceil(gap/10.))*10
-    key = item,band
+    key = (item,band,shell['bulletSpeed'],shell['bulletAirDrag'],shell['bulletDiametr'],
+           shell['bulletMass'],shell['bulletKrupp'])
     if key not in _npc_penetration:
         arc = solve_shell(shell,band,0.,0.)
         speed = arc.at_distance(band).speed if arc else 0.
@@ -89,7 +90,7 @@ def npc_ammo(guns, species, bearing, yaw, roll, attacker=None, gap=0., armor=Non
     if attacker in ('Battleship','Destroyer'):
         from arena_effects import CATALOG
         item = guns['ammo'][types.index('AP')][0]
-        shell = CATALOG['shells'].get(str(item),{})
+        shell = guns.get('shellOverrides',{}).get(str(item)) or CATALOG['shells'].get(str(item),{})
         heavy = attacker=='Battleship' and shell.get('bulletDiametr',0.)>=.35
         if attacker=='Destroyer' and species in ('Cruiser','Battleship'):
             if not shell or not _npc_can_penetrate(item,shell,gap,broadside,armor):
