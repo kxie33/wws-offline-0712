@@ -10,6 +10,7 @@ with open(os.path.join(ROOT,'data','armor-materials.json'),'rb') as stream:
 _meshes = {}
 # Adjacent mesh faces can be offset by a few microunits (0.3 mm here).
 FACE_GAP = 1.e-5
+MAYA_BB_DIVE = math.sin(math.radians(18.))
 # Native Hull defaults and ShipParamsBuilder's protection-zone ratio.
 DEFAULT_FLOOD_CHANCE = .333
 TORPEDO_BELT = frozenset(('Bulge','Cit_Bulge','Cit_Belt','Cit_Side','MidBelt','LowerBelt'))
@@ -558,7 +559,9 @@ class HullArmor(object):
                     # Experimental diving AP. Do not change the real entry,
                     # first impact angle, or collision with terrain and water.
                     dive,ceiling=(.55,.24) if interior=='kongo' else (.18,.16)
-                    if (interior in ('hiei','kongo') and 0. <= entry[1] <= ceiling
+                    if interior=='maya' and self.species=='Battleship':
+                        dive = MAYA_BB_DIVE
+                    if (interior in ('hiei','kongo','maya') and 0. <= entry[1] <= ceiling
                             and -dive < unit[1] <= 0. and hits[0]['entering'] and angle < 60.):
                         scale = math.sqrt((1.-dive**2)/(unit[0]**2+unit[2]**2))
                         unit = (unit[0]*scale,-dive,unit[2]*scale)

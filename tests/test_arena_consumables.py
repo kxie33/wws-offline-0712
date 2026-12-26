@@ -96,6 +96,48 @@ class ConsumablesTest(unittest.TestCase):
             result = shell_result(shell,layers,4000.,.5,sections=spec['sections'])
             self.assertEqual(result['kind'],expected)
 
+    def test_maya_waterline_angle_only_changes_against_battleships(self):
+        import math
+        from arena_armor import HullArmor
+        from arena_ballistics import ShellPath
+        from arena_balance import ARP_AMMO, ARP_AP, MAYA, TAKAO
+        from arena_effects import HIEI_AP
+        item = ARP_AMMO[MAYA][ARP_AP][0]
+        self.assertIn(item, HIEI_AP)
+        shell = CATALOG['shells'][str(item)]
+        other = CATALOG['shells'][str(ARP_AMMO[TAKAO][ARP_AP][0])]
+        self.assertNotIn('citadelDelayMetres', other)
+        spec = CATALOG['armor']['4282333168']['3526111216']
+        flight = ShellPath((-3.,.045,0.),(3.,.015,0.),6.,0.,None,1.,0.)
+        def entry(species, mode):
+            hull = HullArmor(dict(spec, species=species))
+            _, hits = hull.flight_contact(flight,0.,6.,lambda t:((0.,0.,0.),0.),mode)
+            return hits[0]
+        normal = entry('Battleship', other.get('apPath','hiei'))
+        special = entry('Battleship', shell['apPath'])
+        self.assertAlmostEqual(math.degrees(math.asin(-special['axis'][1])), 18.)
+        self.assertAlmostEqual(normal['axis'][1], -.18)
+        for key in ('angle', 'point', 'material'):
+            self.assertEqual(normal[key], special[key])
+        for species in ('Cruiser','Destroyer','AirCarrier'):
+            self.assertEqual(entry(species, shell['apPath'])['axis'], normal['axis'])
+
+    def test_maya_citadel_fuse_only_shortens_an_armed_path(self):
+        from arena_balance import ARP_AMMO, ARP_AP, MAYA
+        from arena_armor import shell_result
+        from arena_ballistics import METRES_PER_UNIT
+        shell = CATALOG['shells'][str(ARP_AMMO[MAYA][ARP_AP][0])]
+        self.assertAlmostEqual(shell['bulletDetonator'], .0042)
+        def result(thickness, depth, speed=4000.):
+            def face(at, plate, entering):
+                return dict(name='Cit_Belt', at=at/METRES_PER_UNIT, angle=0.,
+                            plate=plate, material=65597, entering=entering)
+            return shell_result(shell, [face(0.,thickness,True), face(depth,1.,False)], speed)['kind']
+        self.assertEqual(result(50.,2.49), 'overpenetration')
+        self.assertEqual(result(50.,2.51), 'citadel')
+        self.assertEqual(result(20.,3.), 'overpenetration')
+        self.assertEqual(result(50.,2.4,550.), 'citadel')
+
     def test_arp_cruiser_loadouts(self):
         for sid,delay,torp,damage in [(3552491216,10.5,65.65,19233),(3542005456,7.2,101.,17233)]:
             d = self.battle(sid)

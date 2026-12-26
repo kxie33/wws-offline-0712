@@ -23,7 +23,7 @@ for _src, (_dst, _) in HIEI_SHELLS.items():
     if str(_src) in CATALOG['projectiles']:
         CATALOG['projectiles'][str(_dst)] = CATALOG['projectiles'][str(_src)]
 
-from arena_balance import TAKAO, STEALTH_TORP, ARP_AMMO, ARP_TORP, ARP_AP, cruiser_shell
+from arena_balance import TAKAO, MAYA, STEALTH_TORP, ARP_AMMO, ARP_TORP, ARP_AP, cruiser_shell
 for _sid, _aliases in ARP_AMMO.items():
     for _src, (_dst, _) in _aliases.items():
         if _src==ARP_TORP:
@@ -37,6 +37,8 @@ for _sid, _aliases in ARP_AMMO.items():
             continue
         _base = CATALOG['shells'][str(_src)]
         _new = dict(_base, **cruiser_shell(_sid,_src,_base))
+        if _sid==MAYA and _src==ARP_AP:
+            _new.update(apPath='maya',citadelDelayMetres=2.5)
         CATALOG['shells'][str(_dst)] = _new
         if 'burnProb' in _new:
             CATALOG['projectiles'][str(_dst)] = _new['burnProb']
