@@ -96,7 +96,7 @@ class ConsumablesTest(unittest.TestCase):
             result = shell_result(shell,layers,4000.,.5,sections=spec['sections'])
             self.assertEqual(result['kind'],expected)
 
-    def test_maya_waterline_angle_only_changes_against_battleships(self):
+    def test_maya_battleship_angle_and_ordinary_targets(self):
         import math
         from arena_armor import HullArmor
         from arena_ballistics import ShellPath
@@ -119,8 +119,47 @@ class ConsumablesTest(unittest.TestCase):
         self.assertAlmostEqual(normal['axis'][1], -.18)
         for key in ('angle', 'point', 'material'):
             self.assertEqual(normal[key], special[key])
-        for species in ('Cruiser','Destroyer','AirCarrier'):
+        for species in ('Destroyer','AirCarrier'):
             self.assertEqual(entry(species, shell['apPath'])['axis'], normal['axis'])
+        # Cleveland's citadel extends above the waterline.
+        spec = CATALOG['armor']['4076779504']['3555471344']
+        self.assertEqual(entry('Cruiser', shell['apPath'])['axis'], normal['axis'])
+
+    def test_maya_cruiser_dive_depends_on_fitted_citadel(self):
+        import math
+        from arena_armor import HullArmor, FACE_GAP
+        from arena_ballistics import ShellPath
+        from arena_balance import ARP_AMMO, ARP_AP, MAYA
+        mode = CATALOG['shells'][str(ARP_AMMO[MAYA][ARP_AP][0])]['apPath']
+        spec = CATALOG['armor']['3760109552']['3275501552']  # Alaska
+        flight = ShellPath((-3.,.045,0.),(3.,.015,0.),6.,0.,None,1.,0.)
+        def entry(target, path):
+            _, hits = target.flight_contact(flight,0.,6.,lambda t:((0.,0.,0.),0.),path)
+            return hits[0]
+        hull = HullArmor(spec)
+        original = entry(hull,'hiei')
+        self.assertIsNone(hull._maya_low_citadel)
+        special = entry(hull,mode)
+        self.assertTrue(hull._maya_low_citadel)
+        self.assertAlmostEqual(original['axis'][1], -.18)
+        self.assertAlmostEqual(math.degrees(math.asin(-special['axis'][1])), 18.)
+        self.assertEqual(original['point'], special['point'])
+        self.assertEqual(original['angle'], special['angle'])
+        self.assertEqual(entry(hull,'hiei')['axis'], original['axis'])
+
+        # A tiny exposed sliver, a barbette and an unarmored face must not
+        # be confused with a damage-bearing waterline citadel.
+        def classification(height, plate=1., material=64):
+            target = HullArmor(spec)
+            target.plates = {material:plate}
+            face = ((0.,-.1,0.), (1.,0.,0.), (0.,.1+height,1.), None)
+            target.mesh = type('Mesh', (), dict(parts=[(material,None,[face])]))()
+            return target._low_citadel()
+        self.assertTrue(classification(0.))
+        self.assertTrue(classification(.5*FACE_GAP))
+        self.assertFalse(classification(2.*FACE_GAP))
+        self.assertFalse(classification(-.01, plate=0.))
+        self.assertFalse(classification(-.01, material=60))
 
     def test_maya_citadel_fuse_only_shortens_an_armed_path(self):
         from arena_balance import ARP_AMMO, ARP_AP, MAYA

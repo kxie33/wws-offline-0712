@@ -10,7 +10,7 @@ with open(os.path.join(ROOT,'data','armor-materials.json'),'rb') as stream:
 _meshes = {}
 # Adjacent mesh faces can be offset by a few microunits (0.3 mm here).
 FACE_GAP = 1.e-5
-MAYA_BB_DIVE = math.sin(math.radians(18.))
+MAYA_DEEP_DIVE = math.sin(math.radians(18.))
 # Native Hull defaults and ShipParamsBuilder's protection-zone ratio.
 DEFAULT_FLOOD_CHANCE = .333
 TORPEDO_BELT = frozenset(('Bulge','Cit_Bulge','Cit_Belt','Cit_Side','MidBelt','LowerBelt'))
@@ -477,7 +477,26 @@ class HullArmor(object):
         self.torpedo_reduction = spec.get('torpedoReduction')
         self.full_torpedo_belt = spec.get('fullTorpedoBelt',False)
         self.species = spec['species']
+        self._maya_low_citadel = None
         self.unassigned = set(material for material,bounds,triangles in self.mesh.parts)-set(self.plates)
+
+    def _low_citadel(self):
+        # Use actual damage-bearing faces, not the auxiliary compartment
+        # boxes. One exposed section disqualifies the entire fitted hull.
+        parts = self.sections and self.sections['parts']
+        if not parts or 'Cit' not in parts:
+            return False
+        found = False
+        for material,_,faces in self.mesh.parts:
+            if self.plates.get(material,0.)<=0.:
+                continue
+            if _zone(dict(name=MATERIALS[material&65535]),parts)!='Cit':
+                continue
+            for a,ab,ac,_ in faces:
+                found = True
+                if max(a[1],a[1]+ab[1],a[1]+ac[1])>FACE_GAP:
+                    return False
+        return found
 
     def submerged_contact(self,start,end):
         """First fitted hull surface on a segment in ship coordinates."""
@@ -559,8 +578,11 @@ class HullArmor(object):
                     # Experimental diving AP. Do not change the real entry,
                     # first impact angle, or collision with terrain and water.
                     dive,ceiling=(.55,.24) if interior=='kongo' else (.18,.16)
-                    if interior=='maya' and self.species=='Battleship':
-                        dive = MAYA_BB_DIVE
+                    if interior=='maya':
+                        if self.species=='Cruiser' and self._maya_low_citadel is None:
+                            self._maya_low_citadel = self._low_citadel()
+                        if self.species=='Battleship' or self._maya_low_citadel:
+                            dive = MAYA_DEEP_DIVE
                     if (interior in ('hiei','kongo','maya') and 0. <= entry[1] <= ceiling
                             and -dive < unit[1] <= 0. and hits[0]['entering'] and angle < 60.):
                         scale = math.sqrt((1.-dive**2)/(unit[0]**2+unit[2]**2))
