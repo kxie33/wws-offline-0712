@@ -61,8 +61,8 @@ class ArsenalTest(unittest.TestCase):
         rows = arsenal.offers(self.state)
         self.assertEqual(self.state, before)
         self.assertEqual(collections.Counter(row['kind'] for row in rows), {
-            'Ship': 17, 'Skin': 13, 'Flags': 17, 'Camouflage': 6, 'Modernization': 7})
-        self.assertEqual(len(set(r['id'] for r in rows)), 60)
+            'Ship': len(port_ships.ARMORY_SHIPS)+6, 'Skin': 13, 'Flags': 17, 'Camouflage': 6, 'Modernization': 7})
+        self.assertEqual(len(set(r['id'] for r in rows)), len(rows))
         self.assertEqual(self.row(210)['name'], u'让·巴尔')
         self.assertEqual(self.row(211)['name'], u'勃艮第')
         self.assertEqual(self.row(209)['item'], 3760109008)
@@ -73,7 +73,7 @@ class ArsenalTest(unittest.TestCase):
             self.assertNotIn('<span', row['name'] + row['description'])
             self.assertIn(row['currency'], ('steel', 'coal', 'freeXP'))
             if row['id']==225:
-                self.assertEqual((row['item'],row['price']),(3549411024,750000))
+                self.assertEqual((row['item'],row['currency'],row['price']),(3549411024,'steel',3*self.row(223)['price']))
             else:
                 self.assertGreater(row['price'], 0)
             if row['kind'] == 'Skin':
@@ -83,14 +83,39 @@ class ArsenalTest(unittest.TestCase):
                 self.assertFalse(row['requiresShip'])
                 self.assertEqual(row['ship'], 0)
 
+    def test_resource_split_and_prices(self):
+        import arena_balance
+        ships = [row['item'] for row in arsenal.offers(self.state) if row['kind']=='Ship']
+        self.assertEqual(len(set(ships)),len(ships))
+        self.assertFalse(any(port_ships.shop_eligible(port_ships.SHIPS[sid]) for sid in ships))
+        self.assertEqual({port_ships.SHIPS[sid]['index'] for sid in ships} & port_ships.NA_PREMIUM,
+                         arena_balance.NATIVE_COAL)
+        self.assertEqual(arsenal.PRICES[201],('coal',55000))
+        self.assertEqual(arsenal.PRICES[202],('coal',125000))
+        self.assertEqual(arsenal.PRICES[209],('steel',18000))
+        if port_ships.NATIVE_RESEARCH:
+            self.assertEqual(len(ships),86)
+            self.assertEqual(arsenal.PRICES[604],('steel',18000))
+            self.assertEqual(arsenal.PRICES[635],('coal',180000))
+            self.assertEqual(arsenal.PRICES[683],('freeXP',750000))
+        self.state['wallet']['gold']=100000
+        self.state['slots']=1
+        for sid in ships:
+            self.assertRaises(ValueError,port_ships.buy_special,self.state,sid)
+            self.assertRaises(ValueError,port_ships.apply,self.state,'BuyShip',{'shipID':sid})
+        self.assertEqual(self.state['wallet']['gold'],100000)
+
     def test_all_ship_grants_with_full_port_and_no_gold(self):
-        self.state['wallet']['freeXP'] = 3000000
+        self.state['wallet'].update(freeXP=20000000,coal=10000000,steel=1000000)
         for number in sorted({r['id'] for r in arsenal.offers(self.state) if r['kind']=='Ship'}):
             offer = self.claim(number)
             self.reload()
             sid = offer['item']
             ship = dict(self.state['ships'])[sid]
             self.assertTrue(ship[0])
+            for key, module in port_ships.SHIPS[sid]['modules'].items():
+                if module['prev']:
+                    self.assertGreaterEqual(self.state['storage'][int(key)], 1)
             if sid in port_ships.ARP_FINISHLESS:
                 self.assertFalse(ship[3][1][0])
             else:
@@ -106,7 +131,7 @@ class ArsenalTest(unittest.TestCase):
             else:
                 self.assertEqual((commander[4], commander[5], commander[6]), (4, [], sid))
             self.refuse(number)
-        self.assertEqual(len(self.state['arsenalRedeemed']), 17)
+        self.assertEqual(len(self.state['arsenalRedeemed']), len(port_ships.ARMORY_SHIPS)+6)
 
     def test_alaska_free_xp_unlock_preserves_native_ship_and_finished_fit(self):
         from port_arena import native_ship
@@ -123,7 +148,7 @@ class ArsenalTest(unittest.TestCase):
 
     def test_all_finishes_are_ship_specific(self):
         self.state.update(slots=8)
-        self.state['wallet']['gold'] = 100000
+        self.state['wallet']['gold'] = 500000
         for row in arsenal.offers(self.state):
             if row['kind'] != 'Skin':
                 continue
@@ -161,7 +186,7 @@ class ArsenalTest(unittest.TestCase):
         for number in [True, '201', 0, 109, 213, 1000000]:
             self.refuse(number)
         self.state['wallet']['steel'] = 0
-        self.refuse(201)
+        self.refuse(209)
         self.state['wallet']['coal'] = 0
         self.refuse(210)
         self.state['wallet'].update(coal=300000, gold=50000)
@@ -170,7 +195,9 @@ class ArsenalTest(unittest.TestCase):
         self.state['locked'][sid] = 1
         self.refuse(210)
         self.state['locked'].clear()
-        port_ships.buy_special(self.state, sid)
+        self.assertRaises(ValueError,port_ships.buy_special,self.state,sid)
+        # A Jean Bart bought for gold before this migration still counts as owned.
+        port_ships.grant_bundle_ship(self.state,sid,arsenal._FINISHES[sid])
         self.refuse(210)
         self.assertTrue(self.row(210)['owned'])
 

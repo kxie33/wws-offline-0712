@@ -35,10 +35,14 @@ def _balance_modernization(ident, template, owners=None):
 def _balance_load(*args, **kwargs):
     result = _balance_original_load(*args, **kwargs)
     current = {}
+    premiums = []
     def fields(obj):
         return obj if isinstance(obj, dict) else getattr(obj, '__dict__', {})
     for record in GameParams.data.itervalues():
         values = fields(record)
+        code = values.get('index')
+        if isinstance(code, basestring) and code in NA_PREMIUM and code not in NATIVE_COAL:
+            premiums.append(record)
         if 'Skills' not in values and values.get('index') not in _balance_items:
             continue
         current[id(record)] = record
@@ -545,6 +549,14 @@ def _balance_load(*args, **kwargs):
     key = 'PJPA915_ARP_Torpedo_FX'
     publish(key,replace_fields(GameParams.dataByID[4276077264],name=key,index='PJPA915',
                                id=ARP_TORPEDO_FX,water=effect,ground=effect,projDestroyedEffect=effect))
+    # Native premium purchases debit the same gold as the web shop. Do this
+    # after cloning so editions sharing a source hull keep their own prices.
+    for vessel in premiums:
+        values = fields(vessel)
+        species = {'B':'Battleship', 'C':'Cruiser', 'D':'Destroyer'}[values['index'][3]]
+        gold = premium_gold(values['level'], species)
+        info = replace_fields(values['ShipUpgradeInfo'], costGold=gold)
+        publish(values['name'], replace_fields(vessel, ShipUpgradeInfo=info))
     # Apply prices after cloning variants, then copy changed ancestors so
     # a shared hull never gives an ARP edition its parent's research route.
     import ResMgr, json

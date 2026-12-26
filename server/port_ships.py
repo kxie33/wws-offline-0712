@@ -2,6 +2,8 @@
 import json
 import os
 import struct
+import ship_market
+from arena_balance import NA_PREMIUM, premium_gold
 from ship_extensions import PACKAGE, BATTLE_UNITS
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'ships.json'), 'rb') as f:
@@ -199,15 +201,10 @@ MODULE_RESEARCH = ('ExploreUserComponent', 'ExploreUserComponentWOFreeXP')
 INSTALL = ('InstallUserComponent', 'BuyAndInstallUserComponent')
 SELL = ('SellShip', 'FullSellShip')
 SLOT_COST = 300
-# The ship catalog contains the shared group. On the NA realm the client
-# applies groupCustom.NA='premium' to these 1219756 entries before creating
-# the research tree (ShipCategories.AUTO_EXPLORE and CAN_BUY).
-NA_PREMIUM = frozenset("""
-    PASB508 PASB705 PASC507 PASD029 PASD508 PBSB002 PBSB507 PFSB506
-    PFSB508 PFSC506 PGSB002 PGSB507 PGSC506 PGSD508 PISB508 PISC506
-    PISC507 PJSB008 PJSB506 PJSB507 PJSC038 PJSD518 PRSB505 PRSC001
-    PRSC506 PRSD505 PRSD507 PUSC506 PWSD501 PZSC506 PZSD506 PZSD508
-""".split())
+
+# Resolve the local, playable roster once. All purchase paths use the same split.
+ARMORY_SHIPS = ship_market.resolve(SHIPS)
+ARMORY_NAMES = frozenset(SHIPS[sid]['name'] for sid, currency in ARMORY_SHIPS.values())
 
 
 def _stock(ship):
@@ -346,8 +343,13 @@ ARP_SHOP_NAMES = frozenset(SHIPS[sid]['name'] for sid in ARP_FINISHLESS)
 
 
 def shop_price(ship):
-    if ship['group']=='special' or ship['name'] in ARP_SHOP_NAMES:
+    if ship['name'] in ARMORY_NAMES:
+        return 0
+    if ship['name'] in ARP_SHOP_NAMES:
         return ship['costGold']
+    if ship['group']=='special' and ship['costGold'] > 0:
+        return premium_gold(ship['level'], ship['species'])
+    # Keep research shortcuts independent of the premium ship rate.
     return ship.get('shopGold',0)
 
 

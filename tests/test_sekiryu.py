@@ -37,9 +37,10 @@ class Sekiryu(unittest.TestCase):
 
     def test_claim(self):
         self.assertIn('data-buy="1"',port_catalog.tile(self.card))
-        balance = self.before['wallet']['freeXP']
-        self.assertEqual(self.state['wallet'],dict(self.before['wallet'],freeXP=balance-750000))
-        self.before['wallet']['freeXP'] = 749999
+        self.assertEqual((self.card['currency'], self.card['price']), ('steel', 37500))
+        balance = self.before['wallet']['steel']
+        self.assertEqual(self.state['wallet'],dict(self.before['wallet'],steel=balance-37500))
+        self.before['wallet']['steel'] = 37499
         self.assertRaises(ValueError,port_arsenal.redeem,self.before,self.card['key'])
         self.assertEqual(self.state['slots'],self.before['slots'])
         self.assertRaises(ValueError,port_arsenal.redeem,self.state,self.card['key'])

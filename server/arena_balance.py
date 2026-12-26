@@ -570,6 +570,27 @@ def kongo_gold(sid):
     return 65000 if sid==KONGO_FLAGSHIP else 50000
 
 
+# The ship catalog contains the shared group. On the NA realm the client
+# applies groupCustom.NA='premium' to these 1219756 entries before creating
+# the research tree (ShipCategories.AUTO_EXPLORE and CAN_BUY).
+NATIVE_COAL = frozenset(('PRSB505', 'PWSD501', 'PZSD506'))
+NA_PREMIUM = frozenset("""
+    PASB508 PASB705 PASC507 PASD029 PASD508 PBSB002 PBSB507 PFSB506
+    PFSB508 PFSC506 PGSB002 PGSB507 PGSC506 PGSD508 PISB508 PISC506
+    PISC507 PJSB008 PJSB506 PJSB507 PJSC038 PJSD518 PRSB505 PRSC001
+    PRSC506 PRSD505 PRSD507 PUSC506 PWSD501 PZSC506 PZSD506 PZSD508
+""".split())
+
+
+# Same rules in the local store and the native premium column. The tier VIII
+# anchors are the ordinary Kongo sisters and the already tuned Myoko sisters.
+def premium_gold(level, species):
+    base = {2:2000, 3:4000, 4:7500, 5:12500, 6:20000, 7:32500,
+            8:kongo_gold(3552523984), 9:65000, 10:85000}[level]
+    percent = {'Battleship':100, 'AirCarrier':100, 'Cruiser':70, 'Destroyer':60}
+    return base * percent[species] // 100
+
+
 def kongo_ap(sid,shell):
     # Snapshot per volley: all four ships share the Hiei projectile IDs.
     if sid not in KONGO and sid!=3552523984:

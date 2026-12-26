@@ -117,7 +117,7 @@ class ShipTest(unittest.TestCase):
         self.assertFalse(dict(self.s['ships'])[sid][0])
         self.assertEqual((self.wallet['gold'], self.s['slots']), (gold, slots))
         self.tx('BuyShip', shipID=sid)
-        self.assertEqual((self.wallet['gold'], self.s['slots']), (gold - 2500, slots - 1))
+        self.assertEqual((self.wallet['gold'], self.s['slots']), (gold - 7500, slots - 1))
         self.assertEqual(self.s['hold'][sid], {4186468272: 1})
         self.assertEqual(dict(self.s['ships'])[sid][3][1][0], [4186468272])
         saved = copy.deepcopy(self.s)
@@ -128,7 +128,7 @@ class ShipTest(unittest.TestCase):
         self.assertEqual(self.wallet['credits'], credits + 1875000)
         self.assertEqual(self.s['slots'], slots)
         self.tx('BuyShip', shipID=sid)
-        self.assertEqual(self.wallet['gold'], gold - 5000)
+        self.assertEqual(self.wallet['gold'], gold - 15000)
         self.assertEqual(self.s['hold'][sid], {4186468272: 1})
 
     def test_local_special_catalog_and_alternate_configurations(self):
@@ -136,8 +136,10 @@ class ShipTest(unittest.TestCase):
         expected = (674, 39) if len(port_ships.SHIPS)==1043 else (118, 25)
         if port_ships.NATIVE_RESEARCH:
             expected = (545, 36)
-        self.s['slots'] = expected[0]
-        self.wallet['gold'] = 20000000
+        migrated = [s for s in port_ships.SHIPS.values()
+                    if s['group']=='special' and s['name'] in port_ships.ARMORY_NAMES]
+        self.s['slots'] = expected[0] - len(migrated)
+        self.wallet['gold'] = 50000000
         for sid, ship in port_ships.SHIPS.items():
             # Native trial routes retain their original shop bundle as a second option.
             if ship['group'] != 'special' and 'shopGold' not in ship:
@@ -168,8 +170,9 @@ class ShipTest(unittest.TestCase):
                     packed = dict(self.s['ships'])[sid][2]
                     self.assertIn(int(key), port_ships._installed(ship, packed).values())
                     variants += 1
-        self.assertEqual((count, variants), expected)
-        self.assertEqual(self.wallet['gold'], 20000000 - total)
+        migrated_variants = sum(bool(m['prev']) for s in migrated for m in s['modules'].values())
+        self.assertEqual((count + len(migrated), variants + migrated_variants), expected)
+        self.assertEqual(self.wallet['gold'], 50000000 - total)
         self.assertEqual(self.s['slots'], 0)
 
     def test_invalid_or_unfunded_special_purchase(self):
@@ -181,7 +184,7 @@ class ShipTest(unittest.TestCase):
         self.s['slots'] = 0
         self.refuse('BuyShip', shipID=sid)
         self.s['slots'] = 1
-        self.wallet['gold'] = 2499
+        self.wallet['gold'] = 7499
         self.refuse('BuyShip', shipID=sid)
         self.refuse('ExploreRootShip', shipID=sid)
 

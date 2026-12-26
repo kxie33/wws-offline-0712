@@ -309,7 +309,10 @@ def gold_compatibility(ship, dock):
     if dock.get(sid, (False,))[0]:
         return '0.7.12 已入港'
     old = SHIPS[sid]
-    if old['group'] == 'special' and old['costGold'] > 0:
+    from port_arsenal import SHIP_IDS
+    if sid in SHIP_IDS:
+        return '<a href="/armory">兵工厂兑换</a>'
+    if port_ships.shop_eligible(old):
         if sid in port_ships.AZUR_CREWS:
             return '0.7.12 舰体、联动涂装、首购舰长及角色语音 · <a href="/shop">高级商店</a>'
         if str(sid) in SUPPLEMENTAL and ship['historical']:

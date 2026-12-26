@@ -7,21 +7,14 @@ import re
 import port_crew
 import port_items
 import port_ships
+import ship_market
 
 ALASKA_OFFER = 220
 ALASKA_SHIP = 3760109552
 ALASKA_FINISH = 4180176816
-ALASKA_FREE_XP = 500000
+ALASKA_FREE_XP = ship_market.FREE_XP[9]
 
-# Test prices, configurable by PCOB number. The 1219756 client provides
-# descriptions and item definitions, but no live metashop price feed.
-PRICES = {
-    201: ('steel', 11600), 202: ('steel', 14000), 203: ('coal', 240000),
-    204: ('coal', 53500), 205: ('coal', 49500), 206: ('coal', 25500),
-    207: ('coal', 176000), 208: ('coal', 19500), 209: ('steel', 28000),
-    210: ('coal', 228000), 211: ('steel', 30000), 212: ('coal', 15000),
-    ALASKA_OFFER: ('freeXP', ALASKA_FREE_XP),
-}
+PRICES = {ALASKA_OFFER: ('freeXP', ALASKA_FREE_XP)}
 PRICES.update({i: ('steel', 3000) for i in (101, 102, 103)})
 PRICES.update({i: ('coal', 12000) for i in range(104, 115) if i != 109})
 PRICES.update({i: ('coal', 3000) for i in range(3, 9)})
@@ -32,7 +25,7 @@ _SHIPS = {
     201: ('PASC707', 'PAEP408'), 202: ('PASD709', 'PAEP509'),
     203: ('PASC710', 'PCEP120'), 204: ('PRSB505', 'PCEP103'),
     205: ('PFSD506', 'PCEP107'), 206: ('PJSC004', 'PCEP103'),
-    207: ('PJSB509', 'PCEP109'), 208: ('PBSD503', 'PCEP103'),
+    208: ('PBSD503', 'PCEP103'),
     209: ('PRSC510', 'PREP412'), 210: ('PFSB518', 'PCEP109'),
     211: ('PFSB510', 'PCEP120'), 212: ('PASC503', 'PCEP103'),
 }
@@ -76,7 +69,7 @@ def _catalog():
               for start, kind, prefix, indices in _STACKS
               for offset, number in enumerate(indices)}
     rows, finishes = {}, {}
-    for number in sorted(PRICES):
+    for number in sorted(set(PRICES) | set(_SHIPS)):
         if number == ALASKA_OFFER:
             # The ship and finish already ship in 1219756. Its release offer
             # belongs to 0.8.1 and has no 1219756 PCOB text record.
@@ -118,12 +111,22 @@ def _catalog():
 
 
 _CATALOG, _FINISHES = _catalog()
-del _CATALOG[207]  # Musashi moved to the gold shop.
+for number, (sid, currency) in port_ships.ARMORY_SHIPS.items():
+    ship = port_ships.SHIPS[sid]
+    PRICES[number] = ship_market.price(currency, ship['level'])
+    if number in _SHIPS:
+        if _CATALOG[number]['item'] != sid:
+            raise ValueError('PCOB ship identity mismatch')
+        continue
+    _CATALOG[number] = dict(id=number, name=ship['name'].split('_', 1)[1].replace('_', ' '),
+                            description=u'', kind='Ship', item=sid, ship=0, count=1)
+    _FINISHES[sid] = ship['permoflages'][0]
+
 ARP_OFFERS = {
-    224: (port_ships.MUSASHI, u'ARP 武藏', 'freeXP', 750000),
-    221: (port_ships.ARP_YAMATO, u'ARP 大和', 'freeXP', 750000),
-    222: (port_ships.ARP_TAKAO, u'ARP 高雄', 'coal', 125000),
-    223: (port_ships.MAYA_SHIP, u'ARP 摩耶', 'steel', 12500),
+    224: (port_ships.MUSASHI, u'ARP 武藏', 'freeXP', ship_market.FREE_XP[10]),
+    221: (port_ships.ARP_YAMATO, u'ARP 大和', 'freeXP', ship_market.FREE_XP[10]),
+    222: (port_ships.ARP_TAKAO, u'ARP 高雄', 'coal', ship_market.TAKAO_COAL),
+    223: (port_ships.MAYA_SHIP, u'ARP 摩耶', 'steel', ship_market.MAYA_STEEL),
 }
 for number,(sid,name,currency,price) in ARP_OFFERS.items():
     PRICES[number] = currency,price
@@ -133,10 +136,12 @@ for number,(sid,name,currency,price) in ARP_OFFERS.items():
 
 import sekiryu
 if sekiryu.SHIP in port_ships.SHIPS:
-    PRICES[225] = PRICES[221]
+    PRICES[225] = ('steel', 3 * PRICES[223][1])
     _CATALOG[225] = dict(id=225,name=u'ARP 赤龙',description=u'纳米工场、克莱因力场，附千早群像和伊欧娜',kind='Ship',
                          item=sekiryu.SHIP,ship=0,count=1)
     _FINISHES[sekiryu.SHIP] = None
+
+SHIP_IDS = frozenset(row['item'] for row in _CATALOG.values() if row['kind']=='Ship')
 
 
 def offers(state):

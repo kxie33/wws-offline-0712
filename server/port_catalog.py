@@ -85,8 +85,14 @@ def cards(state,page):
                        desc='战斗银币增加 50%，舰船和舰长经验增加 65%，全局经验随之提高。'
                             '续购会增加剩余时间，离线期间也会计时。仅限本机存档。')
     if page=='armory':
+        owned_ships={sid for sid,row in state['ships'] if row[0]}
         ranks={'Ship':0,'Skin':1,'Camouflage':2,'Flags':3,'Modernization':4}
-        for offer in sorted(port_arsenal.offers(state),key=lambda o:(ranks[o['kind']],o['id'])):
+        def order(o):
+            if o['kind'] == 'Ship':
+                return (0, ('coal','steel','freeXP').index(o['currency']),
+                        -port_ships.SHIPS[o['item']]['level'], o['id'])
+            return (ranks[o['kind']], o['id'])
+        for offer in sorted(port_arsenal.offers(state),key=order):
             k=offer['kind']
             sid=offer['item'] if k=='Ship' else offer['ship']
             item=offer['item'] if k!='Ship' else 0
@@ -95,13 +101,20 @@ def cards(state,page):
             info=ship_info(sid) if sid else LABEL[k]+'　× '+str(offer['count'])
             name=title(port_ships.SHIPS[sid]) if k=='Ship' else cgi.escape(offer['name'],quote=True)
             note='含船位、永久涂装和 3 技能点指挥官' if k=='Ship' else '每个账号限兑一次'
+            detail=offer['description']
+            if k=='Ship' and not detail:
+                detail=describe(port_ships.SHIPS[sid]) or info
+                if offer['currency']=='freeXP':
+                    detail='研发局舰船，离线版使用全局经验兑换。'+detail
+            if k=='Ship' and offer['owned'] and sid not in owned_ships:
+                label='已兑换'
             if k=='Ship' and sid in port_ships.ARP_CREWS:note='含专属舰长与船位'
             if k=='Skin':note='适用战舰　'+title(port_ships.SHIPS[sid])
             if k=='Ship' and sid==3549411024:
                 note='独立涂装 · 纳米工场 · 含船位、千早群像与伊欧娜'
             yield dict(key=offer['id'],name=name,kind=k,sid=sid,item=item,group='bundle',info=info,
                        price=offer['price'],currency=offer['currency'],label=label,note=note,maximum=1,
-                       desc=offer['description'])
+                       desc=detail)
     if page=='profile':
         for sid,v in state['ships']:
             if not v[0]:continue
@@ -163,12 +176,12 @@ def tile(data):
     art=('<div class="art"><img class="item" src="/art/premium.png" alt=""></div>'
          if kind=='Premium' else image(data['sid'],data['item']))
     return ('''<article class="tile%s" data-id="%d" data-group="%s" data-kind="%s"
-         data-nation="%s" data-level="%s" data-price="%s" data-limit="%d" data-buy="%d" data-locate="%d">
+         data-nation="%s" data-level="%s" data-currency="%s" data-price="%s" data-limit="%d" data-buy="%d" data-locate="%d">
          <div class="cap">%s</div>%s
          <div class="tileName">%s</div><div class="note">%s</div>
          <div class="bottom">%s<span class="action">%s</span></div>
          <div class="description">%s</div></article>'''%(
-            disabled,key,group,kind,s.get('nation',''),s.get('level',''),data['price'],data['maximum'],int(offer),
+            disabled,key,group,kind,s.get('nation',''),s.get('level',''),data['currency'],data['price'],data['maximum'],int(offer),
             int(group=='premium' and data['label']=='已入港'),
             data['info'],art,data['name'],data['note'],price,data['label'],
             cgi.escape(data['desc'],quote=True)))
@@ -204,13 +217,17 @@ def catalog(state,page,nonce):
     else:
         for k in ('Modernization','Ability','Flags','Camouflage','Ensign'):category('supply',k,LABEL[k])
     hints={'shop':'消耗本机金币<br>不涉及现金支付','inventory':'出售按半价结算<br>已安装物品需先拆卸',
-           'profile':'舰队数据来自当前存档','armory':'煤炭与钢铁为离线测试价<br>礼包每项限兑一次'}
+           'profile':'舰队数据来自当前存档','armory':'资源舰附送船位<br>礼包每项限兑一次'}
     if page=='profile':
         capacity,rows,(assigned,basket)=state['crews']
         free=capacity-port_crew.reserve_count(rows,assigned,basket)
         sidebar.append('<small>剩余船位 %d<br>预备队空位 %d / %d</small>'%(state['slots'],free,capacity))
     sidebar.append('<small>'+hints[page]+'</small></aside>')
     bar=['<div class="filters"><b id="heading"></b>']
+    if armory:
+        bar.append('<select id="currency"><option value="">全部资源</option>')
+        bar.extend('<option value="%s">%s</option>'%(key,MONEY[key]) for key in ('coal','steel','freeXP'))
+        bar.append('</select>')
     if page in ('shop','armory','profile'):
         nations=sorted({port_ships.SHIPS[r['sid']]['nation'] for r in entries if r['sid']})
         bar.append('<select id="nation"><option value="">全部国家</option>')

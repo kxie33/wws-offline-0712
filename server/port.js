@@ -12,7 +12,7 @@
     }
     var groups = document.querySelectorAll('.categories button'), tiles = document.querySelectorAll('.tile'),
         nation = byId('nation'), level = byId('level'), search = byId('search'), page = document.body.className,
-        current = 0, selected = null, form = byId('order'), amount = byId('amount'), buy = byId('buy'),
+        currency = byId('currency'), current = 0, selected = null, form = byId('order'), amount = byId('amount'), buy = byId('buy'),
         modal = byId('modal'), pending = false, i, previous;
     function trim(s) {return s.toLowerCase().replace(/[\s　]/g, '');}
     function filter() {
@@ -23,11 +23,13 @@
         if (nation) {
             nation.style.display = level.style.display = isShip ? '' : 'none';
         }
+        if (currency) currency.style.display = kind === 'Ship' ? '' : 'none';
         for(i=0;i<tiles.length;i++) {
             item = tiles[i];
             show = (!kind || get(item,'kind') === kind) && (!group || get(item,'group') === group)
                 && (!isShip || !nation || !nation.value || nation.value === get(item,'nation'))
                 && (!isShip || !level || !level.value || level.value === get(item,'level'))
+                && (kind !== 'Ship' || !currency || !currency.value || currency.value === get(item,'currency'))
                 && (!query || item.searchText.indexOf(query) > -1);
             if(show) found++;
             item.style.display = show ? '' : 'none';
@@ -40,6 +42,7 @@
     function reset() {
         search.value = '';
         if(nation) nation.value = level.value = '';
+        if(currency) currency.value = '';
         filter();
     }
     function total() {
@@ -99,7 +102,8 @@
         buy.textContent = '处理中…';
         try {
             sessionStorage.setItem('port-filter', JSON.stringify({page:page, group:current, query:search.value,
-                country:nation ? nation.value : '', rank:level ? level.value : '', scroll:byId('grid').scrollTop}));
+                country:nation ? nation.value : '', rank:level ? level.value : '',
+                currency:currency ? currency.value : '', scroll:byId('grid').scrollTop}));
         } catch (e) {}
         return true;
     };
@@ -116,6 +120,7 @@
         t.onkeydown = function(e) {if(e.keyCode === 13 || e.keyCode === 32) {e.preventDefault();this.click();}};
     }
     if(nation) nation.onchange = level.onchange = filter;
+    if(currency) currency.onchange = filter;
     search.oninput = filter;
     byId('reset').onclick = reset;
     amount.oninput = amount.onchange = total;
@@ -126,6 +131,7 @@
     if(previous && previous.page===page && byId('message')) {
         if(previous.group<groups.length) current = previous.group;
         if(nation) {nation.value = previous.country;level.value = previous.rank;}
+        if(currency) currency.value = previous.currency || '';
         search.value = previous.query || '';
         filter();
         byId('grid').scrollTop = previous.scroll;

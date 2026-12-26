@@ -269,11 +269,11 @@ class PortWebTests(unittest.TestCase):
             if page == 'shop':
                 import port_ships
                 self.assertEqual(html.count('data-group="premium"'),
-                                 553 if port_ships.NATIVE_RESEARCH else 682 if EXTRA_RTS else 126)
+                                 478 if port_ships.NATIVE_RESEARCH else sum(port_ships.shop_eligible(s) for s in port_ships.SHIPS.values()))
                 self.assertNotIn('3247355696', html)
-                self.assertIn('data-price="2500"', self.tile(html, ISHIZUCHI))
+                self.assertIn('data-price="7500"', self.tile(html, ISHIZUCHI))
             if page == 'armory':
-                self.assertEqual(len(re.findall(r'<article [^>]*data-group="bundle"', html)), 60)
+                self.assertEqual(len(re.findall(r'<article [^>]*data-group="bundle"', html)), len(port_arsenal.offers(self.initial)))
                 self.assertIn(u'弗林特', self.tile(html, 201))
                 self.assertIn(u'常规补给', html)
             if page == 'inventory':
@@ -548,10 +548,10 @@ class PortWebTests(unittest.TestCase):
         result = self.page('shop', form=tab_a, item=ISHIZUCHI, amount=1)
         self.assertIn(u'已购买', result)
         self.assertIn('data-buy="0"', self.tile(result, ISHIZUCHI))
-        self.assertEqual(self.last_delta()['moneyGL'], -2500)
+        self.assertEqual(self.last_delta()['moneyGL'], -7500)
         self.assertEqual(self.last_delta()['freeShipSlots'], -1)
         saved = port_store.load_profile(self.path, self.prefs)
-        self.assertEqual(saved['wallet']['gold'], self.initial['wallet']['gold'] - 2500)
+        self.assertEqual(saved['wallet']['gold'], self.initial['wallet']['gold'] - 7500)
         self.assertEqual(saved['slots'], self.initial['slots'] - 1)
         self.assertTrue(dict(saved['ships'])[ISHIZUCHI][0])
         self.assertEqual(saved['hold'][ISHIZUCHI], {4186468272: 1})
@@ -593,6 +593,27 @@ class PortWebTests(unittest.TestCase):
         self.assertIn(u'无法完成',self.page('shop',form=self.form('shop'),item=9001))
         self.assertEqual(self.state()['wallet']['gold'],0)
 
+    def test_resource_filter_and_migrated_ship_purchase(self):
+        if 635 not in port_arsenal.PRICES:
+            self.skipTest('Requires the Napoli extension')
+        import port_ships
+        sid, currency = port_ships.ARMORY_SHIPS[635]
+        self.assertEqual(currency, 'coal')
+        armory = self.page('armory')
+        self.assertIn('id="currency"', armory)
+        self.assertIn('data-currency="coal" data-price="180000"', self.tile(armory, 635))
+        self.assertIn('data-currency="steel" data-price="37500"', self.tile(armory, 225))
+        self.assertIn('data-currency="freeXP" data-price="750000"', self.tile(armory, 683))
+        self.assertNotIn('data-id="%d"' % sid, self.page('shop'))
+        self.assertIn(u'无法完成', self.page('shop', form=self.form('shop'), item=sid))
+        self.assertEqual(self.state()['wallet'], self.initial['wallet'])
+        result = self.page('armory', form=self.form('armory'), item=635)
+        self.assertIn(u'已拥有', self.tile(result, 635))
+        state = self.state()
+        self.assertEqual(state['wallet'], dict(self.initial['wallet'], coal=self.initial['wallet']['coal']-180000))
+        self.assertTrue(dict(state['ships'])[sid][0])
+        self.assertEqual(state['arsenalRedeemed'], [635])
+
     def test_arsenal_berth_commander_and_ship_specific_skin(self):
         prices = dict((r['id'], r['price']) for r in port_arsenal.offers(self.initial))
         self.assertIn(u'需要战舰', self.tile(self.page('armory'), 101))
@@ -611,7 +632,8 @@ class PortWebTests(unittest.TestCase):
         self.assertIn(u'已拥有', self.tile(result, 101))
         self.assertIn(u'无法完成', self.page('armory', form=self.form('armory'), item=201))
         saved = port_store.load_profile(self.path, self.prefs)
-        self.assertEqual(saved['wallet']['steel'], self.initial['wallet']['steel'] - prices[201] - prices[101])
+        self.assertEqual(saved['wallet']['steel'], self.initial['wallet']['steel'] - prices[101])
+        self.assertEqual(saved['wallet']['coal'], self.initial['wallet']['coal'] - prices[201])
         self.assertEqual(len(saved['hold'][FLINT]), 2)
         self.assertEqual(saved['arsenalRedeemed'], [201, 101])
         self.assertEqual(saved['wallet']['gold'], self.initial['wallet']['gold'])
@@ -784,7 +806,7 @@ class PortWebTests(unittest.TestCase):
             self.assertIn(u'已购买',result)
             self.assertIn('data-locate="1"',self.tile(result,sid))
             now=self.state()
-            self.assertEqual(now['wallet']['gold'],before['wallet']['gold']-spec['costGold'])
+            self.assertEqual(now['wallet']['gold'],before['wallet']['gold']-port_ships.shop_price(spec))
             self.assertEqual(now['slots'],before['slots']-1)
             self.assertTrue(dict(now['ships'])[sid][0])
             self.assertEqual(self.events[-1][-1]['name'],'receiveActiveShip')
@@ -843,7 +865,7 @@ class PortWebTests(unittest.TestCase):
         try:
             with db:
                 state = port_store.read(db)
-                state['wallet'].update(gold=0, credits=0, steel=0)
+                state['wallet'].update(gold=0, credits=0, steel=0, coal=0)
                 port_store.save(db, state)
         finally:
             db.close()

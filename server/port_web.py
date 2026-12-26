@@ -72,7 +72,10 @@ def trade(state,page,item,amount=1):
         return '战舰高级账号 · %d 天'%days
     if page=='armory' and 0<item<1000:
         if amount!=1:raise ValueError('One bundle per order')
-        return cgi.escape(port_arsenal.redeem(state,item)['name'])
+        receipt=port_arsenal.redeem(state,item)
+        if receipt['kind']=='Ship':
+            return title(port_ships.SHIPS[receipt['item']])
+        return cgi.escape(receipt['name'])
     match=next((row for row in offers(state,page) if row[0]==item),None)
     if not match or match[-1] in ('已入港','仅展示'):raise ValueError('Unavailable offer')
     if page=='shop':
