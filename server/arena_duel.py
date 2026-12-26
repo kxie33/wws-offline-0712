@@ -20,6 +20,7 @@ from arena_vision import OceanVision
 from arena_effects import (Effects, SCALE, PLAYER, BOT, MAIN, TORPEDO, BOMB, FRAG, PLANE,
                            direction, distance, shift, minimap, OCEAN_HALF_SIZE, inside_ocean, SECONDARY)
 from arena_effects import BOMB_ARMOR_RIBBONS, barrel_counts, spawn_yaws
+from arena_shell_info import shell_info_messages
 from arena_skills import reload_bonus
 from arena_talents import Talents, YAMAMOTO
 from arena_modules import Modules, MAIN_GUN, TUBE
@@ -28,6 +29,9 @@ from arena_modules import Modules, MAIN_GUN, TUBE
 # In build 1219756 RibbonInfo.create needs a SubRibbon with a valid parent.
 # Bare categories 0 and 2 have no parent and crash the hit notification.
 HIT_RIBBONS = {MAIN:15, TORPEDO:1, BOMB:21, SECONDARY:13}
+# Keep main-battery results exclusive, as in the post-battle report.
+MAIN_ARMOR_RIBBONS = {'overpenetration':14, 'penetration':15,
+                      'shatter':16, 'ricochet':17, 'citadel':8}
 SINK_SECONDS = 14.
 # Surface entries with useOneShot in the supplied 1219756 client. The stock
 # selector uses 0 for individual items and 1 for the remaining group.
@@ -697,6 +701,7 @@ class Duel(object):
             stamp = round(self.clock,2)
             sys.stdout.write(''.join('ocean armor %s %s\n'%(stamp,c) for c in self.effects.armor_contacts))
         for contact in self.effects.armor_contacts:
+            out += shell_info_messages(self.w, contact)
             target = contact.get('target')
             if target in self.modules and not (target==PLAYER and self.consumables.protected()):
                 if hasattr(self,'fleet'):
@@ -729,8 +734,7 @@ class Duel(object):
                 self.hit_counts['armorMain'+result] += 1
             elif result=='citadel':
                 self.hit_counts['armorSecondarycitadel'] += 1
-            ribbon = 13 if secondary else {'overpenetration':14,'penetration':15,
-                        'shatter':16,'ricochet':17,'citadel':8}[result]
+            ribbon = 13 if secondary else MAIN_ARMOR_RIBBONS[result]
             out.append(self.w.method('Avatar','onRibbon',[ribbon]))
             if secondary and result=='citadel':
                 out.append(self.w.method('Avatar','onRibbon',[8]))
@@ -739,6 +743,8 @@ class Duel(object):
             if not contact['damage']:
                 self.stats['secondaryHits' if secondary else 'mainHits'] += 1
                 self.hit_counts[contact['source']] += 1
+        for contact in self.effects.shell_contacts:
+            out += shell_info_messages(self.w, contact)
         return out
 
     def _bot_fire(self,delta=None):

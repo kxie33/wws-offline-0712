@@ -130,6 +130,7 @@ class DamageLocations(unittest.TestCase):
             self.assertNotEqual(self.resolve(rows)['kind'],'citadel')
 
     def test_repeated_section_damage_and_independent_shared_hull(self):
+        import arena_armor
         stock = {}
         def apply(name):
             r = self.resolve([panel(name,thickness=25.)],HE)
@@ -138,7 +139,21 @@ class DamageLocations(unittest.TestCase):
         self.assertEqual(stock,dict(Bow=0.,Hull=31900.-3*1204.5))
         self.assertEqual(apply('St_Belt'),2409)
         stock['Hull'] = 0.
-        self.assertEqual(apply('Bow_Belt'),0)
+        # The optional local rule applies only to a penetrating hit after
+        # both pools are empty. A stopped shell must still deal zero.
+        depleted = self.resolve([panel('Bow_Belt',thickness=25.)],HE)
+        before = dict(stock)
+        if hasattr(arena_armor,'DEPLETED_SECTION_HIT_FRACTION'):
+            self.assertEqual(arena_armor.DEPLETED_SECTION_HIT_FRACTION,.10)
+            self.assertEqual(commit_damage(depleted,stock),730)
+            self.assertTrue(depleted['depleted_hit'])
+        else:
+            self.assertEqual(commit_damage(depleted,stock),0)
+        self.assertEqual(depleted['kind'],'penetration')
+        stopped = self.resolve([panel('Bow_Belt',thickness=100.)],HE)
+        self.assertEqual(stopped['kind'],'shatter')
+        self.assertEqual(commit_damage(stopped,stock),0)
+        self.assertEqual(stock,before)
         self.assertEqual(apply('SS_Side'),1204)
         before = dict(stock)
         self.assertEqual(commit_damage(self.resolve([panel('Cit_Belt')]),stock),14800)

@@ -447,6 +447,7 @@ class Effects(object):
         self.shots = Counter()
         self.impacts = []
         self.armor_contacts = []
+        self.shell_contacts = []
         self.section_hp = {}
         self.recovery = {}
         self.hit_order = {}
@@ -589,7 +590,8 @@ class Effects(object):
                                 power,0.,water[1] if water else point,now+(flight.seconds(water[0]) if water else delay),
                                 source,True,item=item,approach=approach,origin=pos,flight=flight,limit=limit,
                                 land=land[1] if land else None,land_at=land_at,
-                                born=now,path=path,trajectory=trajectory,axis=axis,boosted=boosted)
+                                born=now,path=path,trajectory=trajectory,axis=axis,boosted=boosted,
+                                salvoID=self.volley if secondary is None else -1)
                 # The stock camera excludes negative salvo IDs from both
                 # Z cycling and automatic tracking. shotID still owns the
                 # individual tracer and its normal impact effect.
@@ -679,7 +681,8 @@ class Effects(object):
                     seconds = distance(pos,shore)/speed
             key = self._add(owner, TORPEDO, power, 0., pos, now + seconds,
                             source, True, vector=vector, born=now, armed=now + arming,
-                            item=item,trail=trail,published=published,shore=shore)
+                            item=item,trail=trail,published=published,shore=shore,
+                            salvoID=self.volley)
             trail['shotID'] = key
             if published:
                 trails.append(trail)
@@ -687,6 +690,7 @@ class Effects(object):
 
     def drops(self, now, owner, points, delay, power, item, interval=.01):
         # Squadron.updateBombing takes points off the end of the list.
+        self.volley += 1
         if owner==PLAYER:
             self.shots['bomb'] += len(points)
         for i,point in enumerate(reversed(points)):
@@ -694,7 +698,7 @@ class Effects(object):
             height = self.terrain.height(point[0],point[2]) if self.terrain else -1.
             land = (point[0],height,point[2]) if height>=max(0.,point[1]) else None
             self._add(owner, BOMB, power, 5.5, point, now + .01 + delay + i*interval, 'air',
-                      item=item,origin=origin,land=land)
+                      item=item,origin=origin,land=land,salvoID=self.volley)
 
     def _trace_main(self,event,now,kind,point,target=None,damage=0,result=None):
         if not getattr(self,'trace_match',None) or event['owner']!=PLAYER or event['kind']!=MAIN:
@@ -813,7 +817,9 @@ class Effects(object):
             result['moduleShell'] = ammunition
             result['decal'] = shot_decal(plate,ammunition)
         result.update(owner=event['owner'],target=other.identity,item=event['item'],
-                      speed=speed,source=event['source'],weapon=event['kind'])
+                      speed=speed,source=event['source'],weapon=event['kind'],
+                      shotID=event.get('shot',0),salvoID=event.get('salvoID',-1),
+                      hitPosition=result.get('terminal') or result.get('entry') or (0.,0.,0.))
         return plate['point'],result['kind']!='miss',result['damage'],result
 
     def _contact(self,event,now,other,segment=None):
@@ -911,6 +917,7 @@ class Effects(object):
     def _resolve(self,now,targets,many,actors,health):
         self.impacts = []
         self.armor_contacts = []
+        self.shell_contacts = []
         self.recovery = {}
         self.hit_order = {}
         arp = set(a.identity for a in actors
@@ -1067,6 +1074,14 @@ class Effects(object):
                     points,budget = self.recovery.get(batch,(0,0.))
                     self.recovery[batch] = points+power,budget+power*result['heal']
                 self.armor_contacts.append(result)
+            elif event['kind']==TORPEDO and power:
+                # Torpedoes have no shell_result() record but still need a
+                # receiveShellInfo message for damage fly-offs.
+                self.shell_contacts.append(dict(owner=owner,target=identity,
+                    weapon=event['kind'],kind='torpedo',item=event.get('item',0),
+                    damage=power,shotID=event.get('shot',0),
+                    salvoID=event.get('salvoID',-1),hitPosition=(0.,0.,0.),
+                    material=0))
             record = owner,(event.get('boosted') or {}).get('fireKey',event.get('item',0))
             self.impacts.append(record+(identity,) if many else record)
             if power:

@@ -258,6 +258,29 @@ class OriginalHullIntegration(unittest.TestCase):
 
 
 class NativeArmorFeedback(unittest.TestCase):
+    def test_missing_counterpart_skips_only_the_popup(self):
+        from arena_codec import ArenaCodec
+        from arena_effects import PLAYER,BOT,BOMB
+        from arena_shell_info import shell_info_messages
+        w = ArenaCodec()
+        for owner,target in [(PLAYER,None),(None,PLAYER),(PLAYER,0),(BOT,2002)]:
+            hit = dict(owner=owner,target=target,weapon=BOMB,kind='penetration',damage=866)
+            self.assertEqual(shell_info_messages(w,hit),[])
+
+    def test_complete_bomb_hits_keep_outgoing_and_incoming_damage_popups(self):
+        from test_arena_duel import Duel,ArenaCodec,scene,MUSASHI
+        from arena_effects import PLAYER,BOT,BOMB
+        d = Duel(ArenaCodec(),*scene(MUSASHI))
+        hit = dict(weapon=BOMB,source='air',kind='penetration',item=100,damage=866,
+                   shotID=42,salvoID=7,hitPosition=(0.,0.,0.))
+        d.effects.armor_contacts = [dict(hit,owner=PLAYER,target=BOT),
+                                    dict(hit,owner=BOT,target=PLAYER)]
+        def popup(flags):
+            return d.w.method('Avatar','receiveShellInfo',
+                              [100,flags,0,BOT,866,42,0x808080,0,0,7,[]])
+        self.assertEqual(d.armor_feedback(),[popup(2),d.w.method('Avatar','onRibbon',[21]),popup(3)])
+        self.assertEqual(d.hit_counts['armorBombpenetration'],1)
+
     def test_bomb_shatter_and_penetration_use_bomb_feedback_once(self):
         from test_arena_duel import Duel,ArenaCodec,scene,MUSASHI
         from arena_effects import BOMB

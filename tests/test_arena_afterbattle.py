@@ -224,6 +224,21 @@ class PostBattleTests(unittest.TestCase):
         self.assertEqual(mine['RIBBON_MAIN_CALIBER_PENETRATION'],0)
         self.assertEqual(mine['pierced_hits_main'],0)
 
+    def test_main_citadel_and_penetration_match_live_and_results(self):
+        battle = Battle(sid=4293834736)
+        d = battle.duel
+        d.effects.armored = True
+        hit = dict(owner=PLAYER,target=BOT,weapon=MAIN,source='mainAP')
+        d.effects.armor_contacts = [dict(hit,kind='citadel',damage=1200),
+                                    dict(hit,kind='penetration',damage=400)]
+        d.shots['mainAP'] = 2
+        packets = d.armor_feedback() + d.score(True,1600,MAIN,count=2,source='mainAP')
+        ribbons = [d.w.method('Avatar','onRibbon',[i]) for i in (8,15)]
+        self.assertEqual([p for p in packets if p['id']==ribbons[0]['id']],ribbons)
+        mine = unpack('player',results.build(battle,battle.finish('draw'))[5][1])
+        self.assertEqual((mine['RIBBON_CITADEL'],mine['RIBBON_MAIN_CALIBER_PENETRATION']),(1,1))
+        self.assertEqual((mine['hits_main_ap'],mine['pierced_hits_main'],mine['damage_main_ap']),(2,2,1600))
+
     def test_outgoing_secondary_and_incoming_ap_citadel_in_detailed_results(self):
         from arena_effects import SECONDARY
         battle = Battle(sid=4293834736)
