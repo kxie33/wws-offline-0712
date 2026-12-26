@@ -4,6 +4,7 @@ from __future__ import print_function
 import math
 
 from arena_codec import select
+from arena_balance import ARP_VISUAL_SHIPS, arp_salvos
 from arena_effects import PLAYER, BALLISTIC_METRES_PER_UNIT
 from ship_extensions import PACKAGE
 
@@ -40,10 +41,9 @@ class SupershipActions(object):
         self.keys = ('F' if self.burst or self.instructions else '')+('G' if self.alternate else '')
         # Some clients deliver both the mapped and raw key to ShipInput in
         # one update. Do not toggle twice or restart the same reload twice.
-        from arena_balance import ARP_VISUAL_SHIPS
         self.auto_he = sid in ARP_VISUAL_SHIPS
         if self.auto_he:
-            self.burst = dict(shotsCount=3, burstReloadTime=1.5, fullReloadTime=duel.guns['delay'], modifiers={})
+            self.burst = dict(burstReloadTime=1.5, fullReloadTime=duel.guns['delay'], modifiers={})
         self.previous = None
         self.cycle = 0.
         self.last_input = {}
@@ -67,6 +67,11 @@ class SupershipActions(object):
                     self.potential_step = source['potentialDamageShift']
                     duel.effects.track_potential = True
 
+    def _shots_count(self):
+        if self.auto_he:
+            return arp_salvos(self.d.guns,self.d.guns['ammoTypes'][self.d.ammo])
+        return (self.burst or {}).get('shotsCount',0)
+
     def _hud(self):
         """One small local snapshot. Durations are in simulation seconds."""
         d = self.d
@@ -80,7 +85,7 @@ class SupershipActions(object):
             self.keys,mode,round(self.progress,3),int(math.ceil(max(0.,self.ends-d.clock))),
             (self.instructions or {}).get('boostDuration',0),next_decay,
             (self.instructions or {}).get('decrementCount',0),int(self.burst_selected),
-            (self.burst or {}).get('shotsCount',0),len(self.pending),
+            self._shots_count(),len(self.pending),
             int(math.ceil(gun)),round(self.cycle,2),self.tube_index,
             round(d.tubes['ammo'][self.tube_index][2]*.03,1) if self.alternate else 0,
             int(math.ceil(tube)),round(d.torp_reload*d.torpedo_reload(),2),self.panel_ship))
@@ -192,7 +197,7 @@ class SupershipActions(object):
         """Freeze each burst's selected ammunition, with a cooldown per mount."""
         d = self.d
         interval = self.burst['burstReloadTime']
-        count = self.burst['shotsCount']
+        count = self._shots_count()
         reload_time = self.burst_reload(d.ammo)
         end = d.consumables.gun_deadline(reload_time*d.main_reload())+(count-1)*interval
         self.cycle = end-d.clock

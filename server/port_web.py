@@ -204,10 +204,10 @@ def equipment_page(server):
         html.append('<table><tr><th>主炮</th><th>装填</th><th>初速</th><th>单发伤害</th></tr>')
         for kind,ammo in zip(guns['ammoTypes'],guns['ammo']):
             delay=guns['delay']*guns['reloadFactor']*(guns['apReloadRatio'] if kind=='AP' else 1.)
-            burst=kind=='HE' or guns.get('apBurst')
+            rounds=arena_balance.arp_salvos(guns,kind)
             shell=arena_effects.CATALOG['shells'][str(ammo[0])]
             html.append('<tr><td>%s%s</td><td>%.2f 秒</td><td>%d m/s</td><td>%d</td></tr>'%(
-                kind,' ×3' if burst else '',delay,ammo[1],shell['alphaDamage']))
+                kind,' ×%d'%rounds if rounds>1 else '',delay,ammo[1],shell['alphaDamage']))
         html.append('</table>')
         tubes=ship.get('tubes')
         if tubes:
@@ -235,7 +235,7 @@ def equipment_page(server):
     header{font-size:21px;color:white}table{width:100%;text-align:left;background:#0a2637}td,th,div{padding:7px}
     div{border-bottom:1px solid #305264}p{color:#a7c8d9}td:nth-child(2){color:#ffda80}
     @media(max-width:1050px){article{width:98%}}</style><a href="/asymmetric">返回战斗模式</a>
-    """+current+"""<h1>ARP 装备参数</h1><p>按满耐久、无临时增益计算。已装备的舰船计入配件和舰长技能。三连射从最后一轮开始装填，轮间隔 1.5 秒。</p>
+    """+current+"""<h1>ARP 装备参数</h1><p>按满耐久、无临时增益计算。已装备的舰船计入配件和舰长技能。连射时每轮间隔 1.5 秒，最后一轮打完后开始装填。</p>
     <p>海雾雷达可探测 16.5 km 内的舰船和 10 km 内的鱼雷。</p><main>""" + ''.join(cards)+'</main>').encode('utf8')
 
 

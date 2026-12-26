@@ -702,13 +702,20 @@ MYOKO_AMMO = {
     ASHIGARA:{ARP_TORP:(0xf79642d0,'PJPT134_Ashigara_Torpedo')}}
 # Reload, speed, distance, extra damage. Keep below Takao's torpedo performance.
 MYOKO_TUBES = {ASHIGARA:(68.,74.,416.67,1500),NACHI:(72.,69.,383.33,750)}
+MYOKO_HE_SPEED = {HAGURO:970.,NACHI:930.}
+
+
+def arp_salvos(guns,kind):
+    if kind=='HE':
+        return guns.get('heBurstCount',3)
+    return 3 if kind=='AP' and guns.get('apBurst') else 1
 
 
 def myoko_projectile(sid,item):
     if item==ARP_AP:
         return dict(bulletRicochetAt=65.,bulletAlwaysRicochetAt=82.)
     if item==ARP_HE:
-        return dict(alphaDamage=3650. if sid==HAGURO else 3450.,
+        return dict(bulletSpeed=MYOKO_HE_SPEED[sid],alphaDamage=3650. if sid==HAGURO else 3450.,
                     alphaPiercingHE=41. if sid==HAGURO else 39.)
     delay,speed,reach,extra=MYOKO_TUBES[sid]
     return dict(speed=speed,maxDist=reach,alphaDamage=47800.+3*extra)
@@ -734,12 +741,16 @@ def myoko_stats(stats,motion,sid):
     cruiser_stats(TAKAO,stats,motion)
     guns=stats['guns']
     guns.update(delay=16.2 if sid==MYOKO_LEAD else 12.,apReloadRatio=21./12.)
+    if sid in (MYOKO_LEAD,ASHIGARA):
+        guns['heBurstCount']=2
     if sid==MYOKO_LEAD:
         guns.update(ammoSpread={'AP':.38,'HE':.95},apBurst=True)
     for ammo,kind in zip(guns['ammo'],guns['ammoTypes']):
         source=ARP_AP if kind=='AP' else ARP_HE
         if source in MYOKO_AMMO[sid]:
             ammo[0]=MYOKO_AMMO[sid][source][0]
+            if source==ARP_HE:
+                ammo[1]=MYOKO_HE_SPEED[sid]
     tubes=dict(tubes,launchers=[dict(g,closed=forward_dead_zone(g['closed'])) for g in tubes['launchers']])
     if sid in MYOKO_TUBES:
         delay,speed,reach,extra=MYOKO_TUBES[sid]

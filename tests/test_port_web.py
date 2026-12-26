@@ -175,6 +175,11 @@ class PortWebTests(unittest.TestCase):
         self.assertIn('28.35',page)
         self.assertIn('16.20',page)
         self.assertIn('1080 m/s',page)
+        self.assertEqual(page.count(u'HE ×2'),2)
+        self.assertEqual(page.count(u'HE ×3'),10)
+        self.assertEqual(page.count(u'AP ×3'),1)
+        for speed in (930,970):
+            self.assertIn(u'HE ×3</td><td>12.00 秒</td><td>%d m/s'%speed,page)
 
     def test_operation_launch(self):
         import operation_center, port_arena

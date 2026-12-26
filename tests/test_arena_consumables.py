@@ -353,6 +353,23 @@ class ConsumablesTest(unittest.TestCase):
         self.assertEqual(ship['armor']['plates']['65600'],260.)
         self.assertEqual(ship['consumables'][REPAIR]['regenerationHPSpeed'],.02)
 
+    def test_myoko_he_bursts_and_velocity(self):
+        import arena_balance as b
+        for sid,rounds,speed,delay in [(b.MYOKO_LEAD,2,900.,16.2),(b.ASHIGARA,2,900.,12.),
+                                       (b.HAGURO,3,970.,12.),(b.NACHI,3,930.,12.)]:
+            d=self.battle(sid)
+            item,velocity=d.guns['ammo'][d.ammo][:2]
+            self.assertEqual(velocity,speed)
+            self.assertEqual(CATALOG['shells'][str(item)]['bulletSpeed'],speed)
+            d.cursor[0]=d.bot.position
+            self.assertTrue(d.click(True))
+            self.assertAlmostEqual(max(d.gun_ready),delay+(rounds-1)*1.5)
+            for t,volleys in [(0.,1),(1.49,1),(1.5,2),(2.99,2),(3.,rounds)]:
+                d.clock=t
+                d.xi.tick()
+                self.assertEqual(d.effects.shots['mainHE'],10*volleys,(sid,t))
+            self.assertFalse(d.xi.pending)
+
     def test_myoko_burst_and_roles(self):
         import arena_balance as b
         d=self.battle(b.MYOKO_LEAD)
