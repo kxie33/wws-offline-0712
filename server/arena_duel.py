@@ -238,7 +238,8 @@ class Duel(object):
         self.tube_choice = None
         self.tube_sync_at = None
         from port_ships import SHIPS
-        self.single_slots = SHIPS.get(ship.get('sid'),{}).get('index') in SINGLE_SLOTS
+        self.single_slots = (SHIPS.get(ship.get('sid'),{}).get('index') in SINGLE_SLOTS or
+                             (self.tubes or {}).get('single',False))
         # Use the selected artillery module, including sub-two-second and
         # slow batteries. Do not impose the old practice-mode cooldown.
         self.reload = self.guns['delay']*self.guns.get('reloadFactor',1.) if self.guns else 0.

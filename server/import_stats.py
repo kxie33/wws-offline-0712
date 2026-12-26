@@ -39,6 +39,15 @@ def load(catalog, ships, excluded):
 def tubes(original, patch):
     if not patch:
         return original
+    # A hull upgrade can switch hardpoints, tube counts and even ammunition
+    # without changing the installed torpedo module ID.
+    if 'bank' in patch:
+        bank = patch['bank']
+        if (not original or bank['count'] != len(bank['launchers']) or
+                not 0 < bank['count'] <= 32 or bank['ammo'] != patch['ammo'] or
+                any(not 0 < m['barrels'] <= 32 for m in bank['launchers'])):
+            raise ValueError('Invalid fitted torpedo bank')
+        original = bank
     if (not original or [a[0] for a in original['ammo']] != [a[0] for a in patch['ammo']]
             or len(original['launchers']) != len(patch['speeds'])):
         raise ValueError('Incompatible imported torpedo bank')

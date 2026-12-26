@@ -35,7 +35,8 @@ class SupershipActions(object):
         self.burst = profile.get('burst')
         self.instructions = profile.get('instructions')
         tubes = duel.tubes or {}
-        self.alternate = (profile or tubes.get('deepWaterIndex') == 1) and tubes.get('ammoPower')
+        selectable = profile or tubes.get('deepWaterIndex') == 1 or tubes.get('switchable')
+        self.alternate = selectable and tubes.get('ammoPower')
         self.keys = ('F' if self.burst or self.instructions else '')+('G' if self.alternate else '')
         # Some clients deliver both the mapped and raw key to ShipInput in
         # one update. Do not toggle twice or restart the same reload twice.

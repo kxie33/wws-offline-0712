@@ -39,7 +39,8 @@ class NpcTorpedoes(object):
         self.deep = None
         self.deep_selected = False
         self.switch_until = 0.
-        if (tubes or {}).get('deepWaterIndex') == 1:
+        # The same switch and reload logic covers two conventional torpedoes.
+        if tubes and (tubes.get('deepWaterIndex') == 1 or tubes.get('switchable')):
             item,speed,reach,arming = tubes['ammo'][1]
             self.deep = dict(id=item,speed=speed,range=reach,arming=arming,damage=tubes['ammoPower'][1])
         self.ready = [launcher['delay'] for launcher in self.launchers]
