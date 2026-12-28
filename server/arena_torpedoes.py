@@ -86,7 +86,7 @@ class NpcTorpedoes(object):
             ammo['speed']*SCALE,ammo['arming'],count,ammo['damage'],math.radians(launcher['arcs'][0]),'ship',ammo['range'])
         return count,[select(driver.identity),reload,select()]+trails
 
-    def track(self,driver,target,delta,now,ready,selected):
+    def track(self,driver,target,delta,now,ready,selected,intercept=None):
         """Traverse launchers without firing or changing their reload state."""
         # Identical mounts on one ship share the same terrain segment
         # only during this call. The next simulation step gets a fresh test.
@@ -95,17 +95,18 @@ class NpcTorpedoes(object):
             if getattr(driver,'modules',None) and TUBE+index in driver.modules.until:
                 continue
             ammo = selected or launcher['ammo']
-            speed = ammo['speed']*SCALE
-            time = _intercept(driver.position,target,speed)
-            if time is None or not ammo['arming']<time<=ammo['range']/speed:
-                continue
-            # Keep the same speed estimate while tracking. Rolling every
-            # frame would shake the launcher and bias shots toward easy hits.
-            estimate = self.lead.get(index)
-            if estimate is None or estimate[0] != target.identity:
-                estimate = target.identity, self.rng.uniform(.47, .90)
-                self.lead[index] = estimate
-            goal = driver.clamp_to_map(target.projected(time * estimate[1]))
+            goal = intercept
+            if goal is None:
+                speed = ammo['speed']*SCALE
+                time = _intercept(driver.position,target,speed)
+                if time is None or not ammo['arming']<time<=ammo['range']/speed:
+                    continue
+                # Keep bot launchers on their original, stable speed estimate.
+                estimate = self.lead.get(index)
+                if estimate is None or estimate[0] != target.identity:
+                    estimate = target.identity, self.rng.uniform(.47, .90)
+                    self.lead[index] = estimate
+                goal = driver.clamp_to_map(target.projected(time * estimate[1]))
             yaw = direction(driver.position,goal)
             local_yaw = _angle_delta(math.degrees(yaw-driver.yaw))
             # Hull attachment transforms are not available for every mount.
@@ -128,5 +129,5 @@ class NpcTorpedoes(object):
             self.yaws[index] = _angle_delta(self.yaws[index]+max(-traverse,min(traverse,difference)))
             if abs(difference)>traverse or now<ready[index]:
                 continue
-            del self.lead[index]
+            self.lead.pop(index,None)
             return index,yaw,ammo

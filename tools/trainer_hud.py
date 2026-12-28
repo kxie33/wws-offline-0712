@@ -21,7 +21,7 @@ def _tr_line(text):
 
 def _tr_help(a):
     for line in (u'Alt+6 补满机库 | 7 飞机整备 -90%' if getattr(a,'_tr_cv',False) else
-                 u'Alt+B 自动战斗（仅本局，再按交还控制）',
+                 u'Alt+B 自动战斗、规避和选弹（仅本局，再按接管）',
                  u'Alt+1 回满血量 | 2 无敌 | 3 修复、灭火、排水',
                  u'Alt+4 装填时间 -90% | 5 立即装填 | 8 无限消耗品、无冷却',
                  u'Alt+9 主炮散布 -90% | 减号 转炮速度 +300%',

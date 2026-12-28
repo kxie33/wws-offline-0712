@@ -486,19 +486,9 @@ class Effects(object):
             clear.append(mount)
         return clear
 
-    def shells(self, now, owner, aim, guns, ammo, mounts, power, secondary=None, modifiers=None, target_shift=1.):
-        item, speed, _, _ = guns['ammo'][ammo]
-        source = 'main'+guns['ammoTypes'][ammo]
-        if secondary is not None:
-            source = 'secondary'+guns['ammoTypes'][ammo] if owner.identity==PLAYER else 'receivedSecondary'+guns['ammoTypes'][ammo]
-        start = owner.position
-        length = max(.5, distance(start, aim))
-        yaw = direction(start, aim)
-        self.volley += 1
-        shots = []
-        barrels = barrel_counts(guns,mounts)
-        count = sum(barrels)
-        self.shots[source if owner.identity==PLAYER or secondary is not None else 'received'+guns['ammoTypes'][ammo]] += count
+    @staticmethod
+    def shell_parameters(owner,guns,item,power,secondary,modifiers):
+        """Snapshot the same shell for a prediction and a real shot."""
         boosted = (guns.get('shellOverrides') or {}).get(str(item))
         ammunition = boosted or CATALOG['shells'].get(str(item))
         if secondary is None and ammunition and ammunition['ammoType']=='AP' and 'apDamageFactor' in guns:
@@ -527,6 +517,22 @@ class Effects(object):
             sid=getattr(getattr(owner,'collider',None),'ship_id',None)
             if sid in KONGO or sid==3552523984:
                 boosted = ammunition = kongo_ap(sid,ammunition)
+        return ammunition,boosted,power
+
+    def shells(self, now, owner, aim, guns, ammo, mounts, power, secondary=None, modifiers=None, target_shift=1.):
+        item, speed, _, _ = guns['ammo'][ammo]
+        source = 'main'+guns['ammoTypes'][ammo]
+        if secondary is not None:
+            source = 'secondary'+guns['ammoTypes'][ammo] if owner.identity==PLAYER else 'receivedSecondary'+guns['ammoTypes'][ammo]
+        start = owner.position
+        length = max(.5, distance(start, aim))
+        yaw = direction(start, aim)
+        self.volley += 1
+        shots = []
+        barrels = barrel_counts(guns,mounts)
+        count = sum(barrels)
+        self.shots[source if owner.identity==PLAYER or secondary is not None else 'received'+guns['ammoTypes'][ammo]] += count
+        ammunition,boosted,power = self.shell_parameters(owner,guns,item,power,secondary,modifiers)
         resistance = shell_air_resistance(ammunition) if ammunition else 0.
         mods = modifiers or {}
         spread = guns.get('radiusFactor',1.)*target_shift
@@ -719,6 +725,14 @@ class Effects(object):
                         end=getattr(event.get('flight'),'point',None))
         sys.stdout.write('ocean shell '+json.dumps(line,separators=(',',':'))+'\n')
 
+    def interior_path(self,ammo,item,armor):
+        interior = self.armored and ammo['ammoType']=='AP'
+        if interior and item in HIEI_AP:
+            interior = ammo.get('apPath','hiei')
+            if interior=='kongo' and armor.species!='Battleship':
+                interior='hiei'
+        return interior
+
     def _shell_contact(self,event,now,other,segment):
         if not segment:
             return None
@@ -761,11 +775,7 @@ class Effects(object):
             return tuple(a+(b-a)*f for a,b in zip(start,position)),yaw+turn*f
         if self.armored and not ammo:
             return None
-        interior = self.armored and ammo['ammoType']=='AP'
-        if interior and event.get('item') in HIEI_AP:
-            interior = ammo.get('apPath','hiei')
-            if interior=='kongo' and armor.species!='Battleship':
-                interior='hiei'
+        interior = self.interior_path(ammo,event.get('item'),armor)
         if getattr(self,'trace_match',None) and event['owner']==PLAYER and event['kind']==MAIN:
             along=min(hi,max(lo,x*flight.dx+z*flight.dz))
             pt=flight.at(along)
@@ -799,17 +809,22 @@ class Effects(object):
                  ammo['bulletSpeed']*math.exp(-flight.drag*travel*BALLISTIC_METRES_PER_UNIT))
         return self._score_armor(event,other,ammo,crossings,speed)
 
+    @staticmethod
+    def shell_sections(armor,ammunition):
+        sections = armor.sections
+        # The legacy Khabarovsk and Harugumo have no AP cap. Apply the
+        # modern destroyer limit to SAP without changing their AP profiles.
+        if (ammunition.get('ammoType')=='CS' and ammunition['bulletDiametr']>=.28
+                and armor.species=='Destroyer' and sections and not sections['apLimit']):
+            sections = dict(sections,apLimit=.1)
+        return sections
+
     def _score_armor(self,event,other,ammunition,crossings,speed):
         from arena_armor import shell_result
         plate = next((hit for hit in crossings if hit['plate']>0.),None)
         if plate is None:
             return None
-        sections = other.armor.sections
-        # The legacy Khabarovsk and Harugumo have no AP cap. Apply the
-        # modern destroyer limit to SAP without changing their AP profiles.
-        if (ammunition.get('ammoType')=='CS' and ammunition['bulletDiametr']>=.28
-                and other.armor.species=='Destroyer' and sections and not sections['apLimit']):
-            sections = dict(sections,apLimit=.1)
+        sections = self.shell_sections(other.armor,ammunition)
         result = shell_result(ammunition,crossings,speed,(event['shot']*.61803398875)%1.,
                               bomb=event['kind']==BOMB,sections=sections,
                               factor=self.damage_factors.get(event['owner'],1.))

@@ -51,7 +51,7 @@ class TrainerTests(unittest.TestCase):
         for n in xrange(1,9):
             d.tick(n*.25)
         self.assertNotEqual(start,d.player.position)
-        self.assertFalse(d.shots['mainHE'])
+        self.assertFalse(d.shots['mainHE'] or d.shots['mainAP'])
         action(d,5)
         target = d.fleet.ships[BOT]
         target.visible = False
@@ -60,16 +60,17 @@ class TrainerTests(unittest.TestCase):
         self.assertIsNone(d.trainer.pilot.slots.target)
         target.visible = True
         d.player.modules.until[MAIN_GUN] = 50.
+        loaded = 'main'+d.guns['ammoTypes'][d.ammo]
         d.tick(2.5)
         d.tick(3.)
-        self.assertGreater(d.shots['mainHE'],0)
+        self.assertGreater(d.shots[loaded],0)
         self.assertLessEqual(d.gun_ready[0],d.clock)
         self.assertGreater(d.gun_ready[1],d.clock)
         self.assertEqual((d.cursor[0],d.slot_mask,d.goal),((5.,0.,0.),0,0))
-        before = d.shots['mainHE']
+        before = d.shots['mainHE']+d.shots['mainAP']
         action(d,0)
         d.tick(3.5)
-        self.assertEqual(before,d.shots['mainHE'])
+        self.assertEqual(before,d.shots['mainHE']+d.shots['mainAP'])
 
     def test_auto_torpedoes_obey_sectors_damage_and_player_reload(self):
         d = fleet(SHIMAKAZE)

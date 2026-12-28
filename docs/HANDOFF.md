@@ -117,7 +117,7 @@ unittest.main(module=None)
 | 行动 | `operation_center.py`、`operation_tiers.py`、`scenario_catalog.py`、`operations.py`、`operation_scenarios.py`、`newport.py`。F8 分 III–VI、VI–VII、VIII–IX、IX–XI 四档，近岸 9 项，其他各 15 项。档位影响抽舰和脚本，允许跨档选择。旧的无前缀标识归 VIII–IX |
 | 目标、增援和播报 | `operation_coast.py`、`operation_support.py`、`operation_voice.py`。本地脚本控制触发和路线。纽波特防线、猛禽维修护送、杀人鲸西北撤离各有条件。杀人鲸保留基地驱逐舰烟幕，不给玩家维修船。部分机场用固定航母群代替，运输船可由禁用武装的舰船扮演。播报检查语言选择和本地资源，缺失时看文字提示 |
 | 军团、AI 与对话 | `port_clan.py`、`port_division.py`、`division_board.py`、`ocean_tactics.py`、`arena_radio.py`、`arena_dialogue.py`。煤炭招募含稀有 ARP，最多编入 11 名队友。优先原舰，跨级临时换同舰种，保护任务舰。普通随机抽取友军排除 ARP。远海歼灭试验单舰性格。快捷指令响应、军团出战记忆和沉没后闲聊均在本地处理，行动禁用沉没敌舰闲聊 |
-| 局内修改器与自动战斗 | `tools/trainer_hud.py`、`arena_trainer.py`、`arena_autobattle.py`、`arena_duel.py`、`arena_fleet.py`、`arena_torpedoes.py`。开发版新增 Alt+B，需同步更新离线 HUD 和服务端。安装版 v135 尚未实装。Alt+J 或聊天输入 `cheat_help` 查看本舰快捷键 |
+| 局内修改器与自动战斗 | `tools/trainer_hud.py`、`arena_trainer.py`、`arena_autobattle.py`、`arena_fire_control.py`、`arena_evasion.py`、`arena_effects.py`、`arena_duel.py`、`arena_fleet.py`、`arena_torpedoes.py`。开发版新增 Alt+B，需同步更新离线 HUD 和服务端。安装版 v135 尚未实装。Alt+J 或聊天输入 `cheat_help` 查看本舰快捷键 |
 | 经济、战役和挑战 | `battle_economy.py`、`reward_board.py`、`port_boxes.py`、`port_tasks.py`、`port_campaigns.py`、`epoch_campaign.py`。F8 内置收益面板保留推荐值，额外发放默认暂停。别同时开启旧外置 BattleRewards。检查信号旗、会员、行动首通、组队和箱子各自结算，避免重复发放。已接旧版四战役和五个时代相关内容 |
 | 武器与防护 | `arena_fire.py`、`arena_ballistics.py`、`arena_armor.py`、`arena_effects.py`、`arena_torpedoes.py`、`arena_terrain.py`。移植鱼雷只恢复能核对发射架和弹药的舰。北上双弹种，深水雷按用户约定排除驱逐舰和潜艇，允许命中巡洋舰。AI 开火前增加弹道地形检查 |
 | 舰长和升级品 | `arena_talents.py`、`arena_skills.py`、`arena_balance.py`、`arena_fitting.py`、`arena_superships.py`。v110 山本首杀与五杀，哈尔西多目标伤害与双杀，按玩家实际表现跨波统计。原有 20 件、补充 14 件和 XI 级 4 件。普通大和与 ARP 专用强化需分别核对 |
@@ -125,7 +125,12 @@ unittest.main(module=None)
 
 ### 局内自动战斗（开发版）
 
-普通水面舰在战斗开始后按 `Alt+B`，再次按下交还控制。托管期间，舰船自动航行、选择可见敌人并用当前弹种发射主炮和鱼雷，受损时使用已配备的损害管制小组和维修小组。换弹、特殊模式和其他消耗品仍可手动操作。航母与激光导弹试验舰暂不支持。
+普通水面舰在战斗开始后按 `Alt+B`，再次按下交还控制。托管期间只选择可见敌人，自动航行、选主炮弹种、瞄准和发射。仍可手动换弹、切换特殊模式或使用消耗品。航母与激光导弹试验舰暂不支持。
+
+- 主炮按目标当前航速和舵角迭代预测弹着时的位置和朝向。在预测船体上抽样水线、上装甲带和上层建筑附近的落点，按装甲、剩余分区血量、弹种和装填周期比较收益。抽样使用末段弹道切线，真实开火仍走原有散布、弹道和命中结算。SAP 按实际炮弹数据识别。
+- 电脑舰继续使用原有 `npc_ammo`。玩家托管沿用驱逐舰穿深判据，在没有有效装甲样本时参考电脑舰选弹。一般在装填初期或打出齐射后换弹，手动换弹优先。鱼雷保留当前弹种、扇面、射界和装填，预测短时间转向后按直线拦截。
+- 规避每 0.3 秒检查一次，考虑未来 9 秒的敌方炮弹和炸弹落点、未来 12 秒内已发现的敌方鱼雷航迹。用舰船运动副本比较车钟和舵角，避开岸线与周围已知舰船，脱浅优先。保持原有损管、维修，按情况使用已装备的增压、主炮和鱼雷装填助推器、水听和雷达。搜索丢失的目标只使用最后可见位置。
+- 本机安装版另有默认关闭的旧 `warpack` 代码。新功能只接入修改器的 `AutoBattle`，不依赖旧开关和独立 F9 框架。部署时保留本机运动倍率及飘字等差异。回归见 `test_arena_autobattle.py`、`test_arena_trainer.py` 和 `tools/trainer_flash/check_hud.py`。
 
 托管时手动开火无效，车钟和舵令在退出后生效。退出不会撤销已发射的弹药或已启动的连发。`Alt+0` 可一并关闭托管和其他持续修改。`Alt+P` 不会把托管带入下一局，`Alt+H` 关闭普通提示后仍显示托管切换结果。
 
