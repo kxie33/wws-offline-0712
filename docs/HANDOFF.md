@@ -2,7 +2,7 @@
 
 ## 快速接手
 
-本机已部署 Combat-v135，优化舰队视野、选敌和增援计算。AI 脱浅时可从当前位置重新选路，保留本机预测转向倍率 30。v134 修复炸弹反馈缺少目标时的飘字异常和主炮核心区重复显示普通击穿勋带的问题。ARP 妙高与足柄的主炮 HE 改为两连发，羽黑与那智的 HE 初速分别提至 970 和 930 m/s。ARP 摩耶主炮 AP 对战列舰和核心区顶面不高于水线的巡洋舰下潜 18°，保留 2.5 米核心区短引信。已修复橘的特殊跳弹并接入 44 艘意大利舰的主炮 SAP。已校正 29 艘 RTS 航母的 37 套装甲外廓。10 艘舰的 SAP 副炮用 AP 特效、HE 伤害和零点火。32 艘舰的 42 套船体仍依赖本机官服包。高级商店和兵工厂已分开售舰。欧洲和荷兰有独立科技树页，泛美有巡洋舰、驱逐舰和战列舰三条分线。v123 基线为 `19b4694`，v122 基线为 `1ce3ecf`，v121 基线为 `cfa7533`，v120 基线为 `735e343`，v119 基线为 `6b7a518`，v118 基线为 `e67525e`，v117 基线为 `45f4404`，v116 基线为 `2a6d449`，v115 基线为 `e790af3`，v114 基线为 `82b1c6d`，v113 基线为 `8678189`，v110 的功能基线为 `dev` 的 `c20c0af`。后续提交可能已经改变现场。这里的提交号用于查历史，不要据此回退分支或安装目录。
+本机已部署 Combat-v137，普通水面舰按 `Alt+B` 切换本局自动战斗，按 `Alt+J` 查看帮助。v135 优化舰队视野、选敌和增援计算。AI 脱浅时可从当前位置重新选路，保留本机预测转向倍率 30。v134 修复炸弹反馈缺少目标时的飘字异常和主炮核心区重复显示普通击穿勋带的问题。ARP 妙高与足柄的主炮 HE 改为两连发，羽黑与那智的 HE 初速分别提至 970 和 930 m/s。ARP 摩耶主炮 AP 对战列舰和核心区顶面不高于水线的巡洋舰下潜 18°，保留 2.5 米核心区短引信。已修复橘的特殊跳弹并接入 44 艘意大利舰的主炮 SAP。已校正 29 艘 RTS 航母的 37 套装甲外廓。10 艘舰的 SAP 副炮用 AP 特效、HE 伤害和零点火。32 艘舰的 42 套船体仍依赖本机官服包。高级商店和兵工厂已分开售舰。欧洲和荷兰有独立科技树页，泛美有巡洋舰、驱逐舰和战列舰三条分线。v123 基线为 `19b4694`，v122 基线为 `1ce3ecf`，v121 基线为 `cfa7533`，v120 基线为 `735e343`，v119 基线为 `6b7a518`，v118 基线为 `e67525e`，v117 基线为 `45f4404`，v116 基线为 `2a6d449`，v115 基线为 `e790af3`，v114 基线为 `82b1c6d`，v113 基线为 `8678189`，v110 的功能基线为 `dev` 的 `c20c0af`。后续提交可能已经改变现场。这里的提交号用于查历史，不要据此回退分支或安装目录。
 
 1. 先按 [AGENTS.md](../AGENTS.md) 检查仓库、远端、分支和工作区。日常开发走 `dev → origin/dev`。未获明确指示不更新 `main`。遇到已有改动先报告并保留。
 2. **写代码在 `G:\WoWsOfflineDev\wws-offline-0712`，玩家运行的是 `G:\WWS-Offline-0712`。** 提交和部署是两件事。安装版有独有逻辑和数据，整目录覆盖会丢补丁。仅有 Git 仓库无法重建这台机器的游戏环境。
@@ -117,13 +117,13 @@ unittest.main(module=None)
 | 行动 | `operation_center.py`、`operation_tiers.py`、`scenario_catalog.py`、`operations.py`、`operation_scenarios.py`、`newport.py`。F8 分 III–VI、VI–VII、VIII–IX、IX–XI 四档，近岸 9 项，其他各 15 项。档位影响抽舰和脚本，允许跨档选择。旧的无前缀标识归 VIII–IX |
 | 目标、增援和播报 | `operation_coast.py`、`operation_support.py`、`operation_voice.py`。本地脚本控制触发和路线。纽波特防线、猛禽维修护送、杀人鲸西北撤离各有条件。杀人鲸保留基地驱逐舰烟幕，不给玩家维修船。部分机场用固定航母群代替，运输船可由禁用武装的舰船扮演。播报检查语言选择和本地资源，缺失时看文字提示 |
 | 军团、AI 与对话 | `port_clan.py`、`port_division.py`、`division_board.py`、`ocean_tactics.py`、`arena_radio.py`、`arena_dialogue.py`。煤炭招募含稀有 ARP，最多编入 11 名队友。优先原舰，跨级临时换同舰种，保护任务舰。普通随机抽取友军排除 ARP。远海歼灭试验单舰性格。快捷指令响应、军团出战记忆和沉没后闲聊均在本地处理，行动禁用沉没敌舰闲聊 |
-| 局内修改器与自动战斗 | `tools/trainer_hud.py`、`arena_trainer.py`、`arena_autobattle.py`、`arena_fire_control.py`、`arena_evasion.py`、`arena_effects.py`、`arena_duel.py`、`arena_fleet.py`、`arena_torpedoes.py`。开发版新增 Alt+B，需同步更新离线 HUD 和服务端。安装版 v135 尚未实装。Alt+J 或聊天输入 `cheat_help` 查看本舰快捷键 |
+| 局内修改器与自动战斗 | `tools/trainer_hud.py`、`arena_trainer.py`、`arena_autobattle.py`、`arena_fire_control.py`、`arena_evasion.py`、`arena_effects.py`、`arena_duel.py`、`arena_fleet.py`、`arena_torpedoes.py`。v137 已同步安装离线 HUD 和服务端。Alt+B 切换托管。Alt+J 或聊天输入 `cheat_help` 查看本舰快捷键 |
 | 经济、战役和挑战 | `battle_economy.py`、`reward_board.py`、`port_boxes.py`、`port_tasks.py`、`port_campaigns.py`、`epoch_campaign.py`。F8 内置收益面板保留推荐值，额外发放默认暂停。别同时开启旧外置 BattleRewards。检查信号旗、会员、行动首通、组队和箱子各自结算，避免重复发放。已接旧版四战役和五个时代相关内容 |
 | 武器与防护 | `arena_fire.py`、`arena_ballistics.py`、`arena_armor.py`、`arena_effects.py`、`arena_torpedoes.py`、`arena_terrain.py`。移植鱼雷只恢复能核对发射架和弹药的舰。北上双弹种，深水雷按用户约定排除驱逐舰和潜艇，允许命中巡洋舰。AI 开火前增加弹道地形检查 |
 | 舰长和升级品 | `arena_talents.py`、`arena_skills.py`、`arena_balance.py`、`arena_fitting.py`、`arena_superships.py`。v110 山本首杀与五杀，哈尔西多目标伤害与双杀，按玩家实际表现跨波统计。原有 20 件、补充 14 件和 XI 级 4 件。普通大和与 ARP 专用强化需分别核对 |
 | 舰船数据与研发 | `ship_extensions.py`、`port_ships.py`、`port_tech_tree.py`、`port_catalog.py`、`port_arsenal.py`。先查舰船 ID，再查舰体、模块 ID、前置研发、售价及商店类别。区分原生研发、F9、兵工厂和高级商店 |
 
-### 局内自动战斗（开发版）
+### 局内自动战斗（v137）
 
 普通水面舰在战斗开始后按 `Alt+B`，再次按下交还控制。托管期间只选择可见敌人，自动航行、选主炮弹种、瞄准和发射。仍可手动换弹、切换特殊模式或使用消耗品。航母与激光导弹试验舰暂不支持。
 
@@ -385,3 +385,9 @@ unittest.main(module=None)
 - 共享 `tools/locale_mo.py` 和 `tools/voice_events.py`，保留旧导入入口和摩耶机种筛选。22 个本机语言包的 698,884 条消息读取结果和重编码输出均与旧工具一致。公开检查只允许指定的 3 份 ARP 模块树 XML，并逐项检查结构、位置和字段。
 - 安装版分组运行舰队、行动、航母、战后结算、港口工作进程等测试，按测试名去重共 526 项通过。工作进程使用独立临时目录和测试库。校正旧测试的地图清单、公海军备竞赛、引擎属性、HE 弹种、任务奖励及炸弹命中断言。本机 `sitecustomize.py` 仍抑制 `enginePower`，仓库原始配置另测 46 项通过。未启动客户端。Windows PowerShell 禁止执行脚本，另用 C# 编译器验证两个辅助程序。本机缺少 Cargo，未跑 Rust 测试。
 - 只部署 `arena_fleet.py`、`arena_carriers.py`、`arena_commands.py` 和 `arena_navigation.py`。运行 `python -B dist/Combat-v135/install.py check` 校验目标与备份。退出游戏和本地服务后，运行同目录的 `Restore-v134.cmd` 可回退。
+
+### v137 水面舰自动战斗实装
+
+- 从本机 v135 合并 `d78f249` 和 `5f054a6`，保留安装版导航、飘字、默认关闭的旧辅助和电脑舰选弹逻辑。新增 `arena_autobattle.py`、`arena_evasion.py`、`arena_fire_control.py`，更新 `arena_duel.py`、`arena_effects.py`、`arena_fleet.py`、`arena_torpedoes.py` 和 `arena_trainer.py`。
+- 同步更新离线 `scripts.zip` 和 `state\native-rts-controls-installed.json`。包内 3,415 项中仅 `scripts/Avatar.pyc` 有变，替换其中的 `OfflineTrainer`，保留外层 `TrialInstruments` 和 `OfflineSekiryu`。安装后从实际目录加载 8 个脚本，293 项回归通过，客户端包内快捷键和状态清理模拟通过，尚未进局实测。
+- 本机运行 `python -B dist/Combat-v137/install.py check` 复核清单中的 10 个目标和 7 份原件备份。备份后缀为 `.before-combat-v137.bak`。退出游戏和本地服务后，运行同目录的 `Restore-v135.cmd` 可回退。
