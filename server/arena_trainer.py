@@ -3,12 +3,15 @@ from arena_codec import select
 from arena_effects import PLAYER
 
 CHANNEL = 'offline_trainer'
-TOGGLES = (2,4,7,8,9,10)
+AUTO_BATTLE = 13
+TOGGLES = (2,4,7,8,9,10,AUTO_BATTLE)
+COMMANDS = tuple(range(12))+(AUTO_BATTLE,)  # 12 and 14 are status replies only.
 
 
 class Trainer(object):
     def __init__(self, ship, air):
         self.enabled = set()
+        self.pilot = None
         self.sid = ship['sid']
         self.capacity = dict(air.pool)
         for g in air.groups:
@@ -62,6 +65,13 @@ class Trainer(object):
         from arena_air import PREPARING
         out = []
         enabling = k not in self.enabled
+        if k==AUTO_BATTLE:
+            from arena_autobattle import AutoBattle
+            if enabling:
+                self.pilot = AutoBattle(d)
+            else:
+                out += self.pilot.release(d)
+                self.pilot = None
         self.enabled.symmetric_difference_update([k])
         if k==2 and enabling:
             out += self.repair(d)
@@ -87,7 +97,7 @@ class Trainer(object):
         return out
 
     def command(self,d,k):
-        if d.hp<=0 or d.outcome or k not in range(12):
+        if d.hp<=0 or d.outcome or k not in COMMANDS:
             return []
         if d.clock-self.last.get(k,-10.)<.15:
             return []
@@ -95,6 +105,9 @@ class Trainer(object):
         out = []
         if k in (6,7) and not self.capacity:
             return self.status(d,12)
+        if k==AUTO_BATTLE and (d.player_species=='AirCarrier' or getattr(d,'trial',False)
+                               or not (d.guns or d.tubes)):
+            return self.status(d,14)
         if k==0:
             for key in sorted(self.enabled):
                 out += self.toggle(d,key)

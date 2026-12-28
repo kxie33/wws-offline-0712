@@ -1383,6 +1383,8 @@ class FleetDuel(Duel):
                         if state.smoke_ai and not self.passive_target and not self.outcome:
                             out += state.smoke_ai.tick(self,state)
                         out += self._npc(state,delta)
+                elif self.trainer.pilot and not self.outcome:
+                    out += self.trainer.pilot.tick(self,delta)
                 state.driver.advance(delta)
         self.enemy_hp = self.fleet.ships[BOT].hp
         moving = sorted(self.fleet.living(),key=lambda s:s.identity)

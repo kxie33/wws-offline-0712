@@ -7,8 +7,11 @@ _tr_chat = PlayerAvatar.onChatMessage
 _tr_leave = PlayerAvatar.onLeaveWorld
 _tr_prefs = [False,True,0]
 _tr_keys = dict((getattr(_tk,'KEY_'+str(i),-100-i),i) for i in range(10))
-_tr_keys.update({getattr(_tk,'KEY_MINUS',-20):10,_tk.KEY_J:13,_tk.KEY_P:14,_tk.KEY_H:15})
-_tr_labels = (u'持续修改已关闭',u'生命值已回满',u'无敌',u'维修完成',u'快速装填',u'装填完成',u'机库已补满',u'快速整备',u'无限消耗品',u'主炮精准',u'快速转炮',u'就绪',u'当前舰船没有机库')
+_tr_auto = 13
+_tr_keep = (2,4,7,8,9,10)
+_tr_toggles = _tr_keep+(_tr_auto,)
+_tr_keys.update({getattr(_tk,'KEY_MINUS',-20):10,_tk.KEY_B:_tr_auto,_tk.KEY_J:16,_tk.KEY_P:14,_tk.KEY_H:15})
+_tr_labels = (u'持续修改已关闭',u'生命值已回满',u'无敌',u'维修完成',u'快速装填',u'装填完成',u'机库已补满',u'快速整备',u'无限消耗品',u'主炮精准',u'快速转炮',u'就绪',u'当前舰船没有机库',u'自动战斗',u'本舰不支持自动战斗')
 
 
 
@@ -17,13 +20,14 @@ def _tr_line(text):
 
 
 def _tr_help(a):
-    for line in (u'Alt+1 回满血量 | 2 无敌 | 3 修复、灭火、排水',
-                 u'Alt+4 装填时间 -90% | 5 立即装填 | 6 补满机库',
-                 u'Alt+7 飞机整备 -90% | 8 无限消耗品、无冷却',
+    for line in (u'Alt+6 补满机库 | 7 飞机整备 -90%' if getattr(a,'_tr_cv',False) else
+                 u'Alt+B 自动战斗（仅本局，再按交还控制）',
+                 u'Alt+1 回满血量 | 2 无敌 | 3 修复、灭火、排水',
+                 u'Alt+4 装填时间 -90% | 5 立即装填 | 8 无限消耗品、无冷却',
                  u'Alt+9 主炮散布 -90% | 减号 转炮速度 +300%',
                  u'Alt+0 全关 | P 跨局保持 | H 提示 | J 帮助'):
         _tr_line(line)
-    active = [_tr_labels[i] for i in (2,4,7,8,9,10) if getattr(a,'_tr_mask',0)&(1<<i)]
+    active = [_tr_labels[i] for i in _tr_toggles if getattr(a,'_tr_mask',0)&(1<<i)]
     if active:
         _tr_line(u'已开启：'+u'、'.join(active))
 
@@ -111,13 +115,13 @@ def _tr_press(a,code):
     if now-a._tr_pressed.get(code,-10.)<.24:
         return
     a._tr_pressed[code] = now
-    if code==13:
+    if code==16:
         _tr_help(a)
     elif code in (14,15):
         i = code-14
         _tr_prefs[i] = not _tr_prefs[i]
         if i==0:
-            _tr_prefs[2] = a._tr_mask if _tr_prefs[0] else 0
+            _tr_prefs[2] = a._tr_mask & ~(1<<_tr_auto) if _tr_prefs[0] else 0
         _tr_line((u'跨战斗保持' if i==0 else u'快捷键提示')+(u' 已开启' if _tr_prefs[i] else u' 已关闭'))
     else:
         a.cell.useConsumable(110+code)
@@ -147,7 +151,7 @@ def _tr_loop(a):
             a._tr_started = True
             _tr_msg(a,u'按 Alt+J 或在战斗聊天输入 cheat_help 查看快捷键')
             if _tr_prefs[0]:
-                for k in (2,4,7,8,9,10):
+                for k in _tr_keep:
                     if (_tr_prefs[2] & (1<<k)) and (k!=7 or a._tr_cv):
                         a.cell.useConsumable(110+k)
         down = set(k for k in _tr_keys if k>=0 and _tw.isKeyDown(k)) if _tr_alt() else set()
@@ -188,14 +192,18 @@ def _tr_receive(self,senderId,channelId,message,extraData):
         self._tr_live,self._tr_started = True,False
         self._tr_ammo,self._tr_rot,self._tr_down,self._tr_pressed = {},{},set(),{}
         self._tr_workers = {}
+    was_auto = getattr(self,'_tr_mask',0) & (1<<_tr_auto)
     self._tr_mask,self._tr_hp,self._tr_max,self._tr_cv = mask,hp,maximum,cv
     if fresh:
         self._tr_job = _tw.callback(.1,lambda:_tr_loop(self))
     if action!=11:
-        if _tr_prefs[0] and action!=12:
-            _tr_prefs[2] = mask
-        suffix = (u' 已开启' if mask&(1<<action) else u' 已关闭') if action in (2,4,7,8,9,10) else ''
-        _tr_msg(self,_tr_labels[action]+suffix)
+        if _tr_prefs[0] and action not in (12,14):
+            _tr_prefs[2] = mask & ~(1<<_tr_auto)
+        suffix = (u' 已开启' if mask&(1<<action) else u' 已关闭') if action in _tr_toggles else ''
+        if action in (_tr_auto,14) or (action==0 and was_auto):
+            _tr_line(_tr_labels[action]+suffix)
+        else:
+            _tr_msg(self,_tr_labels[action]+suffix)
         try:
             if action==6 and len(fields)==8:
                 import me7c090e8.m9c22caa8 as board

@@ -117,10 +117,19 @@ unittest.main(module=None)
 | 行动 | `operation_center.py`、`operation_tiers.py`、`scenario_catalog.py`、`operations.py`、`operation_scenarios.py`、`newport.py`。F8 分 III–VI、VI–VII、VIII–IX、IX–XI 四档，近岸 9 项，其他各 15 项。档位影响抽舰和脚本，允许跨档选择。旧的无前缀标识归 VIII–IX |
 | 目标、增援和播报 | `operation_coast.py`、`operation_support.py`、`operation_voice.py`。本地脚本控制触发和路线。纽波特防线、猛禽维修护送、杀人鲸西北撤离各有条件。杀人鲸保留基地驱逐舰烟幕，不给玩家维修船。部分机场用固定航母群代替，运输船可由禁用武装的舰船扮演。播报检查语言选择和本地资源，缺失时看文字提示 |
 | 军团、AI 与对话 | `port_clan.py`、`port_division.py`、`division_board.py`、`ocean_tactics.py`、`arena_radio.py`、`arena_dialogue.py`。煤炭招募含稀有 ARP，最多编入 11 名队友。优先原舰，跨级临时换同舰种，保护任务舰。普通随机抽取友军排除 ARP。远海歼灭试验单舰性格。快捷指令响应、军团出战记忆和沉没后闲聊均在本地处理，行动禁用沉没敌舰闲聊 |
+| 局内修改器与自动战斗 | `tools/trainer_hud.py`、`arena_trainer.py`、`arena_autobattle.py`、`arena_duel.py`、`arena_fleet.py`、`arena_torpedoes.py`。开发版新增 Alt+B，需同步更新离线 HUD 和服务端。安装版 v135 尚未实装。Alt+J 或聊天输入 `cheat_help` 查看本舰快捷键 |
 | 经济、战役和挑战 | `battle_economy.py`、`reward_board.py`、`port_boxes.py`、`port_tasks.py`、`port_campaigns.py`、`epoch_campaign.py`。F8 内置收益面板保留推荐值，额外发放默认暂停。别同时开启旧外置 BattleRewards。检查信号旗、会员、行动首通、组队和箱子各自结算，避免重复发放。已接旧版四战役和五个时代相关内容 |
 | 武器与防护 | `arena_fire.py`、`arena_ballistics.py`、`arena_armor.py`、`arena_effects.py`、`arena_torpedoes.py`、`arena_terrain.py`。移植鱼雷只恢复能核对发射架和弹药的舰。北上双弹种，深水雷按用户约定排除驱逐舰和潜艇，允许命中巡洋舰。AI 开火前增加弹道地形检查 |
 | 舰长和升级品 | `arena_talents.py`、`arena_skills.py`、`arena_balance.py`、`arena_fitting.py`、`arena_superships.py`。v110 山本首杀与五杀，哈尔西多目标伤害与双杀，按玩家实际表现跨波统计。原有 20 件、补充 14 件和 XI 级 4 件。普通大和与 ARP 专用强化需分别核对 |
 | 舰船数据与研发 | `ship_extensions.py`、`port_ships.py`、`port_tech_tree.py`、`port_catalog.py`、`port_arsenal.py`。先查舰船 ID，再查舰体、模块 ID、前置研发、售价及商店类别。区分原生研发、F9、兵工厂和高级商店 |
+
+### 局内自动战斗（开发版）
+
+普通水面舰在战斗开始后按 `Alt+B`，再次按下交还控制。托管期间，舰船自动航行、选择可见敌人并用当前弹种发射主炮和鱼雷，受损时使用已配备的损害管制小组和维修小组。换弹、特殊模式和其他消耗品仍可手动操作。航母与激光导弹试验舰暂不支持。
+
+托管时手动开火无效，车钟和舵令在退出后生效。退出不会撤销已发射的弹药或已启动的连发。`Alt+0` 可一并关闭托管和其他持续修改。`Alt+P` 不会把托管带入下一局，`Alt+H` 关闭普通提示后仍显示托管切换结果。
+
+水面舰的帮助隐藏机库快捷键，航母显示 `Alt+6` 补满机库与 `Alt+7` 快速整备。保留独立的 `Alt+1` 回血和 `Alt+3` 排除故障、灭火、排水，以及 `Alt+4` 持续加快装填和 `Alt+5` 立即完成本轮装填。
 
 ### 战斗队聊指挥（v111，v112 调整对白）
 

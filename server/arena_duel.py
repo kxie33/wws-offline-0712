@@ -24,6 +24,7 @@ from arena_shell_info import shell_info_messages
 from arena_skills import reload_bonus
 from arena_talents import Talents, YAMAMOTO
 from arena_modules import Modules, MAIN_GUN, TUBE
+from arena_trainer import Trainer, COMMANDS as TRAINER_COMMANDS
 
 
 # In build 1219756 RibbonInfo.create needs a SubRibbon with a valid parent.
@@ -232,7 +233,6 @@ class Duel(object):
         self.modules = {PLAYER:Modules(ship,self.player), BOT:Modules(bot,self.bot)}
         self.air.command = self
         self.air.fit_skills(self.skills)
-        from arena_trainer import Trainer
         self.trainer = Trainer(ship,self.air)
         self.enemy_hp = self.enemy_full = bot['hp']
         self.clock = self.map_at = 0.
@@ -382,14 +382,18 @@ class Duel(object):
         if self.outcome or not raw.startswith('\0'*4):
             return []
         data = raw[4:]
+        pilot = self.trainer.pilot
+        if pilot and method in (14,15,40):
+            return []
         if method in (34,35) and len(data)==4:
             value = struct.unpack('<f',data)[0]
             if not finite(value):
                 return []
+            helm = pilot or self.player
             if method == 34:
-                self.player.throttle = min(1.,max(-.5,value))
+                helm.throttle = min(1.,max(-.5,value))
             else:
-                self.player.steer = min(1.,max(-1.,value))
+                helm.steer = min(1.,max(-1.,value))
         elif method == 43 and len(data)==13:
             x,y,z,weapon = struct.unpack('<3fB',data)
             if weapon in (0,2):
@@ -467,8 +471,9 @@ class Duel(object):
             self.air.sync_defense(self.w,out)
             return out
         elif method == 21 and len(data)==1:
-            if 110<=ord(data)<=121:
-                return self.trainer.command(self,ord(data)-110)
+            action = ord(data)-110
+            if action in TRAINER_COMMANDS:
+                return self.trainer.command(self,action)
             if ord(data) in (SPECIAL,ALTERNATE):
                 return self.xi.change(ord(data))
             return self.consumables.use(ord(data))
@@ -494,11 +499,13 @@ class Duel(object):
         return []
 
     def click(self, salvo=False):
-        target = self.cursor.get(0)
+        return self.fire_at(self.cursor.get(0),self.slot_mask,salvo)
+
+    def fire_at(self,target,mask,salvo):
         if not self.guns or self.outcome or target is None:
             return []
         mounts = [i for i,t in enumerate(self.gun_ready) if t <= self.clock and MAIN_GUN+i not in self.player.modules.until and
-                  (self.slot_mask is None or self.slot_mask & (1 << i))]
+                  (mask is None or mask & (1 << i))]
         if not mounts:
             return []
         length = distance(self.player.position,target)
@@ -554,10 +561,11 @@ class Duel(object):
         self.tube_ready[i] = self.clock + self.torp_reload*self.torpedo_reload()
         return [select(PLAYER),self.w.method('Vehicle','startTorpedoTubeReload',[i]),select()]
 
-    def launch(self, mask, salvo):
+    def launch(self, mask, salvo, relative=None):
         if not self.tubes or salvo not in (0,1):
             return []
-        relative = self.cursor.get(2)
+        if relative is None:
+            relative = self.cursor.get(2)
         if not relative or math.hypot(relative[0],relative[2]) < .01:
             return []
         available = [i for i,t in enumerate(self.tube_ready) if mask & (1<<i) and t<=self.clock
@@ -795,6 +803,8 @@ class Duel(object):
             self.enemy_hp,repair = self.enemy_repair.tick(self.w,previous,elapsed,self.enemy_hp)
             out += repair
         self._steer_bot()
+        if self.trainer.pilot and self.hp>0:
+            out += self.trainer.pilot.tick(self,delta)
         drivers = (self.player,self.bot)
         previous_positions = dict((d.identity,d.position) for d in drivers)
         for driver in drivers:

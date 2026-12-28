@@ -74,13 +74,27 @@ class NpcTorpedoes(object):
                 changes = [duel.w.method('Vehicle','setAmmoTorpedoTube',[i,int(use_deep)])
                            for i in xrange(len(self.launchers))]
                 return 0,[select(driver.identity)]+changes+[select()]
+        shot = self.track(driver,target,delta,duel.clock,self.ready,self.deep if self.deep_selected else None)
+        if shot is None:
+            return 0,[]
+        index,yaw,ammo = shot
+        launcher = self.launchers[index]
+        self.ready[index] = duel.clock+launcher['delay']*driver.reload_factor
+        count = launcher['barrels']
+        reload = duel.w.method('Vehicle','startTorpedoTubeReload',[index])
+        trails = duel.effects.trails(duel.clock,driver.identity,driver.position,yaw,ammo['id'],
+            ammo['speed']*SCALE,ammo['arming'],count,ammo['damage'],math.radians(launcher['arcs'][0]),'ship',ammo['range'])
+        return count,[select(driver.identity),reload,select()]+trails
+
+    def track(self,driver,target,delta,now,ready,selected):
+        """Traverse launchers without firing or changing their reload state."""
         # Identical mounts on one ship share the same terrain segment
         # only during this call. The next simulation step gets a fresh test.
         clear = {}
         for index,launcher in enumerate(self.launchers):
             if getattr(driver,'modules',None) and TUBE+index in driver.modules.until:
                 continue
-            ammo = self.deep if self.deep_selected else launcher['ammo']
+            ammo = selected or launcher['ammo']
             speed = ammo['speed']*SCALE
             time = _intercept(driver.position,target,speed)
             if time is None or not ammo['arming']<time<=ammo['range']/speed:
@@ -112,13 +126,7 @@ class NpcTorpedoes(object):
                 difference = _angle_delta(local_yaw-self.yaws[index])
             traverse = launcher['yawSpeed']*delta
             self.yaws[index] = _angle_delta(self.yaws[index]+max(-traverse,min(traverse,difference)))
-            if abs(difference)>traverse or duel.clock<self.ready[index]:
+            if abs(difference)>traverse or now<ready[index]:
                 continue
-            self.ready[index] = duel.clock+launcher['delay']*driver.reload_factor
             del self.lead[index]
-            count = launcher['barrels']
-            reload = duel.w.method('Vehicle','startTorpedoTubeReload',[index])
-            trails = duel.effects.trails(duel.clock,driver.identity,driver.position,yaw,ammo['id'],
-                speed,ammo['arming'],count,ammo['damage'],math.radians(launcher['arcs'][0]),'ship',ammo['range'])
-            return count,[select(driver.identity),reload,select()]+trails
-        return 0,[]
+            return index,yaw,ammo
