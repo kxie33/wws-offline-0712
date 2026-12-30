@@ -1,6 +1,7 @@
 """Assemble standalone local ships from the installed catalog, once at startup."""
 from copy import deepcopy
-from refit_plans import REFIT_PLANS, refit_gold, refit_unit
+from refit_plans import (REFIT_PLANS, refit_gold, refit_unit, SAN_JUAN,
+                         SAN_JUAN_ROUNDS, SAN_JUAN_RATE, SAN_JUAN_REACH, san_juan_round)
 
 
 def register(ships):
@@ -65,6 +66,35 @@ def _torpedoes(receiver, donor):
     return dict(donor, launchers=launchers)
 
 
+def _san_juan(catalog, stats):
+    # Use the fitted main battery, including per-ship shell overrides. Give
+    # the fire, flood, sight and AI lookups the same IDs used by the client.
+    guns = stats['guns'] = deepcopy(stats['guns'])
+    guns['distance'] *= SAN_JUAN_REACH
+    guns['delay'] /= SAN_JUAN_RATE
+    source = guns.get('shellOverrides', {})
+    guns['shellOverrides'] = {}
+    for row in guns['ammo']:
+        old = str(row[0])
+        key = SAN_JUAN_ROUNDS[row[0]][0]
+        current = source.get(old) or catalog['shells'][old]
+        shell = dict(current, fireKey=str(key), **san_juan_round(current))
+        catalog['shells'][str(key)] = guns['shellOverrides'][str(key)] = shell
+        catalog['projectiles'][str(key)] = shell.get('burnProb', 0.)
+        row[:2] = [key, shell['bulletSpeed']]
+
+    tubes = stats['tubes'] = deepcopy(stats['tubes'])
+    row, = tubes['ammo']
+    old = row[0]
+    key = SAN_JUAN_ROUNDS[old][0]
+    changes = san_juan_round(dict(ammoType='torpedo', speed=row[1]))
+    row[:3] = [key, changes['speed'], changes['maxDist']]
+    for mount in tubes['launchers']:
+        mount['ammo'].update(id=key, speed=row[1], range=row[2])
+    for table in ('torpedoDepth', 'torpedoVisibility', 'floodProjectiles'):
+        catalog[table][str(key)] = catalog[table][str(old)]
+
+
 def prepare(arena, profiles):
     """Register fitted stock tables before the first battle or AI selection."""
     import arena_effects as effects
@@ -112,6 +142,8 @@ def prepare(arena, profiles):
             if kind in before:
                 model[field] = {str(after[kind]):arena_skills._fitted_system(base,before,kind,model[field])}
         systems[dst+'/'+new] = model
+        if plan['code'] == SAN_JUAN:
+            _san_juan(catalog, stats)
         guns = stats['guns']
         if plan['main']:
             donor = plan['main']

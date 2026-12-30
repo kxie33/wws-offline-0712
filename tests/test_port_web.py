@@ -801,15 +801,19 @@ class PortWebTests(unittest.TestCase):
         db = sqlite3.connect(self.path)
         try:
             state = port_store.read(db)
-            state['wallet']['gold'] = 64600
-            state['slots'] = 10
+            state['wallet']['gold'] = 66875
+            state['slots'] = 11
             port_store.save(db, state)
             db.commit()
         finally:
             db.close()
         page = self.page('shop')
-        self.assertIn(u'<span>10</span>试验舰', page)
-        self.assertEqual(len(re.findall(r'<article [^>]*data-group="refit"', page)), 10)
+        self.assertIn(u'<span>11</span>试验舰', page)
+        self.assertEqual(len(re.findall(r'<article [^>]*data-group="refit"', page)), 11)
+        san_juan = self.tile(page, 3276716016)
+        self.assertIn(u'圣胡安', san_juan)
+        self.assertIn('data-price="2275"', san_juan)
+        self.assertIn('data-level="7"', san_juan)
         for sid, plan in sorted(port_ships.REFITS.items()):
             tile = self.tile(page, sid)
             self.assertIn(plan['code'], tile)

@@ -18,6 +18,30 @@ def _publish_refits(fields, replace_fields, publish):
     def mounts(bank):
         return sorted(k for k in fields(bank) if k.startswith('HP_'))
 
+    def san_juan(ship, edits):
+        replacements = {}
+        for source,(ident,name) in SAN_JUAN_ROUNDS.items():
+            original = registry[source]
+            data = fields(original)
+            publish(name, replace_fields(original, index=name[:7], id=ident,
+                                         name=name, **san_juan_round(data)))
+            replacements[data['name']] = name
+        for field in ('artillery','torpedoes'):
+            ref = part(ship, field)
+            bank = fields(ship)[ref]
+            changes = {}
+            if field == 'artillery':
+                changes['maxDist'] = fields(bank)['maxDist'] * SAN_JUAN_REACH
+            for key in mounts(bank):
+                mount = fields(bank)[key]
+                row = fields(mount)
+                ammo = tuple(replacements[k] for k in row['ammoList'])
+                delay = row['shotDelay']
+                if field == 'artillery':
+                    delay /= SAN_JUAN_RATE
+                changes[key] = replace_fields(mount, ammoList=ammo, shotDelay=delay)
+            edits[ref] = replace_fields(bank, **changes)
+
     def exchange(ship, donor, field):
         ref = part(ship, field)
         original = fields(ship)[ref]
@@ -68,6 +92,8 @@ def _publish_refits(fields, replace_fields, publish):
             slots['AbilitySlot%d'%dest] = replace_fields(choices,slot=dest,
                                                         abils=fields(choices)['abils'][:count])
         edits = {}
+        if plan['code'] == SAN_JUAN:
+            san_juan(ship, edits)
         for key,field in (('main','artillery'),('secondary','atba'),('tubes','torpedoes')):
             if plan[key]:
                 ref,bank = exchange(ship,registry[plan[key]],field)

@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw
 from locale_mo import mo_read, mo_write
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'server'))
-from refit_plans import REFIT_PLANS, refit_unit
+from refit_plans import REFIT_PLANS, SAN_JUAN, SAN_JUAN_ROUNDS, refit_unit
 
 MOD = Path('client/bin/1219756/res_mods/0.7.12.0')
 # Short title, display name, turret layout from stern to bow, caliber, tube count,
@@ -33,6 +33,8 @@ LABELS = {
                 '五座伍斯特双联装 152 毫米炮，可切换高爆弹和穿甲弹。改用美系雷达，保留水听、强化维修和鱼雷，失去烟幕。'),
     'PZSD970': ('海锋', '岳阳·海锋', '222', 130, 5, '#68b8ed',
                 '岳阳换装哈巴罗夫斯克双联装 130 毫米炮和基林的五联装常规鱼雷。鱼雷射程 10.5 公里，能命中驱逐舰。另装英系水听。'),
+    SAN_JUAN: ('圣胡安', '圣胡安', '22222222', 127, 4, '#f6c470',
+               '亚特兰大级轻巡洋舰。八座双联装 127 毫米主炮每 4.17 秒装填一次，射程 13.34 公里。两种炮弹初速均为 1,029.6 米/秒，高爆弹穿深 28.35 毫米。鱼雷航程 7 公里，航速 68 节。'),
 }
 
 
@@ -86,12 +88,18 @@ def art(root, code, layout, caliber, accent):
             block(x,deck-5,6,3,light)
             block(x+2,deck-4,3,1,dark)
         # Raised superfiring mounts. The gun length scales with caliber.
-        for i in range(len(layout)):
-            aft = i<split
-            j = i if aft else len(layout)-1-i
-            sign = -1 if aft else 1
-            x = (38+18*j) if aft else (176-20*j)
-            y = deck-3-5*j
+        if code == SAN_JUAN:
+            # Three fore, three aft. The two wing turrets overlap in profile.
+            stations = [(31,3,-1),(48,8,-1),(65,13,-1),(103,7,-1),
+                        (146,13,1),(163,8,1),(180,3,1)]
+        else:
+            stations = []
+            for i in range(len(layout)):
+                aft = i<split
+                j = i if aft else len(layout)-1-i
+                stations.append((38+18*j if aft else 176-20*j,3+5*j,-1 if aft else 1))
+        for i,(x,height,sign) in enumerate(stations):
+            y = deck-height
             w = 5+caliber/100
             block(x-w+1,y+1,w*2-2,deck-y+1,steel)
             poly(light,(x-w,y+1),(x-w+2,y-4),(x+w-2,y-5),(x+w,y+1))
@@ -129,6 +137,10 @@ def art(root, code, layout, caliber, accent):
 def stage(server, output):
     root = output/MOD/'gui'
     texts = {}
+    for _,name in SAN_JUAN_ROUNDS.values():
+        title = {'HE':'127 毫米高爆弹 Mk 32', 'AP':'127 毫米穿甲弹 Mk 38',
+                 'Mk15':'533 毫米鱼雷 Mk 15'}[name.rsplit('_',1)[1]]
+        texts['IDS_'+name[:7]] = texts['IDS_'+name.upper()] = title
     for plan in REFIT_PLANS.values():
         code = plan['code']
         short, title, layout, caliber, tubes, accent, desc = LABELS[code]

@@ -10,6 +10,28 @@ _REFIT_UNITS = {
     '_Torpedoes': ('T', 0x62800), '_Engine': ('E', 0xda800), '_Suo': ('S', 0x6a800)
 }
 
+# San Juan uses stock Atlanta geometry. Reserve separate projectile records
+# because the same Mk 32, Mk 38 and Mk 15 rounds are used on other ships.
+SAN_JUAN = 'PASC971'
+SAN_JUAN_ROUNDS = {
+    4248814576: (3276784624, 'PAPA971_San_Juan_HE'),
+    4290757616: (3275736048, 'PAPA972_San_Juan_AP'),
+    4263920624: (3276162032, 'PAPT971_San_Juan_Mk15'),
+}
+SAN_JUAN_REACH = 1.20
+SAN_JUAN_RATE = 1.20
+SAN_JUAN_TORPEDO_RANGE = 7000. / 30.  # Both banks store this in world units.
+
+
+def san_juan_round(original):
+    kind = original['ammoType']
+    if kind == 'torpedo':
+        return dict(speed=original['speed']+3., maxDist=SAN_JUAN_TORPEDO_RANGE)
+    changes = dict(bulletSpeed=original['bulletSpeed']*1.30)
+    if kind == 'HE':
+        changes['alphaPiercingHE'] = original['alphaPiercingHE']*1.35
+    return changes
+
 
 def _refit(code, name, base, main=None, secondary=None, tubes=None, slots=None,
            speed=None, unit_number=None):
@@ -40,6 +62,8 @@ REFIT_PLANS = dict((
            slots={3:(4074682352,2,3)}),
     _refit('PZSD970', 'Hai_Feng', 4179506384, main=4179506640,
            tubes=4281219056, slots={3:(4179507152,2,3)}),
+    # PAU*971 is in use by the original US modules.
+    _refit(SAN_JUAN, 'San_Juan', 4288591856, unit_number=970),
 ))
 
 
@@ -52,4 +76,6 @@ def refit_unit(plan, kind):
 
 
 def refit_gold(plan):
+    if plan['code'] == SAN_JUAN:
+        return 2275
     return {'B':8500, 'C':5950, 'D':5100}[plan['code'][3]]

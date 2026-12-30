@@ -12,6 +12,7 @@ import port_crew
 import port_items
 import port_ships
 from arena_air import AirWing
+from arena_armor import shell_result
 from arena_codec import ArenaCodec
 from arena_consumables import BOOST, RAPID, SMOKE, SONAR, RADAR, REPAIR
 from arena_duel import Duel, PLAYER
@@ -21,33 +22,34 @@ from arena_duel import Duel, PLAYER
 class RefitTests(unittest.TestCase):
     def setUp(self):
         self.state = port_ships.seed(native_bootstrap.starter(qa=True))
-        self.state['wallet']['gold'] = 64600
-        self.state['slots'] = 10
+        self.state['wallet']['gold'] = 66875
+        self.state['slots'] = 11
 
     def test_delivery_sale_and_repurchase_are_independent(self):
         state = self.state
-        self.assertEqual(len(port_ships.REFITS), 10)
+        self.assertEqual(len(port_ships.REFITS), 11)
         old = dict(state['ships'])
         units = set()
         for sid, plan in port_ships.REFITS.items():
             ship = port_ships.SHIPS[sid]
             self.assertEqual(ship['group'], 'special')
             self.assertNotIn(ship['name'], port_ships.ARMORY_NAMES)
-            self.assertEqual(ship['level'], 10)
-            self.assertEqual(port_ships.shop_price(ship), {'B':8500,'C':5950,'D':5100}[plan['code'][3]])
+            self.assertEqual(ship['level'], port_ships.SHIPS[plan['base']]['level'])
+            price = 2275 if plan['code']=='PASC971' else {'B':8500,'C':5950,'D':5100}[plan['code'][3]]
+            self.assertEqual(port_ships.shop_price(ship), price)
             self.assertTrue(port_ships.buy_special(state, sid))
             for mid, part in ship['modules'].items():
                 self.assertFalse(part['prev'] or part['nextShips'])
                 self.assertNotIn(mid, units)
                 units.add(mid)
             self.assertEqual(state['hold'][sid], {ship['permoflages'][0]:1})
-        self.assertEqual(len(units), 46)
+        self.assertEqual(len(units), 51)
         self.assertEqual((state['wallet']['gold'], state['slots']), (0, 0))
         for sid in port_ships.REFITS:
             port_ships.apply(state, 'SellShip', {'shipID':sid})
             self.assertFalse(dict(state['ships'])[sid][0])
-        self.assertEqual(state['slots'], 10)
-        state['wallet']['gold'] = 64600
+        self.assertEqual(state['slots'], 11)
+        state['wallet']['gold'] = 66875
         for sid, plan in port_ships.REFITS.items():
             port_ships.buy_special(state, sid)
             base = plan['base']
@@ -58,7 +60,7 @@ class RefitTests(unittest.TestCase):
         layouts = {'PASB961': (4,3,40.), 'PASD962': (3,3,5.5), 'PJSB963': (3,4,28.),
                    'PRSD964': (4,2,4.6), 'PASB965': (4,3,29.), 'PASC966': (3,3,5.5),
                    'PGSC967': (4,3,13.7), 'PFSC968': (3,3,20.), 'PBSC969': (5,2,4.6),
-                   'PZSD970': (3,2,5.)}
+                   'PZSD970': (3,2,5.), 'PASC971': (8,2,5./1.2)}
         codec = ArenaCodec()
         for sid, plan in port_ships.REFITS.items():
             port_ships.buy_special(self.state, sid)
@@ -93,6 +95,55 @@ class RefitTests(unittest.TestCase):
                 self.assertFalse(duel.click(True))
                 duel.tick(6.)
                 self.assertGreater(duel.stats['mainHits'], 0, code)
+
+    def test_san_juan_isolated_projectiles_and_reload(self):
+        atlanta, san_juan = 4288591856, 3276716016
+        for sid in (atlanta, san_juan):
+            port_ships.buy_special(self.state, sid)
+        base = port_arena.native_ship(self.state, atlanta)
+        ship = port_arena.native_ship(self.state, san_juan)
+        for field in ('hp','motion','consumables','armor'):
+            self.assertEqual(ship[field], base[field])
+        guns = ship['guns']
+        self.assertAlmostEqual(guns['distance']*30., 13344.)
+        self.assertAlmostEqual(base['guns']['distance']*30., 11120.)
+        self.assertEqual(base['guns']['delay'], 5.)
+        for row, old in zip(guns['ammo'], base['guns']['ammo']):
+            self.assertNotEqual(row[0], old[0])
+            self.assertAlmostEqual(row[1], 1029.6)
+            self.assertEqual(old[1], 792.)
+            shell = guns['shellOverrides'][str(row[0])]
+            source = base['guns']['shellOverrides'][str(old[0])]
+            self.assertEqual(shell['bulletSpeed'], row[1])
+            self.assertEqual(shell['alphaDamage'], source['alphaDamage'])
+            if shell['ammoType']=='HE':
+                self.assertAlmostEqual(shell['alphaPiercingHE'], 28.35)
+                self.assertEqual(source['alphaPiercingHE'], 21.)
+                self.assertEqual(shell['burnProb'], source['burnProb'])
+                for plate,kind in ((28.,'penetration'), (29.,'shatter')):
+                    hit = dict(plate=plate,angle=0.,at=0.,name='Cas_Belt',material=65597)
+                    self.assertEqual(shell_result(shell,[hit],800.)['kind'], kind)
+        torp, = ship['tubes']['ammo']
+        self.assertEqual(base['tubes']['ammo'][0][1:3], [65.,150.])
+        self.assertNotEqual(torp[0], base['tubes']['ammo'][0][0])
+        self.assertEqual(torp[1], 68.)
+        self.assertAlmostEqual(torp[2]*30., 7000.)
+        for launcher in ship['tubes']['launchers']:
+            ammo = launcher['ammo']
+            self.assertEqual([ammo['id'],ammo['speed'],ammo['range']], torp[:3])
+        row = dict(self.state['ships'])[san_juan]
+        duel = Duel(ArenaCodec(), ship, port_arena.opponent(san_juan), AirWing(san_juan,row))
+        duel.cursor[0] = duel.bot.position
+        self.assertTrue(duel.click(True))
+        self.assertAlmostEqual(duel.gun_ready[0]-duel.clock, 5./1.2)
+        duel.effects.pending = []
+        self.assertTrue(duel.launch(1, 0, (1.,0.,0.)))
+        self.assertEqual(len(duel.effects.pending), 4)
+        for trail in duel.effects.pending:
+            self.assertEqual(trail['item'], torp[0])
+            dx,_,dz = trail['vector']
+            travel = math.hypot(dx,dz)*(trail['at']-trail['born'])
+            self.assertAlmostEqual(travel*30., 7000.)
 
     def test_crew_upgrade_and_secondary_fire(self):
         for sid,plan in port_ships.REFITS.items():

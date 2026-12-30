@@ -193,7 +193,8 @@ class ItemTests(unittest.TestCase):
                 self.assertEqual(self.state['hold'][sid], {key: 1})
                 counts[item['kind']] += 1
         extra = len(port_ships.REFITS)
-        expected = (48,405+extra) if len(port_ships.SHIPS)-extra==1043 else (10,159)
+        # San Juan inherits Atlanta's bundle-only permanent finish.
+        expected = (48,415) if len(port_ships.SHIPS)-extra==1043 else (10,159)
         self.assertEqual(counts, {'Skin': expected[0], 'Permoflage': expected[1]})
 
 
