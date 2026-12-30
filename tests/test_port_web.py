@@ -274,7 +274,7 @@ class PortWebTests(unittest.TestCase):
             if page == 'shop':
                 import port_ships
                 self.assertEqual(html.count('data-group="premium"'),
-                                 478 if port_ships.NATIVE_RESEARCH else sum(port_ships.shop_eligible(s) for s in port_ships.SHIPS.values()))
+                                 478 if port_ships.NATIVE_RESEARCH else sum(port_ships.shop_eligible(s) for s in port_ships.SHIPS.values())-len(port_ships.REFITS))
                 self.assertNotIn('3247355696', html)
                 self.assertIn('data-price="7500"', self.tile(html, ISHIZUCHI))
             if page == 'armory':
@@ -793,6 +793,40 @@ class PortWebTests(unittest.TestCase):
         _, rows, (assigned, _) = self.state()['crews']
         params = {3552523984:4283606736,3552491216:4278363856}[sid]
         self.assertEqual([assigned.get(r[0]) for r in rows if r[1]==params], [sid])
+
+    def test_refit_shop_delivery_and_location(self):
+        import port_ships
+        if not port_ships.REFITS:
+            self.skipTest('requires the imported surface ships')
+        db = sqlite3.connect(self.path)
+        try:
+            state = port_store.read(db)
+            state['wallet']['gold'] = 64600
+            state['slots'] = 10
+            port_store.save(db, state)
+            db.commit()
+        finally:
+            db.close()
+        page = self.page('shop')
+        self.assertIn(u'<span>10</span>试验舰', page)
+        self.assertEqual(len(re.findall(r'<article [^>]*data-group="refit"', page)), 10)
+        for sid, plan in sorted(port_ships.REFITS.items()):
+            tile = self.tile(page, sid)
+            self.assertIn(plan['code'], tile)
+            self.assertIn(u'试验舰 · ', tile)
+            self.assertIn('data-group="refit"', tile)
+            mime, data = self.request('/art/s%d.png'%sid)
+            self.assertEqual(mime, 'image/png')
+            self.assertTrue(data.startswith('\x89PNG\r\n\x1a\n'))
+            result = self.page('shop', form=self.form('shop'), item=sid, operation='buy')
+            self.assertIn(u'已购买', result)
+            self.assertIn('data-locate="1"', self.tile(result, sid))
+            self.assertIn(u'无法完成', self.page('shop', form=self.form('shop'), item=sid, operation='buy'))
+        for sid in port_ships.REFITS:
+            self.page('shop', form=self.form('shop'), item=sid, operation='locate')
+            self.assertEqual(self.state()['activeShip'], sid)
+        state = self.state()
+        self.assertEqual((state['wallet']['gold'], state['slots']), (0, 0))
 
     def test_distinct_enterprises_can_be_found_after_purchase_without_paying_twice(self):
         import struct

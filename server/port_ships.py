@@ -205,6 +205,8 @@ SLOT_COST = 300
 # Resolve the local, playable roster once. All purchase paths use the same split.
 ARMORY_SHIPS = ship_market.resolve(SHIPS)
 ARMORY_NAMES = frozenset(SHIPS[sid]['name'] for sid, currency in ARMORY_SHIPS.values())
+import refit_yard
+REFITS = refit_yard.register(SHIPS)
 
 
 def _stock(ship):
@@ -345,7 +347,7 @@ ARP_SHOP_NAMES = frozenset(SHIPS[sid]['name'] for sid in ARP_FINISHLESS)
 def shop_price(ship):
     if ship['name'] in ARMORY_NAMES:
         return 0
-    if ship['name'] in ARP_SHOP_NAMES:
+    if ship['name'] in ARP_SHOP_NAMES or ship.get('refitBase'):
         return ship['costGold']
     if ship['group']=='special' and ship['costGold'] > 0:
         return premium_gold(ship['level'], ship['species'])

@@ -630,6 +630,7 @@ def _balance_load(*args, **kwargs):
             targets.append(child_name)
             updated = replace_fields(tree, **{hull_name: replace_fields(hull, nextShips=targets)})
             publish(fields(parent)['name'], replace_fields(parent, ShipUpgradeInfo=updated))
+    _publish_refits(fields, replace_fields, publish)
     return result
 
 load = _balance_load
@@ -718,6 +719,10 @@ def build(source, dest, manifest, install_carrier=False):
     module = os.path.join(os.path.dirname(__file__), '..', 'server', 'arena_balance.py')
     with open(module,'rb') as f:
         rules = f.read().replace('\r\n','\n')
+    for part in (os.path.join(os.path.dirname(module),'refit_plans.py'),
+                 os.path.join(os.path.dirname(__file__),'native_refits.py')):
+        with open(part,'rb') as f:
+            rules += '\n'+f.read().replace('\r\n','\n')+'\n'
     rules += "\n_balance_items = set('PCM%03d'%i for i in range(1,63))\n"
     name = 'scripts/GameParams.pyc'
     if name not in record['modules']:

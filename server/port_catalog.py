@@ -136,7 +136,10 @@ def cards(state,page):
             elif any(g.get('historical')==key and str(g['id']) in SUPPLEMENTAL for g in GOLD_TARGETS.values()):
                 name+=' · 原版编号'
             note=code+'　'+note
-            if key in port_ships.ARP_CREWS:
+            refit = key in port_ships.REFITS
+            if refit:
+                note = code+'　'+('已在港口' if label=='已入港' else '含永久涂装 · 占 1 个船位')
+            elif key in port_ships.ARP_CREWS:
                 delivered = key in state.get('arpDelivered', ())
                 note = code + '　' + ('同名舰长已领取' if delivered else '首购送同名 0 点舰长')
                 detail = '同名舰长仅发放一次，卖出后再购买不会重复发放。'
@@ -148,7 +151,7 @@ def cards(state,page):
             elif str(key) in SUPPLEMENTAL and GOLD_TARGETS.get(ship['index'], {}).get('historical'):
                 note += ' · 沿用 0.7.12 舰体与涂装，15.11 专属涂装待接入'
             if not state['slots'] and label=='购买':label='缺少船位'
-            yield dict(key=key,name=name,kind=ship['species'],sid=key,item=0,group='premium',
+            yield dict(key=key,name=name,kind=ship['species'],sid=key,item=0,group='refit' if refit else 'premium',
                 info=ship_info(key),price=price,currency='gold',label=label,note=note,maximum=1,
                 desc=(detail+' '+describe(ship)) if key in port_ships.AZUR_CREWS or key in port_ships.ARP_CREWS else describe(ship))
         else:
@@ -182,7 +185,7 @@ def tile(data):
          <div class="bottom">%s<span class="action">%s</span></div>
          <div class="description">%s</div></article>'''%(
             disabled,key,group,kind,s.get('nation',''),s.get('level',''),data['currency'],data['price'],data['maximum'],int(offer),
-            int(group=='premium' and data['label']=='已入港'),
+            int(group in ('premium','refit') and data['label']=='已入港'),
             data['info'],art,data['name'],data['note'],price,data['label'],
             cgi.escape(data['desc'],quote=True)))
 
@@ -206,6 +209,7 @@ def catalog(state,page,nonce):
     if page in ('shop','profile'):
         if page=='shop':
             from port_tech_tree import SHOP_LINES, COUNTRIES
+            category('refit','','试验舰')
             for key in ('pan-america','europe','netherlands','spain'):
                 if key in SHOP_LINES:
                     sidebar.append('<a class="results-link" href="/tech-tree?line=%s">%s科技树<span>›</span></a>'

@@ -2,7 +2,7 @@
 import json,os,struct,zlib
 from scenario_catalog import SCENARIOS
 from native_bootstrap import ROOT
-from port_ships import SHIPS
+from port_ships import SHIPS, REFITS
 from ship_extensions import PACKAGE
 from port_items import ITEMS
 
@@ -120,13 +120,19 @@ def _loose_art():
         icon=os.path.join(root,'modernization_icons','icon_modernization_'+item['name']+'.png')
         if os.path.isfile(icon):
             ART['/art/i%d.png'%key]=icon
-    for sid in [3560912592,3559864016,3247355696]+([3549411024] if 3549411024 in SHIPS else []) + [int(key) for key in PACKAGE.get('port', {})]:
+    ships = [3560912592,3559864016,3247355696]+([3549411024] if 3549411024 in SHIPS else [])
+    ships.extend(int(key) for key in PACKAGE.get('port', {}))
+    for sid in ships+list(REFITS):
         code=SHIPS[sid]['index']
         if len(code)!=7 or not code.isalnum():
             raise ValueError('Invalid imported artwork identifier')
         name=os.path.join(root,'ship_previews',code+'.png')
         if os.path.isfile(name):
             ART['/art/s%d.png'%sid]=name
+    for sid,plan in REFITS.items():
+        fallback = '/art/s%d.png'%plan['base']
+        if fallback in ART:
+            ART.setdefault('/art/s%d.png'%sid, ART[fallback])
     badge=os.path.join(root,'exteriors/skins/PJES319_Musashi_ARP.png')
     if os.path.isfile(badge):
         ART['/art/i3559864016.png']=badge

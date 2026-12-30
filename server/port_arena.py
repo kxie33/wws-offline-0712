@@ -18,6 +18,7 @@ import arena_skills
 from arena_consumables import fitted
 from arena_effects import CATALOG as BATTLE_CATALOG
 import import_stats
+import refit_yard
 from BattleDefinitions import (choose_map, dock_map_keys, map_catalog, OCEAN_MAP, queue_setting, queue_mode,
     native_battle_type, practice_mode, room_display_mode, TEAM_SIZES, RANDOM_QUEUE, COOP_QUEUE)
 from ship_extensions import air_target_count, extend, fit_batteries
@@ -34,6 +35,7 @@ for _table in CATALOG.values():
     if isinstance(_table, dict) and '4276041424' in _table:
         _table['3559864016'] = deepcopy(_table['4276041424'])
         _table['3560912592'] = deepcopy(_table['4276041424'])
+refit_yard.prepare(CATALOG, IMPORTED_STATS)
 PLAYER_FIELDS=('accountDBID avatarId clanColor clanID clanTag crewParams dogTag fragsCount id '
  'invitationsEnabled isAbuser isAlive isBot isClientLoaded isConnected isHidden isLeaver isPreBattleOwner '
  'killedBuildingsCount maxHealth name preBattleIdOnStart preBattleSign prebattleId rankInfoDump realm '

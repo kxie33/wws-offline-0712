@@ -16,7 +16,7 @@ class SideLoadTests(unittest.TestCase):
         self.assertNotIn('3560912592', tech.SUPPLEMENTAL)
         matches = [k for k,v in port_ships.SHIPS.items() if v['index']=='PJSB700']
         self.assertEqual(matches, [3560912592])
-        self.assertEqual(len(port_ships.SHIPS), 1043)
+        self.assertEqual(len(port_ships.SHIPS), 1043 + len(port_ships.REFITS))
 
     def test_malta_and_roosevelt_have_distinct_names(self):
         from port_web import title

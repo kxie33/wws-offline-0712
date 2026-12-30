@@ -133,9 +133,10 @@ class ShipTest(unittest.TestCase):
 
     def test_local_special_catalog_and_alternate_configurations(self):
         total = count = variants = 0
-        expected = (674, 39) if len(port_ships.SHIPS)==1043 else (118, 25)
+        extra = len(port_ships.REFITS)
+        expected = (674 + extra, 39) if len(port_ships.SHIPS)-extra==1043 else (118, 25)
         if port_ships.NATIVE_RESEARCH:
-            expected = (545, 36)
+            expected = (545 + extra, 36)
         migrated = [s for s in port_ships.SHIPS.values()
                     if s['group']=='special' and s['name'] in port_ships.ARMORY_NAMES]
         self.s['slots'] = expected[0] - len(migrated)

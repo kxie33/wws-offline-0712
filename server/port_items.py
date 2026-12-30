@@ -1,7 +1,7 @@
 # coding: utf-8
 """1219756 dock inventory, equipment and currency operations."""
 import copy,json,os
-from port_ships import NA_PREMIUM,SHIPS,SUPERSHIPS
+from port_ships import NA_PREMIUM,SHIPS,SUPERSHIPS,REFITS
 from ship_extensions import PACKAGE
 from arena_balance import HIEI_MODS, KLEIN_ID, KLEIN_NAME
 
@@ -16,6 +16,10 @@ if sekiryu.SHIP in SHIPS:
 
 ITEMS[3247355696] = copy.deepcopy(ITEMS[3762206512])
 ITEMS[3560912592] = copy.deepcopy(ITEMS[4276041424])
+for _sid, _plan in REFITS.items():
+    if _sid in ITEMS:
+        raise ValueError('Conflicting refit inventory ID')
+    ITEMS[_sid] = dict(ITEMS[_plan['base']])
 
 from arena_balance import HIEI_ABILITIES, FIELD_ID, FIELD_NAME
 from arena_balance import FULL_REPAIRS, FULL_NAMES
